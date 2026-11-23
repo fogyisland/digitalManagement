@@ -6,7 +6,7 @@ import { tenantsApi } from '@/api/tenants';
 import { FormModal, PageHeader, Panel, Pill, StateBlock } from '@/components/ui';
 import { tokens } from '@/theme/tokens';
 import { formatDate } from '@/utils/format';
-import { toError } from '@/utils/errors';
+import { toError, describeError } from '@/utils/errors';
 import type { PlatformAccount, Tenant } from '@/types';
 
 const { Text } = Typography;
@@ -104,7 +104,12 @@ export default function Accounts(): JSX.Element {
     if (values.role !== 'superadmin' && values.tenant_id !== editing.tenant_id) {
       changed.tenant_id = values.tenant_id;
     }
-    await platformApi.updateAccount(editing.id, changed);
+    try {
+      await platformApi.updateAccount(editing.id, changed);
+    } catch (e: unknown) {
+      message.error(describeError(e, '更新账号失败'));
+      return;
+    }
     message.success(`已更新 ${editing.username}`);
     setEditing(null);
     await load();

@@ -31,7 +31,7 @@ import type { PageResponse, User, UserRole, UserStatus } from '@/types';
 import { FormModal, Hint, PageHeader, Panel, Pill, StateBlock } from '@/components/ui';
 import { tokens } from '@/theme/tokens';
 import { formatDate } from '@/utils/format';
-import { toError } from '@/utils/errors';
+import { toError, describeError } from '@/utils/errors';
 
 const { Text } = Typography;
 
@@ -150,7 +150,15 @@ export default function Users(): JSX.Element {
   }, [load, keyword]);
 
   const onCreate = async (values: CreateUserValues): Promise<void> => {
-    await usersApi.create(values);
+    try {
+      await usersApi.create(values);
+    } catch (e: unknown) {
+      // The failure is reported here rather than left to the modal: this
+      // way the reader is told *what* failed, and the modal's own catch
+      // stays a backstop for anything that slips through.
+      message.error(describeError(e, '创建用户失败'));
+      return;
+    }
     message.success('已创建');
     setCreateOpen(false);
     createForm.resetFields();
@@ -170,21 +178,36 @@ export default function Users(): JSX.Element {
 
   const onSave = async (values: EditUserValues): Promise<void> => {
     if (!editing) return;
-    await usersApi.update(editing.id, values);
+    try {
+      await usersApi.update(editing.id, values);
+    } catch (e: unknown) {
+      message.error(describeError(e, '保存用户失败'));
+      return;
+    }
     message.success('已更新');
     setEditOpen(false);
     await load(keyword);
   };
 
   const onDelete = async (id: string): Promise<void> => {
-    await usersApi.remove(id);
+    try {
+      await usersApi.remove(id);
+    } catch (e: unknown) {
+      message.error(describeError(e, '删除用户失败'));
+      return;
+    }
     message.success('已删除');
     await load(keyword);
   };
 
   const onReset = async (values: ResetPasswordValues): Promise<void> => {
     if (!resetOpen) return;
-    await usersApi.resetPassword(resetOpen.id, values.new_password);
+    try {
+      await usersApi.resetPassword(resetOpen.id, values.new_password);
+    } catch (e: unknown) {
+      message.error(describeError(e, '重置密码失败'));
+      return;
+    }
     message.success('密码已重置');
     setResetOpen(null);
     resetForm.resetFields();

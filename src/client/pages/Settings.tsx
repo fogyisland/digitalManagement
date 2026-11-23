@@ -19,6 +19,7 @@ import { useAuthStore } from '@/stores/authStore';
 import { useTenantStore } from '@/stores/tenantStore';
 import { PageHeader, Panel, Pill } from '@/components/ui';
 import { tokens } from '@/theme/tokens';
+import { describeError } from '@/utils/errors';
 
 const { Text } = Typography;
 
@@ -137,8 +138,11 @@ export default function Settings(): JSX.Element {
       await authApi.changePassword(values.old_password, values.new_password);
       message.success('密码已更新');
       pwForm.resetFields();
-    } catch {
-      // interceptor handled
+    } catch (e: unknown) {
+      // The interceptor does **not** toast — it only rotates a token or
+      // sends the user to the login page. Without this catch the refusal
+      // would reach the event loop and the reader would see nothing at all.
+      message.error(describeError(e, '修改密码失败'));
     } finally {
       setLoading(false);
     }

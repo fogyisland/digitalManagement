@@ -46,7 +46,7 @@ import type { Tenant, TenantInput } from '@/types';
 import { FormModal, PageHeader, Panel, Pill, StateBlock } from '@/components/ui';
 import { tokens } from '@/theme/tokens';
 import { formatDate } from '@/utils/format';
-import { toError } from '@/utils/errors';
+import { toError, describeError } from '@/utils/errors';
 
 const { Text } = Typography;
 
@@ -104,7 +104,13 @@ export default function Tenants(): JSX.Element {
   }, [load]);
 
   const onCreate = async (values: CreateTenantValues): Promise<void> => {
-    const created = await tenantsApi.create(values as TenantInput);
+    let created: Tenant;
+    try {
+      created = await tenantsApi.create(values as TenantInput);
+    } catch (e: unknown) {
+      message.error(describeError(e, '创建租户失败'));
+      return;
+    }
     message.success(`租户「${created.name}」已创建`);
     setCreateOpen(false);
     createForm.resetFields();
@@ -123,7 +129,12 @@ export default function Tenants(): JSX.Element {
 
   const onSave = async (values: EditTenantValues): Promise<void> => {
     if (!editing) return;
-    await tenantsApi.update(editing.id, values);
+    try {
+      await tenantsApi.update(editing.id, values);
+    } catch (e: unknown) {
+      message.error(describeError(e, '保存租户失败'));
+      return;
+    }
     message.success('已更新');
     setEditOpen(false);
     await load();
@@ -131,7 +142,12 @@ export default function Tenants(): JSX.Element {
 
   const onToggleStatus = async (tenant: Tenant): Promise<void> => {
     const next = tenant.status === 'suspended' ? 'active' : 'suspended';
-    await tenantsApi.update(tenant.id, { status: next });
+    try {
+      await tenantsApi.update(tenant.id, { status: next });
+    } catch (e: unknown) {
+      message.error(describeError(e, next === 'suspended' ? '停用租户失败' : '启用租户失败'));
+      return;
+    }
     message.success(next === 'suspended' ? '租户已停用，账号即刻无法登录' : '租户已启用');
     await load();
   };
@@ -142,7 +158,12 @@ export default function Tenants(): JSX.Element {
       message.error('请输入租户 id 以确认删除');
       return;
     }
-    await tenantsApi.remove(removing.id);
+    try {
+      await tenantsApi.remove(removing.id);
+    } catch (e: unknown) {
+      message.error(describeError(e, '删除租户失败'));
+      return;
+    }
     message.success(`租户「${removing.name}」及其中的内容已删除`);
     setRemoving(null);
     setRemoveInput('');

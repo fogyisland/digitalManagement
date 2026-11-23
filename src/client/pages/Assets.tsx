@@ -25,6 +25,7 @@ import { tagsApi } from '@/api/tags'
 import AssetGrid from '@/components/asset/AssetGrid'
 import type { Asset, AssetType, Category, Tag } from '@/types'
 import { useAuthStore } from '@/stores/authStore'
+import { describeError } from '@/utils/errors'
 
 /** Which slice of the library the list shows. */
 type LibraryView = 'active' | 'trash'
@@ -108,8 +109,11 @@ export default function Assets() {
       })
       setAssets(resp.items)
       setTotal(resp.total)
-    } catch {
-      // The interceptor already surfaced the error.
+    } catch (e: unknown) {
+      // The interceptor does **not** toast — it only rotates a token or
+      // sends the user to the login page. Without this catch the refusal
+      // would reach the event loop and the reader would see nothing at all.
+      message.error(describeError(e, '加载资产列表失败'))
     } finally {
       setLoading(false)
     }
@@ -145,7 +149,12 @@ export default function Assets() {
       cancelText: '取消',
       okButtonProps: permanent ? { danger: true } : {},
       onOk: async () => {
-        await assetsApi.remove(asset.id, permanent)
+        try {
+          await assetsApi.remove(asset.id, permanent)
+        } catch (e: unknown) {
+          message.error(describeError(e, permanent ? '永久删除失败' : '移入回收站失败'))
+          return
+        }
         message.success(permanent ? '已永久删除' : '已移入回收站')
         load()
       },
@@ -153,7 +162,12 @@ export default function Assets() {
   }
 
   const onRestore = async (asset: Asset) => {
-    await assetsApi.restore(asset.id)
+    try {
+      await assetsApi.restore(asset.id)
+    } catch (e: unknown) {
+      message.error(describeError(e, '恢复失败'))
+      return
+    }
     message.success('已恢复')
     load()
   }

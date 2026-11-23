@@ -90,6 +90,11 @@ import { SPA_ROUTE_CASES, findSpaRouteFixtureProblems } from './lib/spa-route-fi
 import { findHintTriggerProblems } from './lib/hint-trigger.js';
 import { HINT_TRIGGER_CASES, findHintTriggerFixtureProblems } from './lib/hint-trigger-fixtures.js';
 import { findErrorSurfaceProblems } from './lib/error-surface.js';
+import { findUnhandledRejectionProblems } from './lib/unhandled-rejection.js';
+import {
+  UNHANDLED_REJECTION_CASES,
+  findUnhandledRejectionFixtureProblems,
+} from './lib/unhandled-rejection-fixtures.js';
 import { ERROR_SURFACE_CASES, findErrorSurfaceFixtureProblems } from './lib/error-surface-fixtures.js';
 import {
   MINIMUM_LINKS,
@@ -397,6 +402,38 @@ function runStaticLint() {
   console.log(
     'error surface OK — every backend error reaches the reader in Chinese ' +
       `(${ERROR_SURFACE_CASES.length} fixtures)`,
+  );
+
+  // An `await` that nothing catches is a failure the reader never hears
+  // about: the rejection reaches the event loop, the console prints a
+  // stack, and the form sits there as if it had worked.
+  //
+  // Only the UI layer is in view. The transport layer (`src/client/api/`)
+  // is *supposed* to reject — that is how the failure reaches the caller
+  // who will report it — so it is not scanned here.
+  //
+  // The fixtures pin the rule in both directions first: a rule that stops
+  // reporting anything looks exactly like a rule that is working.
+  const unhandledRejectionFixtureProblems = findUnhandledRejectionFixtureProblems();
+  assert.deepEqual(
+    unhandledRejectionFixtureProblems,
+    [],
+    `the unhandled-rejection rule mis-read a fixture:\n` +
+      unhandledRejectionFixtureProblems.map((v) => `  - ${v}`).join('\n'),
+  );
+  const unhandledRejectionProblems = findUnhandledRejectionProblems({
+    srcDirs: [path.join(SRC_DIR, 'pages'), path.join(SRC_DIR, 'components')],
+    repoRoot: REPO_ROOT,
+  });
+  assert.deepEqual(
+    unhandledRejectionProblems,
+    [],
+    `unhandled-rejection lint failed (an awaited failure must be caught and ` +
+      `reported with describeError()):\n${unhandledRejectionProblems.map((v) => `  - ${v}`).join('\n')}`,
+  );
+  console.log(
+    'unhandled rejections OK — every awaited failure is caught ' +
+      `(${UNHANDLED_REJECTION_CASES.length} fixtures)`,
   );
 
   if (skippedLinks.length > 0) {

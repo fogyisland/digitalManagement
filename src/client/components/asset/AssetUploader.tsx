@@ -5,6 +5,7 @@ import { assetsApi } from '@/api/assets'
 import type { Asset, Category } from '@/types'
 import { categoriesApi } from '@/api/categories'
 import { tagsApi } from '@/api/tags'
+import { describeError } from '@/utils/errors'
 
 interface Props {
   onUploaded?: (asset: Asset) => void
@@ -98,8 +99,11 @@ export default function AssetUploader({ onUploaded }: Props) {
       setTagInput('')
       setProgress(0)
       onUploaded?.(asset)
-    } catch {
-      // The interceptor already showed the error toast.
+    } catch (e: unknown) {
+      // The interceptor does **not** toast — it only rotates a token or
+      // sends the user to the login page. Without this catch the refusal
+      // would reach the event loop and the reader would see nothing at all.
+      message.error(describeError(e, '上传失败'))
     } finally {
       setUploading(false)
     }

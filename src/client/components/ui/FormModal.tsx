@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
-import { Modal, type FormInstance } from 'antd';
+import { Modal, message, type FormInstance } from 'antd';
+import { describeError } from '@/utils/errors';
 
 export interface FormModalProps<T extends object> {
   open: boolean;
@@ -9,8 +10,13 @@ export interface FormModalProps<T extends object> {
   onCancel: () => void;
   /**
    * Called with the validated values. May be async — the modal shows a
-   * loading state until it settles. If it throws, the modal stays open
-   * so the user can retry.
+   * loading state until it settles.
+   *
+   * If it throws, the modal stays open so the user can retry, and the
+   * failure is reported here: nobody else is waiting for this promise
+   * (`onOk` calls it with `void`), so a rejection that nobody catches
+   * would reach the event loop and leave the user looking at a form that
+   * looks like it worked.
    */
   onSubmit: (values: T) => Promise<void> | void;
   okText?: string;
@@ -37,6 +43,10 @@ export interface FormModalProps<T extends object> {
  *
  * This component owns that sequence: validate first, then submit, and never
  * let a validation error escape as a rejection.
+ *
+ * The submit failure is caught too — and reported. Every write in the app
+ * goes through one of these modals, so this is where the single place is
+ * where a failed save finally reaches the reader.
  */
 export default function FormModal<T extends object>({
   open,
@@ -66,6 +76,12 @@ export default function FormModal<T extends object>({
     setSubmitting(true);
     try {
       await onSubmit(values);
+    } catch (error: unknown) {
+      // Nobody else is waiting for this promise: `onOk` calls it with
+      // `void`. Without this catch the rejection would reach the event
+      // loop — the console would print it, the modal would stay open, and
+      // the user would see no explanation at all.
+      message.error(describeError(error, '保存失败'));
     } finally {
       setSubmitting(false);
     }

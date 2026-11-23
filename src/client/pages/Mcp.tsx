@@ -29,11 +29,11 @@ import { CopyOutlined, DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import { mcpApi } from '@/api/mcp';
 import { settingsApi } from '@/api/settings';
 import { useAuthStore } from '@/stores/authStore';
-import type { McpScope, McpToken } from '@/types';
+import type { McpScope, McpToken, McpTokenCreated } from '@/types';
 import { FormModal, PageHeader, Panel, Pill, StateBlock } from '@/components/ui';
 import { tokens } from '@/theme/tokens';
 import { formatDate } from '@/utils/format';
-import { toError } from '@/utils/errors';
+import { toError, describeError } from '@/utils/errors';
 
 const { Text, Paragraph } = Typography;
 
@@ -119,7 +119,13 @@ export default function Mcp(): JSX.Element {
   }, []);
 
   const onCreate = async (values: CreateTokenValues): Promise<void> => {
-    const created = await mcpApi.create({ name: values.name, scopes: values.scopes });
+    let created: McpTokenCreated;
+    try {
+      created = await mcpApi.create({ name: values.name, scopes: values.scopes });
+    } catch (e: unknown) {
+      message.error(describeError(e, '创建令牌失败'));
+      return;
+    }
     setCreateOpen(false);
     createForm.resetFields();
     await load();
@@ -128,7 +134,12 @@ export default function Mcp(): JSX.Element {
   };
 
   const onRevoke = async (id: string): Promise<void> => {
-    await mcpApi.remove(id);
+    try {
+      await mcpApi.remove(id);
+    } catch (e: unknown) {
+      message.error(describeError(e, '吊销令牌失败'));
+      return;
+    }
     message.success('令牌已吊销');
     await load();
   };
