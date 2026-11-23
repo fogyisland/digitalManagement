@@ -5,96 +5,27 @@
  * asset can be in (active / soft-deleted / permanently removed).
  *
  * The read side — the row's columns, the filter builder, the list and the
- * single-row read — lives in `asset-query.js`, which this module re-exports:
- * every caller still requires `lib/assets`, so the split is invisible from
- * the routes. The split exists because the two halves are edited for
- * different reasons (a list filter versus an upload path), and one file
- * holding both grew past the project's 500-line limit.
+ * single-row read — lives in `asset-query.js`, and the tag links live in
+ * `asset-tags.js`; this module re-exports both, so every caller still
+ * requires `lib/assets` and nothing but the file layout changed. The splits
+ * exist because the halves are edited for different reasons (a list filter
+ * versus an upload path versus a tag count), and one file holding all of
+ * them grew past the project's 500-line limit.
  */
 
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { nanoid } = require('nanoid');
-const { slugify } = require('./util');
+const { parseSeed } = require('./util');
 const { DEFAULT_TENANT_ID } = require('./tenant-schema');
 const { isAllTenants } = require('./tenant');
 const { toAsset, parseWebhookEvents } = require('./dto');
 const webhookLib = require('./webhook');
 const assetQuery = require('./asset-query');
+const assetTags = require('./asset-tags');
 const { detectAssetType, findAssetById } = assetQuery;
-
-/**
- * Attach a comma separated list of tag names to an asset, creating the tags
- * that do not exist yet.
- *
- * @param {object} db
- * @param {string} assetId
- * @param {string|null|undefined} tagNames
- * @returns {Promise<string[]>} the tag ids that are now linked
- */
-async function attachTags(db, tenantId, assetId, tagNames) {
-  const names = String(tagNames || '')
-    .split(',')
-    .map((name) => name.trim())
-    .filter(Boolean);
-  if (!names.length) return [];
-
-  const findTag = db.prepare('SELECT id FROM tags WHERE tenant_id = ? AND name = ?');
-  const insertTag = db.prepare('INSERT INTO tags (id, tenant_id, name, slug) VALUES (?, ?, ?, ?)');
-  const link = db.prepare(
-    'INSERT IGNORE INTO asset_tags (tenant_id, asset_id, tag_id) VALUES (?, ?, ?)',
-  );
-  const bump = db.prepare(
-    'UPDATE tags SET usage_count = usage_count + 1 WHERE tenant_id = ? AND id = ?',
-  );
-
-  const linked = [];
-  for (const name of names) {
-    let row = await findTag.get(tenantId, name);
-    if (!row) {
-      const id = nanoid();
-      try {
-        await insertTag.run(id, tenantId, name, slugify(name));
-        row = { id };
-      } catch (e) {
-        // A concurrent insert won the race (UNIQUE name) — re-read it
-        // inside the same tenant, where the row may now exist.
-        row = await findTag.get(tenantId, name);
-      }
-    }
-    if (!row) continue;
-    const result = await link.run(tenantId, assetId, row.id);
-    if (result.changes > 0) await bump.run(tenantId, row.id);
-    linked.push(row.id);
-  }
-  return linked;
-}
-
-/**
- * Remove every tag link of an asset and keep `usage_count` in sync.
- *
- * @param {object} db
- * @param {string} assetId
- * @returns {Promise<void>}
- */
-async function detachAllTags(db, assetId) {
-  const rows = await db
-    .prepare('SELECT tenant_id, tag_id FROM asset_tags WHERE asset_id = ?')
-    .all(assetId);
-  for (const row of rows) {
-    // SQLite's two-argument `MAX()` is MySQL's `GREATEST()`.
-    await db
-      .prepare(
-        'UPDATE tags SET usage_count = GREATEST(usage_count - 1, 0) WHERE tenant_id = ? AND id = ?',
-      )
-      .run(row.tenant_id, row.tag_id);
-  }
-  // An asset id is a nanoid — globally unique — so the links of one asset
-  // cannot belong to two tenants. The tenant is on every row above anyway.
-  // tenant-lint: allow the asset id already identifies one tenant's rows
-  await db.prepare('DELETE FROM asset_tags WHERE asset_id = ?').run(assetId);
-}
+const { attachTags, detachAllTags, replaceTags } = assetTags;
 
 /**
  * Does this endpoint want to receive `event`?
@@ -302,7 +233,7 @@ async function processUpload({ db, storageDir, file, ownerId, source, extra, ten
     'ready',
     source_tool,
     prompt,
-    Number.isFinite(seed) ? seed : null,
+    parseSeed(seed),
     model_name,
     job_id,
     metadataJson,
@@ -465,7 +396,10 @@ async function updateAsset(db, scope, asset, body) {
     // The tags land in the asset's own tenant — the row was read through the
     // scope above, so this is the tenant the asset belongs to and not the one
     // the request happens to speak for.
-    await attachTags(db, asset.tenant_id, asset.id, tag_names);
+    //
+    // The list replaces the old one: the tags that are no longer named are
+    // detached, and their `usage_count` moves down with them.
+    await replaceTags(db, asset.tenant_id, asset.id, tag_names);
   }
   const updated = await findAssetById(db, scope, asset.id);
   await emitAssetEvent(db, 'asset.updated', updated);
@@ -477,6 +411,7 @@ module.exports = {
   // and nothing but the file layout changed.
   ...assetQuery,
   attachTags,
+  replaceTags,
   detachAllTags,
   emitAssetEvent,
   parseWebhookEvents,

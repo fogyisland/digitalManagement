@@ -192,6 +192,35 @@ export const assetChecks = [
   },
 
   {
+    name: 'PUT /assets/:id replaces the tags — the ones that were dropped go away',
+    async run(ctx) {
+      // The update attached the new tags but never detached the old ones, so
+      // the asset kept every tag it had ever been given. A reader who took
+      // a tag off an asset saw it come back on the next read, and the tag's
+      // `usage_count` counted assets that no longer carried it.
+      const asset = ctx.state.asset;
+      const updated = await ctx.assetsApi.update(asset.id, {
+        tag_names: 'contract-only-tag',
+      });
+      assert.deepEqual(
+        [...updated.tag_names],
+        ['contract-only-tag'],
+        `the update must replace the tags, not pile onto them — got ${updated.tag_names.join(', ')}`,
+      );
+
+      // And the tag that was dropped must say it is no longer used.
+      const tags = await ctx.tagsApi.all();
+      const dropped = tags.find((tag) => tag.name === 'contract-tag');
+      assert.ok(dropped, 'the tag that was dropped must still exist — only the link goes');
+      assert.equal(
+        dropped.usage_count,
+        0,
+        `a tag nobody carries must count nobody — it counts ${dropped.usage_count}`,
+      );
+    },
+  },
+
+  {
     name: 'DELETE /assets/:id is a soft delete — the row moves to the trash',
     async run(ctx) {
       const asset = ctx.state.asset;
