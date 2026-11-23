@@ -7,6 +7,7 @@ import { FormModal, PageHeader, Panel, Pill, StateBlock } from '@/components/ui'
 import { tokens } from '@/theme/tokens';
 import { formatDate } from '@/utils/format';
 import { toError, describeError } from '@/utils/errors';
+import { DEFAULT_PAGE_SIZE, clampPage, pageToOffset } from '@/utils/pagination';
 import type { PlatformAccount, Tenant } from '@/types';
 
 const { Text } = Typography;
@@ -45,6 +46,8 @@ export default function Accounts(): JSX.Element {
   const [keyword, setKeyword] = useState('');
   const [role, setRole] = useState<string>('');
   const [status, setStatus] = useState<string>('');
+  // 目录是分页的——账号不止一页，后端只给一次窗口。
+  const [page, setPage] = useState(1);
 
   const [editing, setEditing] = useState<PlatformAccount | null>(null);
   const [form] = Form.useForm<EditValues>();
@@ -52,17 +55,30 @@ export default function Accounts(): JSX.Element {
   const load = useCallback(async (): Promise<void> => {
     setLoading(true);
     try {
-      const response = await platformApi.accounts({ keyword, role, status });
+      const response = await platformApi.accounts({
+        keyword,
+        role,
+        status,
+        limit: DEFAULT_PAGE_SIZE,
+        offset: pageToOffset(page, DEFAULT_PAGE_SIZE),
+      });
       setAccounts(response.items);
       setTotal(response.total);
       setError(undefined);
+      /**
+       * 读完这一页发现自己在最后一页后面——有人在这个界面上删掉了记录，
+       * 而读者正停在那一页。页码要自己拉回来，不然他看的是一个空表格
+       * 加一句「没有符合条件的账号」，而真相是「你已经翻过头了」。
+       */
+      const settled = clampPage(page, response.total, DEFAULT_PAGE_SIZE);
+      if (settled !== page) setPage(settled);
     } catch (e: unknown) {
       setError(toError(e, '加载账号列表失败'));
       setAccounts([]);
     } finally {
       setLoading(false);
     }
-  }, [keyword, role, status]);
+  }, [keyword, role, status, page]);
 
   useEffect(() => {
     void load();
@@ -143,7 +159,11 @@ export default function Accounts(): JSX.Element {
             placeholder="搜索用户名、邮箱或显示名"
             aria-label="搜索账号"
             value={keyword}
-            onChange={(event) => setKeyword(event.target.value)}
+            onChange={(event) => {
+              setKeyword(event.target.value);
+              // 换了一个筛选条件，第 3 页就不存在了——回到第 1 页。
+              setPage(1);
+            }}
             style={{ width: 280, maxWidth: '100%' }}
           />
           <Select
@@ -151,7 +171,10 @@ export default function Accounts(): JSX.Element {
             placeholder="角色"
             aria-label="按角色筛选"
             value={role || undefined}
-            onChange={(value) => setRole(value ?? '')}
+            onChange={(value) => {
+              setRole(value ?? '');
+              setPage(1);
+            }}
             options={Object.entries(ROLE_LABELS).map(([value, label]) => ({ value, label }))}
             style={{ width: 150 }}
           />
@@ -160,7 +183,10 @@ export default function Accounts(): JSX.Element {
             placeholder="状态"
             aria-label="按状态筛选"
             value={status || undefined}
-            onChange={(value) => setStatus(value ?? '')}
+            onChange={(value) => {
+              setStatus(value ?? '');
+              setPage(1);
+            }}
             options={[
               { value: 'active', label: '启用' },
               { value: 'disabled', label: '停用' },
@@ -183,6 +209,14 @@ export default function Accounts(): JSX.Element {
             dataSource={accounts}
             loading={loading}
             scroll={{ x: 900 }}
+            pagination={{
+              current: page,
+              total,
+              pageSize: DEFAULT_PAGE_SIZE,
+              onChange: setPage,
+              showSizeChanger: false,
+              hideOnSinglePage: false,
+            }}
             locale={{ emptyText: '没有符合条件的账号' }}
             columns={[
               {

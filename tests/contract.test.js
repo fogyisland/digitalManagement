@@ -97,6 +97,8 @@ import {
 } from './lib/unhandled-rejection-fixtures.js';
 import { findRecycleBinProblems } from './lib/recycle-bin.js';
 import { RECYCLE_BIN_CASES, findRecycleBinFixtureProblems } from './lib/recycle-bin-fixtures.js';
+import { findPagedListProblems } from './lib/paged-list.js';
+import { PAGED_LIST_CASES, findPagedListFixtureProblems } from './lib/paged-list-fixtures.js';
 import { ERROR_SURFACE_CASES, findErrorSurfaceFixtureProblems } from './lib/error-surface-fixtures.js';
 import { findSilentFailureProblems } from './lib/silent-failure.js';
 import {
@@ -515,6 +517,33 @@ function runStaticLint() {
   console.log(
     'recycle bin OK — the asset library can reach the trash, restore from it and empty it ' +
       `(${RECYCLE_BIN_CASES.length} fixtures)`,
+  );
+
+  // A list that says how many rows there are has to let the reader reach
+  // them. The platform's account directory and its traffic log both had a
+  // total in their heading and a first window in their table — and no way
+  // to ask for the next one, so the rows past the first window did not
+  // exist for the reader.
+  //
+  // The fixtures pin the rule in both directions first: a rule that stops
+  // reporting anything looks exactly like a rule that is working.
+  const pagedListFixtureProblems = findPagedListFixtureProblems();
+  assert.deepEqual(
+    pagedListFixtureProblems,
+    [],
+    `the paged-list rule mis-read a fixture:\n` +
+      pagedListFixtureProblems.map((v) => `  - ${v}`).join('\n'),
+  );
+  const pagedListProblems = findPagedListProblems({ repoRoot: REPO_ROOT, srcDir: SRC_DIR });
+  assert.deepEqual(
+    pagedListProblems,
+    [],
+    `paged-list lint failed (a list that reports a total must let the reader reach ` +
+      `the rows past the first window):\n${pagedListProblems.map((v) => `  - ${v}`).join('\n')}`,
+  );
+  console.log(
+    'paged lists OK — every list that reports a total can be paged through ' +
+      `(${PAGED_LIST_CASES.length} fixtures)`,
   );
 
   // A failed request has to *look* failed. `useApi` turns a failure into

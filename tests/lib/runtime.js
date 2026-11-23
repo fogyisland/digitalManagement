@@ -449,6 +449,7 @@ export async function loadFrontendApis(srcDir) {
     errors,
     tenantWrite,
     chunkedUpload,
+    pagination,
   ] =
     await Promise.all([
       importFrontendModule(srcDir, 'api/client.ts'),
@@ -470,6 +471,7 @@ export async function loadFrontendApis(srcDir) {
       importFrontendModule(srcDir, 'utils/errors.ts'),
       importFrontendModule(srcDir, 'hooks/useTenantWrite.ts'),
       importFrontendModule(srcDir, 'hooks/useChunkedUpload.ts'),
+      importFrontendModule(srcDir, 'utils/pagination.ts'),
     ]);
 
   return {
@@ -508,6 +510,14 @@ export async function loadFrontendApis(srcDir) {
       sliceFile: chunkedUpload.sliceFile,
       uploadFile: chunkedUpload.uploadFile,
       thresholdBytes: chunkedUpload.CHUNK_THRESHOLD_BYTES,
+    },
+    // The paging arithmetic — "which page" translated into the two numbers
+    // the list endpoints want.
+    pagination: {
+      pageToOffset: pagination.pageToOffset,
+      lastPage: pagination.lastPage,
+      clampPage: pagination.clampPage,
+      defaultPageSize: pagination.DEFAULT_PAGE_SIZE,
     },
     // The tenant context store — the piece the UI picks a tenant through.
     tenantStore: tenantStore.useTenantStore,

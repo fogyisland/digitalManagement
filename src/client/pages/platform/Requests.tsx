@@ -7,6 +7,7 @@ import { PageHeader, Panel, Pill, StateBlock } from '@/components/ui';
 import { tokens } from '@/theme/tokens';
 import { formatDate } from '@/utils/format';
 import { toError } from '@/utils/errors';
+import { DEFAULT_PAGE_SIZE, clampPage, pageToOffset } from '@/utils/pagination';
 import type {
   PlatformRequest,
   PlatformTrafficBucket,
@@ -246,6 +247,8 @@ export default function Requests(): JSX.Element {
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<Error | undefined>();
+  // 日志是分页的——它从前 100 行开始，然后就没有然后了。
+  const [page, setPage] = useState(1);
 
   const load = useCallback(async (): Promise<void> => {
     setLoading(true);
@@ -257,13 +260,20 @@ export default function Requests(): JSX.Element {
           keyword: keyword || undefined,
           statusClass: statusClass || undefined,
           hours,
-          limit: 100,
+          limit: DEFAULT_PAGE_SIZE,
+          offset: pageToOffset(page, DEFAULT_PAGE_SIZE),
         }),
       ]);
       setReport(traffic);
       setRows(log.items);
       setTotal(log.total);
       setError(undefined);
+      /**
+       * 停在最后一页后面时把页码拉回来——时间窗口一收，日志就短了，
+       * 读者却还停在刚才那一页。
+       */
+      const settled = clampPage(page, log.total, DEFAULT_PAGE_SIZE);
+      if (settled !== page) setPage(settled);
     } catch (e: unknown) {
       setError(toError(e, '加载调用日志失败'));
       setReport(null);
@@ -271,7 +281,7 @@ export default function Requests(): JSX.Element {
     } finally {
       setLoading(false);
     }
-  }, [hours, tenantId, keyword, statusClass]);
+  }, [hours, tenantId, keyword, statusClass, page]);
 
   useEffect(() => {
     void load();
@@ -314,14 +324,21 @@ export default function Requests(): JSX.Element {
       <div style={{ display: 'flex', gap: tokens.space[3], flexWrap: 'wrap' }}>
         <Select
           value={hours}
-          onChange={setHours}
+          onChange={(value) => {
+            setHours(value);
+            // 窗口一收，日志就短了——第 5 页可能已经不存在了。
+            setPage(1);
+          }}
           style={{ width: 150 }}
           options={WINDOWS}
           aria-label="时间窗口"
         />
         <Select
           value={tenantId}
-          onChange={setTenantId}
+          onChange={(value) => {
+            setTenantId(value);
+            setPage(1);
+          }}
           style={{ width: 190 }}
           aria-label="租户"
           options={[
@@ -331,14 +348,20 @@ export default function Requests(): JSX.Element {
         />
         <Select
           value={statusClass}
-          onChange={setStatusClass}
+          onChange={(value) => {
+            setStatusClass(value);
+            setPage(1);
+          }}
           style={{ width: 150 }}
           options={STATUS_CLASSES}
           aria-label="状态"
         />
         <Input
           value={keyword}
-          onChange={(event) => setKeyword(event.target.value)}
+          onChange={(event) => {
+            setKeyword(event.target.value);
+            setPage(1);
+          }}
           placeholder="路径里包含…"
           prefix={<SearchOutlined />}
           allowClear
@@ -439,6 +462,14 @@ export default function Requests(): JSX.Element {
               loading={loading}
               size="small"
               scroll={{ x: 900 }}
+              pagination={{
+                current: page,
+                total,
+                pageSize: DEFAULT_PAGE_SIZE,
+                onChange: setPage,
+                showSizeChanger: false,
+                hideOnSinglePage: false,
+              }}
               locale={{ emptyText: '这个窗口里还没有调用记录' }}
               columns={[
                 {

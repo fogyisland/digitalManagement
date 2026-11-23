@@ -218,4 +218,222 @@ export const platformChecks = [
       await asSeededAdministrator(ctx);
     },
   },
+
+  {
+    name: 'the platform lists are paged: every row is reachable, and the last page is not empty',
+    async run(ctx) {
+      await asPlatformAdministrator(ctx);
+
+      /**
+       * 后端已经会分页了——`limit` 和 `offset` 它都认，`total` 它也如实报。
+       * 缺的是前端：账号目录不传这两个数（后端给默认的前 50 行），调用
+       * 日志传 `limit: 100` 但不传 `offset`。两个页面都没有翻页器。
+       *
+       * 后果是同一个：表格上方写着「全平台 812 个账号」，而表格里只有
+       * 50 行，剩下的 762 个账号在这个界面上**不存在**。读者没有地方
+       * 去，页码也没有地方显示。
+       *
+       * 所以这个检查得造出**比一页还多**的账号：账号不够多的时候，默认
+       * 的 50 行装得下一切，于是「没分页」和「分了页」长得一模一样——
+       * 一条测不出这种区别的检查等于没有检查。
+       */
+      const seeded = [];
+      const EXTRA_ACCOUNTS = 60;
+      for (let index = 0; index < EXTRA_ACCOUNTS; index += 1) {
+        const id = `contract-paging-${index}`;
+        seeded.push(id);
+        await queryTestDb(
+          ctx.dbName,
+          'INSERT INTO users (id, tenant_id, username, email, password_hash, role) VALUES (?, ?, ?, ?, ?, ?)',
+          [
+            id,
+            'default',
+            `contract-paging-${index}`,
+            `contract-paging-${index}@contract.test`,
+            bcrypt.hashSync('Paging@789', 10),
+            'viewer',
+          ],
+        );
+      }
+
+      try {
+        const directory = await ctx.platformApi.accounts({ limit: 200 });
+        const total = directory.total;
+        assert.ok(
+          total > EXTRA_ACCOUNTS,
+          `the directory must hold more accounts than one page — it says ${total}`,
+        );
+
+        /**
+         * 前端要的那两个数，必须真的到得了后端。
+         *
+         * `accounts()` 以前只认 `{keyword, role, status}`——`limit` 和
+         * `offset` 被它扔掉了。于是无论界面写什么，后端都按默认的 50 行
+         * 给。这就是要钉住的那一处。
+         */
+        const pageSize = ctx.pagination.defaultPageSize;
+        const first = await ctx.platformApi.accounts({ limit: pageSize, offset: 0 });
+        const second = await ctx.platformApi.accounts({
+          limit: pageSize,
+          offset: ctx.pagination.pageToOffset(2, pageSize),
+        });
+
+        assert.equal(
+          first.items.length,
+          pageSize,
+          `the first page must hold exactly one page of accounts — it holds ${first.items.length}`,
+        );
+        assert.equal(
+          first.total,
+          total,
+          'the total must not change when the window moves',
+        );
+        assert.equal(second.total, total, 'the total must not change when the window moves');
+
+        // No account may be reachable twice: the two windows must not
+        // overlap, or the offset is off by a page.
+        const firstIds = new Set(first.items.map((account) => account.id));
+        const secondIds = new Set(second.items.map((account) => account.id));
+        for (const id of secondIds) {
+          assert.ok(
+            !firstIds.has(id),
+            `the account ${id} is on both pages — the offset is off by a page`,
+          );
+        }
+
+        // And the second window must hold exactly what the first one did
+        // not — no more, no less. This is the arithmetic that catches an
+        // offset that never reached the backend: then the second window
+        // would be the *tail* of the default 50-row window, not the page
+        // after the first one.
+        assert.equal(
+          firstIds.size + secondIds.size,
+          total,
+          `the two pages must hold every account between them — they hold ${
+            firstIds.size + secondIds.size
+          } of ${total}`,
+        );
+        assert.ok(
+          secondIds.size > 0,
+          'the second page must hold something — there are more accounts than one page holds',
+        );
+
+        /**
+         * 调用日志是同一个毛病：前端以前传 `limit: 100` 却不传 `offset`，
+         * 于是日志永远停在最新的那一页。它得跟账号目录一样能翻。
+         *
+         * 日志是**活的**——每一次调用都会写进去一行，而它是从最新往回
+         * 排的。所以两次请求之间新进来的那几行会把后面的一切往前顶：
+         * 第二次请求的窗口（offset 50）会跟第一次的窗口重叠，重叠的
+         * 正好是这期间新写的行数。
+         *
+         * 所以这里要验的不是「两页不重叠」——那是账号目录那种不动的
+         * 清单才有的性质。要验的是**窗口确实往后挪了**：第二页拿到的
+         * 是第一页底部的那些行，而不是第一页本身。
+         */
+        /**
+         * 日志那边，后端的规矩要验：**偏移量真的生效**。
+         *
+         * 日志是**活的**——每一次调用都会写进去一行，而它是从最新往回
+         * 排的。所以两次请求之间新进来的那几行会把后面的一切往前顶，
+         * 第二页跟第一页**一定**会重叠一部分。再加上一行的时间戳只有
+         * 秒级精度（整场检查跑在几秒之内），靠行的内容去分辨「窗口有
+         * 没有往后挪」根本靠不住。
+         *
+         * 所以这里不去读那几行，而是数**两页之间差了多少行**。窗口往
+         * 后挪了一页，两页的交集就正好是这期间新写进去的行数——不多
+         * 也不少。偏移量要是没生效，两页会**完全一样**（都是最新的那
+         * 一批），交集就是整页。
+         */
+        const logPageSize = ctx.pagination.defaultPageSize;
+        const logFirst = await ctx.platformApi.requests({ limit: logPageSize, offset: 0 });
+        assert.equal(
+          logFirst.items.length,
+          logPageSize,
+          `the log's first page must hold exactly one page — it holds ${logFirst.items.length}`,
+        );
+
+        const logSecond = await ctx.platformApi.requests({
+          limit: logPageSize,
+          offset: ctx.pagination.pageToOffset(2, logPageSize),
+        });
+        assert.ok(
+          logSecond.total >= logFirst.total,
+          `the log only grows — it said ${logFirst.total} then ${logSecond.total}`,
+        );
+
+        const logFirstIds = new Set(logFirst.items.map((row) => row.id));
+        const logSecondIds = new Set(logSecond.items.map((row) => row.id));
+        const shared = [...logSecondIds].filter((id) => logFirstIds.has(id)).length;
+        /**
+         * 两页差多少。
+         *
+         * 偏移量没生效：两次请求拿的是**同一批**行，只有这期间新写进去
+         * 的那几行不同——差个位数。
+         *
+         * 偏移量生效了：第二次拿的是往后一整页的行——差几十行。
+         *
+         * 所以看「差多少」比看「重叠多少」准：重叠在两种情况下都很大
+         * （日志是活的，新的行不断从顶上插进来），而「差多少」只有偏移
+         * 生效时才会跳到一页的量级。
+         */
+        const difference = logPageSize - shared;
+        assert.ok(
+          difference > 5,
+          `the second window must be a page further back, not the same window again — ` +
+            `the two pages differ by ${difference} row(s)`,
+        );
+      } finally {
+        for (const id of seeded) {
+          await queryTestDb(ctx.dbName, 'DELETE FROM users WHERE id = ?', [id]);
+        }
+      }
+
+      // The arithmetic the pages use must agree with what the backend does.
+      const pageSize = ctx.pagination.defaultPageSize;
+      assert.equal(
+        ctx.pagination.pageToOffset(1, pageSize),
+        0,
+        'the first page must start at the first row',
+      );
+      assert.equal(
+        ctx.pagination.pageToOffset(2, pageSize),
+        pageSize,
+        'the second page must start one page in',
+      );
+      assert.equal(
+        ctx.pagination.lastPage(120, pageSize),
+        3,
+        '120 rows at 50 a page is three pages',
+      );
+      assert.equal(
+        ctx.pagination.lastPage(0, pageSize),
+        1,
+        'an empty list still has one page — the one that shows the empty state',
+      );
+
+      /**
+       * 越界的那一页：读者停在第 5 页，而第 5 页已经空了（有人删了记录）。
+       * 页码要自己拉回来——不然读者看的是一个空表格加一句「暂无数据」，
+       * 而真相是「你已经在最后一页后面了」。
+       */
+      assert.equal(
+        ctx.pagination.clampPage(5, 120, pageSize),
+        3,
+        'a page past the end must be pulled back to the last page that has rows',
+      );
+      assert.equal(
+        ctx.pagination.clampPage(2, 120, pageSize),
+        2,
+        'a page inside the range must stay where it is',
+      );
+      assert.equal(
+        ctx.pagination.clampPage(1, 0, pageSize),
+        1,
+        'an empty list must not push the reader below the first page',
+      );
+
+      await asSeededAdministrator(ctx);
+    },
+  },
 ];

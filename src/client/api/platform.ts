@@ -29,8 +29,22 @@ export const platformApi = {
   /** `GET /platform/stats` — what the platform holds. */
   stats: () => apiGet<PlatformStats>('/platform/stats'),
 
-  /** `GET /platform/accounts` — every account on the platform. */
-  accounts: (params?: { keyword?: string; role?: string; status?: string }) =>
+  /**
+   * `GET /platform/accounts` — every account on the platform.
+   *
+   * The directory is paged: `limit` says how many rows this window holds and
+   * `offset` says where the window starts. The backend defaults to the first
+   * 50 rows, so a caller that wants a later window has to say so — otherwise
+   * it keeps getting the first 50 and never learns that the other accounts
+   * are there.
+   */
+  accounts: (params?: {
+    keyword?: string
+    role?: string
+    status?: string
+    limit?: number
+    offset?: number
+  }) =>
     apiGet<PlatformAccountListResponse>('/platform/accounts', params),
 
   /**
