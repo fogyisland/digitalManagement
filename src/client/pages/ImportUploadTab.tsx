@@ -18,6 +18,14 @@
  *  - `metadata_json` is intentionally not blocking: an invalid JSON
  *    surface a warning, but submission continues so a user with a typo
  *    can still ship the asset and patch it later.
+ *
+ * Why this tab does not use the chunked upload protocol: the chunked
+ * session carries only `title`, `description`, `category_id` and
+ * `tag_names` (see the `upload_sessions` table) — there is nowhere for
+ * `prompt`, `seed`, `model_name`, `job_id` or `metadata_json` to go. The
+ * whole point of this tab is that metadata, so it stays on the one
+ * request that can carry it. The plain upload surface (the asset
+ * library's uploader) is the one that chunks.
  */
 
 import { useCallback, useRef, useState } from 'react';

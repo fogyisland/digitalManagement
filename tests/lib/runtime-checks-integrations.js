@@ -413,6 +413,61 @@ export const integrationChecks = [
   },
 
   {
+    name: 'the upload interface slices the file and walks the whole chunked path',
+    async run(ctx) {
+      // The interface drives the chunked protocol through
+      // `useChunkedUpload` — the hook that decides the threshold, slices
+      // the file and sends the parts. This check drives that hook's own
+      // functions against the real backend, so a mistake in the slicing or
+      // in the walk shows up here and not in a browser.
+      const payload = uniqueBytes('contract-interface-chunked', CHUNK_SIZE * 2 + 11);
+      const file = new File([payload], 'contract-interface-chunked.bin', {
+        type: 'application/octet-stream',
+      });
+
+      // The threshold decides the road: below it one request, above it the
+      // chunks. A file of this size must take the chunked one when the
+      // threshold is lowered.
+      assert.equal(
+        ctx.chunkedUpload.shouldChunk(file.size, ctx.chunkedUpload.thresholdBytes),
+        false,
+        `a ${file.size} byte file must stay on the single-request road at the default threshold`,
+      );
+      assert.equal(
+        ctx.chunkedUpload.shouldChunk(file.size, 1024),
+        true,
+        'a file over a small threshold must take the chunked road',
+      );
+
+      // The slices must add up to the whole file, in order.
+      const slices = ctx.chunkedUpload.sliceFile(file, CHUNK_SIZE);
+      assert.equal(slices.length, 3, `a ${file.size} byte file must be 3 slices of ${CHUNK_SIZE}`);
+      const rejoined = Buffer.concat(
+        await Promise.all(slices.map(async (slice) => Buffer.from(await slice.arrayBuffer()))),
+      );
+      assert.equal(rejoined.length, payload.length, 'the slices must add up to the whole file');
+      assert.ok(rejoined.equals(payload), 'the slices must be the file, in order');
+
+      // And the whole walk: the hook sends the parts and closes the
+      // upload, and the assembled file must be the file that went in.
+      //
+      // The chunk size is the **backend's** to pick — the hook asks for a
+      // session and slices by the `chunk_size` the session answers with.
+      // So the number of chunks here is the backend's arithmetic on the
+      // file size, not this check's.
+      const result = await ctx.chunkedUpload.uploadFile(file, {
+        thresholdBytes: 1024,
+        title: 'contract-interface-chunked',
+      });
+      assert.equal(result.chunked, true, 'the upload must have taken the chunked road');
+      assert.equal(result.asset.file_hash, sha256(payload), 'the assembled file must hash to the source');
+      assert.equal(result.asset.file_size, payload.length);
+      assert.equal(result.asset.source, 'chunked-upload');
+      assert.equal(result.asset.title, 'contract-interface-chunked');
+    },
+  },
+
+  {
     name: 'POST /assets/import-url validates the URL and refuses a private address',
     async run(ctx) {
       await expectStatus(ctx.importUrlByUrl({ url: '' }), 400, 'import-url without a url');

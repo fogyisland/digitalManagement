@@ -1,11 +1,11 @@
 import { useRef, useState, useEffect } from 'react'
 import { Button, Input, Select, Space, message } from 'antd'
 import { CloudUploadOutlined, InboxOutlined } from '@ant-design/icons'
-import { assetsApi } from '@/api/assets'
 import type { Asset, Category } from '@/types'
 import { categoriesApi } from '@/api/categories'
 import { tagsApi } from '@/api/tags'
 import { describeError } from '@/utils/errors'
+import { useUpload } from '@/hooks/useChunkedUpload'
 
 interface Props {
   onUploaded?: (asset: Asset) => void
@@ -41,8 +41,7 @@ export default function AssetUploader({ onUploaded }: Props) {
   const [description, setDescription] = useState('')
   const [categoryId, setCategoryId] = useState<string | undefined>(undefined)
   const [tagInput, setTagInput] = useState('')
-  const [progress, setProgress] = useState(0)
-  const [uploading, setUploading] = useState(false)
+  const { uploading, progress, error: uploadError, upload, clearError } = useUpload()
   const [categories, setCategories] = useState<Category[]>([])
   const [allTags, setAllTags] = useState<string[]>([])
 
@@ -73,39 +72,27 @@ export default function AssetUploader({ onUploaded }: Props) {
       message.warning('请先选择文件')
       return
     }
-    setUploading(true)
-    setProgress(0)
+    clearError()
     try {
-      const result = await assetsApi.upload(file, {
+      // 够大的文件走分片：整份文件不必在浏览器内存里待着。后端在磁盘上
+      // 把碎片按序号拼起来。
+      const asset = await upload(file, {
         title: title || undefined,
         description: description || undefined,
-        category_id: categoryId,
-        tag_names: tagInput || undefined,
-        onProgress: (e) => {
-          if (e.total) setProgress(Math.round((e.loaded / e.total) * 100))
-        },
+        categoryId: categoryId ?? null,
+        tagNames: tagInput || undefined,
       })
-      // The backend answers `{ items, count }` — a single-file upload still
-      // comes back as a one-element list.
-      const asset = result.items[0]
-      if (!asset) {
-        message.error('上传完成但未返回资产记录')
-        return
-      }
       message.success(`上传成功: ${asset.title}`)
       setFile(null)
       setTitle('')
       setDescription('')
       setTagInput('')
-      setProgress(0)
       onUploaded?.(asset)
     } catch (e: unknown) {
       // The interceptor does **not** toast — it only rotates a token or
       // sends the user to the login page. Without this catch the refusal
       // would reach the event loop and the reader would see nothing at all.
       message.error(describeError(e, '上传失败'))
-    } finally {
-      setUploading(false)
     }
   }
 
@@ -203,6 +190,26 @@ export default function AssetUploader({ onUploaded }: Props) {
               }} />
             </div>
           )}
+          {/*
+            The upload failed. The toast said it, but the toast is gone by
+            now — and the failure may be "片 3/12 没有传上去", which is
+            worth reading a second time.
+          */}
+          {uploadError ? (
+            <div
+              role="alert"
+              style={{
+                fontSize: 12,
+                color: '#cf1322',
+                background: '#fff1f0',
+                border: '1px solid #ffa39e',
+                borderRadius: 6,
+                padding: '8px 10px',
+              }}
+            >
+              {uploadError}
+            </div>
+          ) : null}
         </Space>
       </div>
     </div>

@@ -108,6 +108,11 @@ import {
   ASSET_EDIT_CASES,
   findAssetEditFixtureProblems,
 } from './lib/asset-edit-surface-fixtures.js';
+import { findChunkedUploadProblems } from './lib/chunked-upload-surface.js';
+import {
+  CHUNKED_UPLOAD_CASES,
+  findChunkedUploadFixtureProblems,
+} from './lib/chunked-upload-surface-fixtures.js';
 import {
   MINIMUM_LINKS,
   findDeadLinkProblems,
@@ -562,6 +567,33 @@ function runStaticLint() {
   console.log(
     'asset edit surface OK — the detail form reaches every field the backend accepts ' +
       `(${ASSET_EDIT_CASES.length} fixtures)`,
+  );
+
+  // The backend has a whole chunked-upload protocol — a session, the parts
+  // themselves, and the close. It was built for the file that does not fit
+  // in the browser's memory. The frontend has the matching wrappers and the
+  // matching types. But no interface drove it: both upload surfaces sent
+  // the whole file in one request.
+  //
+  // The fixtures pin the rule in both directions first: a rule that stops
+  // reporting anything looks exactly like a rule that is working.
+  const chunkedUploadFixtureProblems = findChunkedUploadFixtureProblems();
+  assert.deepEqual(
+    chunkedUploadFixtureProblems,
+    [],
+    `the chunked-upload-surface rule mis-read a fixture:\n` +
+      chunkedUploadFixtureProblems.map((v) => `  - ${v}`).join('\n'),
+  );
+  const chunkedUploadProblems = findChunkedUploadProblems({ srcDir: SRC_DIR, repoRoot: REPO_ROOT });
+  assert.deepEqual(
+    chunkedUploadProblems,
+    [],
+    `chunked-upload-surface lint failed (an interface must drive the whole chunked ` +
+      `path):\n${chunkedUploadProblems.map((v) => `  - ${v}`).join('\n')}`,
+  );
+  console.log(
+    'chunked upload surface OK — an interface drives the whole chunked path ' +
+      `(${CHUNKED_UPLOAD_CASES.length} fixtures)`,
   );
 
   if (skippedLinks.length > 0) {

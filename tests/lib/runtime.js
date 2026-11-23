@@ -448,6 +448,7 @@ export async function loadFrontendApis(srcDir) {
     format,
     errors,
     tenantWrite,
+    chunkedUpload,
   ] =
     await Promise.all([
       importFrontendModule(srcDir, 'api/client.ts'),
@@ -468,6 +469,7 @@ export async function loadFrontendApis(srcDir) {
       importFrontendModule(srcDir, 'utils/format.ts'),
       importFrontendModule(srcDir, 'utils/errors.ts'),
       importFrontendModule(srcDir, 'hooks/useTenantWrite.ts'),
+      importFrontendModule(srcDir, 'hooks/useChunkedUpload.ts'),
     ]);
 
   return {
@@ -499,6 +501,14 @@ export async function loadFrontendApis(srcDir) {
     // The rule for "can this be written right now", and the judgment behind
     // it as a plain function.
     tenantWrite: tenantWrite.tenantWriteState,
+    // The chunked upload path — the slicing and the threshold, as plain
+    // functions, and the whole walk as one call.
+    chunkedUpload: {
+      shouldChunk: chunkedUpload.shouldChunk,
+      sliceFile: chunkedUpload.sliceFile,
+      uploadFile: chunkedUpload.uploadFile,
+      thresholdBytes: chunkedUpload.CHUNK_THRESHOLD_BYTES,
+    },
     // The tenant context store — the piece the UI picks a tenant through.
     tenantStore: tenantStore.useTenantStore,
     // The import / job helpers live outside the `assetsApi` object — they are
