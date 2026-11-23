@@ -57,6 +57,18 @@ export interface ChunkedUploadOptions {
   categoryId?: string | null;
   /** 送给后端的时候用的标签名，逗号分隔。 */
   tagNames?: string;
+  /** 送给后端的时候用的 prompt。 */
+  prompt?: string;
+  /** 送给后端的时候用的 seed。 */
+  seed?: number | null;
+  /** 送给后端的时候用的模型名。 */
+  modelName?: string;
+  /** 送给后端的时候用的 ComfyUI job id。 */
+  jobId?: string;
+  /** 送给后端的时候用的来源工具。 */
+  sourceTool?: string;
+  /** 送给后端的时候用的原始元数据 JSON 字符串。 */
+  metadataJson?: string;
   /** 每一片的进度回调（0–100）。 */
   onProgress?: (percent: number) => void;
 }
@@ -148,7 +160,30 @@ export async function uploadChunked(
   }
 
   try {
-    const asset = await assetsApi.completeUpload({ session_id: session.session_id });
+    /**
+     * 收尾的时候把元数据一起交上去。
+     *
+     * 会话只存得下四个字段——文件名字、标题、分类、标签，这几个在字节动
+     * 之前就得知道。剩下的字段说的是**资产本身**，所以它们跟着收尾的
+     * 那个请求走。
+     *
+     * 不交的话，同一份文件走分片和走一次请求会落成两条不一样的记录：走
+     * 分片的那条没有 prompt、没有 seed、没有 model——偏偏是给大文件准备
+     * 的那条路，把记录写得更差。
+     */
+    const asset = await assetsApi.completeUpload({
+      session_id: session.session_id,
+      title: options.title,
+      description: options.description,
+      category_id: options.categoryId ?? undefined,
+      tag_names: options.tagNames,
+      prompt: options.prompt,
+      seed: options.seed,
+      model_name: options.modelName,
+      job_id: options.jobId,
+      source_tool: options.sourceTool,
+      metadata_json: options.metadataJson,
+    });
     return { asset, chunked: true, totalChunks: total };
   } catch (error: unknown) {
     throw Object.assign(
@@ -180,6 +215,12 @@ export async function uploadFile(
     description: options.description,
     category_id: options.categoryId ?? undefined,
     tag_names: options.tagNames,
+    prompt: options.prompt,
+    seed: options.seed,
+    model_name: options.modelName,
+    job_id: options.jobId,
+    source_tool: options.sourceTool,
+    metadata_json: options.metadataJson,
     onProgress: (event) => {
       if (event.total) {
         options.onProgress?.(Math.round((event.loaded / event.total) * 100));

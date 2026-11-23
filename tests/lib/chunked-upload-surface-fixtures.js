@@ -8,13 +8,19 @@
  *   - `half` —— 只调了 `initUpload`：三条问题（会话领了，碎片没传，收尾
  *     也没有）；
  *   - `single-request` —— 一个都没调：三条问题；
- *   - `split` —— 三个方法散在三个文件里：一条问题（谁也没走完整条路）。
+ *   - `split` —— 三个方法散在三个文件里：一条问题（谁也没走完整条路）；
+ *   - `orphaned-hook` —— 三个方法都在一个 hook 里调，但**没有页面引这个
+ *     hook**：一条问题（代码是对的，功能还是不存在）。
+ *
+ * 最后那一个是这条规则存在的理由。只有前四个夹具的话，「有人调」就算数
+ * ——而一段没人调的代码照样满足它。真实的缺口就是那个样子：封装是好的，
+ * 封装是完整的，就是没有界面够得着它。
  *
  * 而且夹具逐条点名**该说的是哪一句**。只数条数的话，一条把所有问题都说成
  * 同一句话的规则也能蒙混过关。
  *
- * 没有 `half`、`single-request` 和 `split` 的话，一条再也不报错的规则看起来和
- * 一条正常的规则一模一样。
+ * 没有 `half`、`single-request`、`split` 和 `orphaned-hook` 的话，一条再也不
+ * 报错的规则看起来和一条正常的规则一模一样。
  */
 
 import path from 'node:path';
@@ -56,6 +62,11 @@ export const CHUNKED_UPLOAD_CASES = [
     name: 'split',
     expected: ['is split across files'],
     why: 'the three methods live in three files, so nobody walks the whole path',
+  },
+  {
+    name: 'orphaned-hook',
+    expected: ['the chunked upload is unreachable'],
+    why: 'the hook walks the whole protocol and no page ever reaches it, so the feature is absent',
   },
 ];
 

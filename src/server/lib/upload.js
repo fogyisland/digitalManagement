@@ -25,6 +25,50 @@ const fs = require('fs');
 const path = require('path');
 const { nanoid } = require('nanoid');
 const { getConfig } = require('../config');
+const { safeParse, parseSeed } = require('./util');
+
+/**
+ * Build the `extra` payload `processUpload` writes onto the asset row.
+ *
+ * ## Why this is shared
+ *
+ * There are two upload doors — the one-shot one (`POST /assets/upload`) and
+ * the chunked one (`POST /upload/complete`) — and they write the **same
+ * row**. When the chunked door carried only four fields and dropped the
+ * rest, an AI image uploaded through it arrived with no prompt, no seed and
+ * no model: the same file, uploaded two ways, produced two different
+ * records, and the worse one was the one that took the path built for big
+ * files.
+ *
+ * So the field list lives here, once. A door that forgets a field shows up
+ * as a missing field on the row instead of as two lists that drift.
+ *
+ * ## Which fields the caller may set
+ *
+ * Everything `processUpload` understands. The metadata payload is accepted
+ * under either name: `metadata` is the canonical multipart field,
+ * `metadata_json` is the name the DTO uses on the wire. Both carry a JSON
+ * string.
+ *
+ * @param {Record<string, any>} body
+ * @returns {Record<string, any>}
+ */
+function uploadExtras(body) {
+  const rawSeed = body.seed;
+  const rawMetadata = body.metadata || body.metadata_json;
+  return {
+    source_tool: body.source_tool || null,
+    prompt: body.prompt || null,
+    seed: parseSeed(rawSeed),
+    model_name: body.model_name || null,
+    job_id: body.job_id || null,
+    metadata: rawMetadata ? safeParse(rawMetadata) : null,
+    title: body.title || null,
+    description: body.description || null,
+    category_id: body.category_id || null,
+    tag_names: body.tag_names || null,
+  };
+}
 
 /**
  * A memory storage that refuses to buffer more than a fixed number of bytes.
@@ -222,4 +266,10 @@ async function reapExpiredUploadSessions(db, storageDir) {
   return reaped;
 }
 
-module.exports = { createUploader, createChunkUploader, uploadErrorHandler, reapExpiredUploadSessions };
+module.exports = {
+  createUploader,
+  createChunkUploader,
+  uploadErrorHandler,
+  reapExpiredUploadSessions,
+  uploadExtras,
+};

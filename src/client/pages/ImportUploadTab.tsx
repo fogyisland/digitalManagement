@@ -3,10 +3,29 @@
  *
  * Drag-and-drop file picker (image/video) plus a metadata side panel
  * (title, description, prompt, seed, model_name, job_id, source_tool,
- * metadata_json). On submit we POST multipart to `/assets/upload` and
- * navigate to the resulting asset's detail page (or fall back to
- * `/library` when no asset comes back — e.g. a hash collision returns
- * the existing row without a fresh id).
+ * metadata_json). On submit we upload the file and navigate to the
+ * resulting asset's detail page (or fall back to `/library` when no asset
+ * comes back — e.g. a hash collision returns the existing row without a
+ * fresh id).
+ *
+ * ## Which door the file goes through
+ *
+ * `useChunkedUpload`'s `uploadFile` picks the door by size: a small file
+ * goes out in one request (`POST /assets/upload`), a large one is sliced
+ * and sent piece by piece (`POST /upload/init` → `PUT /upload/chunk/:id`
+ * → `POST /upload/complete`), with the pieces joined **on disk** by the
+ * server.
+ *
+ * The chunked door exists for the file that does not fit in the browser's
+ * memory, and this tab used to always take the one-request door — so a
+ * 2 GB video had to be held whole in the browser and sent in a single
+ * request. The backend has the whole protocol; the interface has to
+ * reach it.
+ *
+ * Both doors write the same fields onto the same row: the chunked session
+ * only stores what has to be known before the bytes move (the file name,
+ * the title, the category, the tags), and the rest of the metadata rides
+ * along with the request that closes the upload.
  *
  * Concerns parked:
  *  - The backend handler reads `upload.array('files', 20)`, so we append
@@ -18,14 +37,6 @@
  *  - `metadata_json` is intentionally not blocking: an invalid JSON
  *    surface a warning, but submission continues so a user with a typo
  *    can still ship the asset and patch it later.
- *
- * Why this tab does not use the chunked upload protocol: the chunked
- * session carries only `title`, `description`, `category_id` and
- * `tag_names` (see the `upload_sessions` table) — there is nowhere for
- * `prompt`, `seed`, `model_name`, `job_id` or `metadata_json` to go. The
- * whole point of this tab is that metadata, so it stays on the one
- * request that can carry it. The plain upload surface (the asset
- * library's uploader) is the one that chunks.
  */
 
 import { useCallback, useRef, useState } from 'react';
@@ -47,13 +58,10 @@ import {
   PlayCircleOutlined,
 } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
-import {
-  buildUploadFormData,
-  uploadAssetOne,
-  type UploadAssetMeta,
-} from '@/api/assets';
+import { type UploadAssetMeta } from '@/api/assets';
 import { Hint, Panel } from '@/components/ui';
 import { useTenantWrite } from '@/hooks/useTenantWrite';
+import { useUpload } from '@/hooks/useChunkedUpload';
 import { tokens } from '@/theme/tokens';
 import { describeError } from '@/utils/errors';
 import { formatBytes } from '@/utils/format';
@@ -111,6 +119,9 @@ export default function ImportUploadTab(): JSX.Element {
   const [picked, setPicked] = useState<PickedFile | null>(null);
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [dragOver, setDragOver] = useState<boolean>(false);
+  // The upload itself: it knows which door the file goes through and how
+  // far along it is.
+  const { progress, upload } = useUpload();
 
   const accept = (f: File): boolean => {
     if (!f.type) return true; // allow when browser is unsure
@@ -170,10 +181,26 @@ export default function ImportUploadTab(): JSX.Element {
       message.warning(`metadata_json 不是合法 JSON：${parsed.error ?? ''}（仍会提交，数据库会保留原始文本）`);
     }
 
-    const formData = buildUploadFormData([picked.file], meta);
     setSubmitting(true);
     try {
-      const asset = await uploadAssetOne(formData);
+      /**
+       * 走 `uploadFile`——它按大小挑门：小文件一次请求，大文件切片上传，
+       * 碎片在服务器磁盘上拼起来。
+       *
+       * 以前这里只有一条路（一次请求），所以大文件必须整份待在浏览器内存
+       * 里。后端那一整套分片协议就是为「文件放不进内存」写的，而界面没
+       * 有入口——功能没做完，不是「少一个优化」。
+       */
+      const asset = await upload(picked.file, {
+        title: meta.title,
+        description: meta.description,
+        prompt: meta.prompt,
+        seed: meta.seed,
+        modelName: meta.model_name,
+        jobId: meta.job_id,
+        sourceTool: meta.source_tool ?? undefined,
+        metadataJson: meta.metadata_json ?? undefined,
+      });
       if (asset) {
         message.success(`已上传「${asset.title || asset.original_name}」`);
         navigate(`/library/${asset.id}`);
@@ -312,7 +339,7 @@ export default function ImportUploadTab(): JSX.Element {
               loading={submitting}
               disabled={!picked || !canWrite}
             >
-              上传并提交
+              {submitting && progress > 0 ? `上传中 ${progress}%` : '上传并提交'}
             </Button>
           </Hint>
           <Button onClick={onReset} disabled={submitting}>

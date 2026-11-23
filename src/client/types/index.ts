@@ -689,6 +689,20 @@ export interface UploadCompletePayload {
   description?: string
   category_id?: string
   tag_names?: string
+  /**
+   * The remaining metadata the one-shot door writes.
+   *
+   * The session only stores the four fields above — they have to be known
+   * before the bytes start moving. Everything else describes the *asset*,
+   * so it travels with the request that closes the upload.
+   */
+  prompt?: string
+  seed?: number | null
+  model_name?: string
+  job_id?: string
+  source_tool?: string
+  /** 原始元数据的 JSON 字符串。 */
+  metadata_json?: string
 }
 
 /* --------------------------------------------------------------------------

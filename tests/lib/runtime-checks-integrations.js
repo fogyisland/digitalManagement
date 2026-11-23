@@ -544,6 +544,70 @@ export const integrationChecks = [
   },
 
   {
+    name: 'the chunked upload carries the same metadata as the one-shot upload',
+    async run(ctx) {
+      // The two upload doors have to write the same fields.
+      //
+      // The one-shot door (`POST /assets/upload`) takes `prompt`, `seed`,
+      // `model_name`, `job_id`, `source_tool` and `metadata_json` and puts
+      // them on the asset row. The chunked door used to write four fields
+      // and drop the rest — so an AI image uploaded through the chunked
+      // path arrived with no prompt, no seed and no model, and the row was
+      // quietly a worse record than the same file uploaded the other way.
+      //
+      // The metadata is not the session's business: the session is a
+      // *transport* — it carries the file and the fields that have to be
+      // known before the bytes move (the file name, the size). Everything
+      // else is a property of the asset, and it arrives with the request
+      // that closes the upload.
+      const payload = uniqueBytes('contract-chunked-meta', CHUNK_SIZE + 3);
+      const session = await ctx.assetsApi.initUpload({
+        filename: 'contract-chunked-meta.bin',
+        file_size: payload.length,
+        mime_type: 'application/octet-stream',
+        chunk_size: CHUNK_SIZE,
+      });
+      assert.equal(session.total_chunks, 2);
+
+      await ctx.assetsApi.uploadChunk(
+        session.session_id,
+        0,
+        new Blob([payload.subarray(0, CHUNK_SIZE)]),
+      );
+      await ctx.assetsApi.uploadChunk(
+        session.session_id,
+        1,
+        new Blob([payload.subarray(CHUNK_SIZE)]),
+      );
+
+      const asset = await ctx.assetsApi.completeUpload({
+        session_id: session.session_id,
+        title: 'contract-chunked-meta',
+        prompt: 'a contract prompt',
+        seed: 4242,
+        model_name: 'contract-model',
+        job_id: 'contract-chunked-job',
+        source_tool: 'comfyui',
+        metadata_json: JSON.stringify({ steps: 30, sampler: 'euler_a' }),
+      });
+
+      assert.equal(asset.title, 'contract-chunked-meta', 'the title must survive the walk');
+      assert.equal(asset.prompt, 'a contract prompt', 'the prompt must survive the walk');
+      assert.equal(asset.seed, 4242, 'the seed must survive the walk');
+      assert.equal(asset.model_name, 'contract-model', 'the model must survive the walk');
+      assert.equal(asset.job_id, 'contract-chunked-job', 'the job id must survive the walk');
+      assert.equal(asset.source_tool, 'comfyui', 'the source tool must survive the walk');
+      // The DTO hands the metadata back as the text it was stored as — the
+      // same shape the one-shot door returns.
+      assert.deepEqual(
+        JSON.parse(asset.metadata_json ?? 'null'),
+        { steps: 30, sampler: 'euler_a' },
+        `the metadata must survive the walk — it says ${asset.metadata_json}`,
+      );
+    },
+  },
+
+  {
     name: 'the upload interface slices the file and walks the whole chunked path',
     async run(ctx) {
       // The interface drives the chunked protocol through

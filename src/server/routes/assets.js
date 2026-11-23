@@ -49,33 +49,8 @@ const {
 } = require('../lib/assets');
 const { fetchRemoteFile } = require('../lib/net');
 const { safeParse, parseBoolean, parseSeed, slugify } = require('../lib/util');
+const { uploadExtras } = require('../lib/upload');
 const { asyncHandler } = require('../lib/http');
-
-/**
- * Build the `extra` payload passed to `processUpload` from a request body.
- *
- * @param {Record<string, any>} body
- * @returns {Record<string, any>}
- */
-function uploadExtras(body) {
-  const rawSeed = body.seed;
-  // The metadata payload is accepted under either name: `metadata` is the
-  // canonical multipart field, `metadata_json` is the name the DTO uses on
-  // the wire. Both carry a JSON string.
-  const rawMetadata = body.metadata || body.metadata_json;
-  return {
-    source_tool: body.source_tool || null,
-    prompt: body.prompt || null,
-    seed: parseSeed(rawSeed),
-    model_name: body.model_name || null,
-    job_id: body.job_id || null,
-    metadata: rawMetadata ? safeParse(rawMetadata) : null,
-    title: body.title || null,
-    description: body.description || null,
-    category_id: body.category_id || null,
-    tag_names: body.tag_names || null,
-  };
-}
 
 /**
  * Build a `Content-Disposition` header for a file name.

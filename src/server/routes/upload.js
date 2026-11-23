@@ -30,7 +30,7 @@ const { resolveWriteTenant, SUPERADMIN_ROLE } = require('../lib/tenant');
 const { toAsset } = require('../lib/dto');
 const { processUpload } = require('../lib/assets');
 const { parsePositiveInt, parseNonNegativeInt } = require('../lib/util');
-const { createChunkUploader } = require('../lib/upload');
+const { createChunkUploader, uploadExtras } = require('../lib/upload');
 const { asyncHandler } = require('../lib/http');
 
 const DEFAULT_CHUNK_SIZE = 8 * 1024 * 1024; // 8 MiB
@@ -312,7 +312,15 @@ function createUploadRouter({ db }) {
       // The session already belongs to the caller's tenant — an upload can
       // never land in a tenant the credential does not speak for.
       tenantId: session.tenant_id || req.tenantScope.tenantId,
+      // The same fields the one-shot door writes.
+      //
+      // The request wins over the session: a caller may set a field when it
+      // opens the session and change its mind before the file is in. And the
+      // session's own value is the fallback for the four fields the session
+      // actually stores — the ones that have to be known before the bytes
+      // start moving.
       extra: {
+        ...uploadExtras(body),
         title: body.title || session.title || null,
         description: body.description !== undefined ? body.description : session.description,
         category_id: body.category_id || session.category_id || null,

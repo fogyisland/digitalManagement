@@ -7,7 +7,7 @@
  * 取的数据。它管不到另一种取法：组件在 `useEffect` 里直接调 API 模块的
  * 裸 promise。
  *
- * `AssetUploader.tsx` 就是这么写的：
+ * 过去那个上传组件就是这么写的（它已经删掉了，但写法还在别处）：
  *
  * ```tsx
  * categoriesApi.tree()

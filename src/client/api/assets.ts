@@ -89,6 +89,9 @@ export const assetsApi = {
    * plural `files`. A field named `file` is rejected by multer with
    * "Unexpected field". The response is `{ items, count }`, not a bare
    * array.
+   *
+   * The metadata fields are the ones the chunked door writes too, so the
+   * same file uploaded either way lands on the same row.
    */
   upload: (
     file: File,
@@ -97,6 +100,12 @@ export const assetsApi = {
       description?: string
       category_id?: string
       tag_names?: string
+      prompt?: string
+      seed?: number | null
+      model_name?: string
+      job_id?: string
+      source_tool?: string
+      metadata_json?: string
       onProgress?: (e: ProgressEvent) => void
     },
   ) => {
@@ -106,6 +115,12 @@ export const assetsApi = {
     if (meta.description) form.append('description', meta.description)
     if (meta.category_id) form.append('category_id', String(meta.category_id))
     if (meta.tag_names) form.append('tag_names', meta.tag_names)
+    if (meta.prompt) form.append('prompt', meta.prompt)
+    if (meta.seed !== undefined && meta.seed !== null) form.append('seed', String(meta.seed))
+    if (meta.model_name) form.append('model_name', meta.model_name)
+    if (meta.job_id) form.append('job_id', meta.job_id)
+    if (meta.source_tool) form.append('source_tool', meta.source_tool)
+    if (meta.metadata_json) form.append('metadata_json', meta.metadata_json)
     return http
       .post('/assets/upload', form, {
         headers: { 'Content-Type': 'multipart/form-data' },
