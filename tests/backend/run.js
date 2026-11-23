@@ -20,6 +20,10 @@ const SUITES = [
   'env-file.test.js',
   'audit.test.js',
   'net-size-limit.test.js',
+  // A tenant's counts cost one query and only count what the interface
+  // shows — the registry walks the tenants, so a per-tenant query each is
+  // the difference between a console that opens and one that does not.
+  'tenant-counts.test.js',
   'webhook.test.js',
   'manifest.test.js',
   'manifest-startup.test.js',

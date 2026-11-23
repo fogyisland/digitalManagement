@@ -373,28 +373,40 @@ function removeStoredFiles(files, storageDir) {
  * suspend or remove a tenant, so they are counted with the same tenant
  * condition every other query uses.
  *
- * The keys are the DTO's own (`asset_count`, `user_count`, …), so a caller can
+ * The keys are the DTO's own (`asset_count`, `user_count`), so a caller can
  * spread them into a tenant row and the serializer picks them up. Naming them
  * differently here is how a count ends up silently zero in the interface.
  *
+ * ## 为什么只查两个
+ *
+ * 以前这里是四次 `COUNT(*)`——四个表，各扫一遍。租户列表是**逐个租户**问
+ * 的，所以控制台里有五十个租户，就是两百次查询，只为填两个数字。
+ *
+ * 而且四个计数里有四个中的两个（分类、标签）**算完就丢**：序列化的时候
+ * 根本没有它们的位置。注释里写着「命名成 DTO 自己的键，调用方 spread 进来
+ * 序列化器就会认」——序列化器一个也没认。
+ *
+ * 所以现在只查接口真的显示的那两个，而且一次查完。
+ *
  * @param {object} db
  * @param {string} tenantId
- * @returns {Promise<{asset_count: number, user_count: number, category_count: number, tag_count: number}>}
+ * @returns {Promise<{asset_count: number, user_count: number}>}
  */
 async function tenantCounts(db, tenantId) {
   const id = String(tenantId);
-  const assets = await db.prepare('SELECT COUNT(*) AS c FROM assets WHERE tenant_id = ?').get(id);
-  const users = await db.prepare('SELECT COUNT(*) AS c FROM users WHERE tenant_id = ?').get(id);
-  const categories = await db
-    .prepare('SELECT COUNT(*) AS c FROM categories WHERE tenant_id = ?')
-    .get(id);
-  const tags = await db.prepare('SELECT COUNT(*) AS c FROM tags WHERE tenant_id = ?').get(id);
-  return {
-    asset_count: Number(assets.c),
-    user_count: Number(users.c),
-    category_count: Number(categories.c),
-    tag_count: Number(tags.c),
-  };
+  const rows = await db
+    .prepare(
+      `SELECT 'assets' AS source, COUNT(*) AS c FROM assets WHERE tenant_id = ?
+       UNION ALL
+       SELECT 'users' AS source, COUNT(*) AS c FROM users WHERE tenant_id = ?`,
+    )
+    .all(id, id);
+  const counts = { asset_count: 0, user_count: 0 };
+  for (const row of rows) {
+    if (row.source === 'assets') counts.asset_count = Number(row.c);
+    if (row.source === 'users') counts.user_count = Number(row.c);
+  }
+  return counts;
 }
 
 module.exports = {

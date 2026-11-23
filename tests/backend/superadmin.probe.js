@@ -97,6 +97,47 @@ async function tenantOfRow(table, id) {
 }
 
 /**
+ * How much each tenant holds, read from the rows themselves.
+ *
+ * The registry's counts are checked against this, so the expectation cannot
+ * go stale when the fixture grows: the rows are the truth, and the API's
+ * answer has to agree with them.
+ *
+ * @param {...string} tenantIds
+ * @returns {Promise<Record<string, {asset_count: number, user_count: number}>>}
+ */
+async function countsOfRow(...tenantIds) {
+  const mysql = require('mysql2/promise');
+  const connection = await mysql.createConnection({
+    host: DB_HOST,
+    port: DB_PORT,
+    user: DB_USER,
+    password: DB_PASSWORD,
+    database: SCHEMA,
+  });
+  const counts = {};
+  try {
+    for (const id of tenantIds) {
+      const [assets] = await connection.query(
+        'SELECT COUNT(*) AS c FROM assets WHERE tenant_id = ?',
+        [id],
+      );
+      const [users] = await connection.query(
+        'SELECT COUNT(*) AS c FROM users WHERE tenant_id = ?',
+        [id],
+      );
+      counts[id] = {
+        asset_count: Number(assets[0].c),
+        user_count: Number(users[0].c),
+      };
+    }
+  } finally {
+    await connection.end();
+  }
+  return counts;
+}
+
+/**
  * Is there a row with this id?
  *
  * The `tenants` table has no `tenant_id` column of its own, so the lookup is
@@ -601,6 +642,32 @@ async function main() {
     assert.ok(
       registry.body.items.some((t) => t.id === 'tenant-a' && t.name === 'Tenant A'),
       'the registry must carry the tenant id the request names and the name a human reads',
+    );
+
+    // The counts have to be *right*, not merely present. They are checked
+    // against the rows themselves, not against numbers written down here:
+    // a hardcoded expectation only proves the count did not change, and it
+    // goes stale the moment the fixture grows.
+    const expectedCounts = await countsOfRow('tenant-a', 'tenant-b');
+    for (const id of ['tenant-a', 'tenant-b']) {
+      const listed = registry.body.items.find((t) => t.id === id);
+      assert.equal(
+        listed.asset_count,
+        expectedCounts[id].asset_count,
+        `the registry must count the assets of ${id} correctly`,
+      );
+      assert.equal(
+        listed.user_count,
+        expectedCounts[id].user_count,
+        `the registry must count the users of ${id} correctly`,
+      );
+    }
+    // And the two tenants are counted separately: a count that ignored the
+    // tenant would answer the same number for both.
+    assert.notEqual(
+      expectedCounts['tenant-a'].user_count,
+      expectedCounts['tenant-b'].user_count,
+      'the fixture must hold different numbers of users, or the counts are not being told apart',
     );
 
     // The registry is the platform administrator's: a tenant admin has no
