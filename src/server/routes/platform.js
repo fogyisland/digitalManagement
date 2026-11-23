@@ -7,7 +7,7 @@
  *   GET  /platform/stats          -> PlatformStats
  *   GET  /platform/accounts       -> {items: PlatformAccount[], total: number}
  *   PUT  /platform/accounts/:id   {role?, tenant_id?, status?} -> PlatformAccount
- *   GET  /platform/audit          -> {items: PlatformAuditEntry[]}
+ *   GET  /platform/audit          -> {items: PlatformAuditEntry[], total: number}
  *   GET  /platform/requests       -> {items: PlatformRequest[], total: number}
  *   GET  /platform/traffic        -> {summary, buckets, routes}
  *   GET  /platform/settings       -> PlatformSettings
@@ -102,7 +102,9 @@ function createPlatformRouter({ db }) {
     '/platform/audit',
     superadminRequired(db),
     asyncHandler(async (req, res) => {
-      return res.json({ items: await listAudit(db, { limit: req.query.limit }) });
+      return res.json(
+        await listAudit(db, { limit: req.query.limit, offset: req.query.offset }),
+      );
     }),
   );
 

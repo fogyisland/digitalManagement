@@ -57,9 +57,18 @@ export const platformApi = {
   updateAccount: (id: string, change: { role?: string; tenant_id?: string; status?: string }) =>
     apiPut<PlatformAccount>(`/platform/accounts/${id}`, change),
 
-  /** `GET /platform/audit` — what the platform layer did. */
-  audit: (limit?: number) =>
-    apiGet<PlatformAuditListResponse>('/platform/audit', limit ? { limit } : undefined),
+  /**
+   * `GET /platform/audit` — what the platform layer did.
+   *
+   * The trail is paged: `limit` says how many rows this window holds and
+   * `offset` says where the window starts. The backend answers with the total
+   * too, so a reader can see how much there is and reach it.
+   */
+  audit: (limit?: number, offset?: number) =>
+    apiGet<PlatformAuditListResponse>('/platform/audit', {
+      limit,
+      offset,
+    }),
 
   /**
    * `GET /platform/requests` — the traffic log, newest first.

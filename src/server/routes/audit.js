@@ -4,7 +4,11 @@
  * The audit trail of the tenant this request speaks for.
  *
  * Contract (mirrored by `frontend/src/api/audit.ts`):
- *   GET /audit -> {items: AuditEntry[]}
+ *   GET /audit -> {items: AuditEntry[], total: number}
+ *
+ * The trail is paged: `limit` says how many rows this window holds and
+ * `offset` says where it starts. The answer carries the total, so a reader
+ * can see how much there is and reach the rows past the first window.
  *
  * The scope decides how far the trail reaches, exactly as it decides how far
  * every other read reaches:
@@ -36,7 +40,7 @@ function createAuditRouter({ db }) {
   router.get('/audit', authRequired(db), asyncHandler(async (req, res) => {
     const scope = req.tenantScope;
     const isAdmin = req.user.role === 'admin' || req.user.role === SUPERADMIN_ROLE;
-    const items = await listAudit(db, {
+    const result = await listAudit(db, {
       tenantId: scope.tenantId,
       // A scope that reaches every tenant wants the whole platform's trail;
       // a narrowed one wants that tenant's.
@@ -45,8 +49,9 @@ function createAuditRouter({ db }) {
       // reads the tenant's.
       userId: isAdmin ? null : req.user.id,
       limit: parsePositiveInt(req.query.limit, 100, 500),
+      offset: req.query.offset,
     });
-    return res.json({ items });
+    return res.json(result);
   }));
 
   return router;

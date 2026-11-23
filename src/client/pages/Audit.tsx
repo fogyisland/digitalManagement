@@ -1,9 +1,11 @@
+import { useEffect, useState } from 'react';
 import { Button, Table, Typography } from 'antd';
 import { ReloadOutlined } from '@ant-design/icons';
 import { useApi } from '@/api/hooks';
 import { PageHeader, Panel, StateBlock, resolveDataStatus } from '@/components/ui';
 import { tokens } from '@/theme/tokens';
 import { formatDate } from '@/utils/format';
+import { DEFAULT_PAGE_SIZE, clampPage, pageToOffset } from '@/utils/pagination';
 import { useAuthStore } from '@/stores/authStore';
 import type { AuditEntry, AuditListResponse } from '@/types';
 
@@ -87,15 +89,40 @@ export default function Audit(): JSX.Element {
   const user = useAuthStore((s) => s.user);
   const isAdmin = user?.role === 'admin' || user?.role === 'superadmin';
 
+  /**
+   * The trail is paged.
+   *
+   * It used to ask for 200 rows and stop there — so a tenant that changed
+   * things 500 times showed the newest 200 and the other 300 did not exist
+   * for the reader. The page said "每一次改动都在这里", and past the 200th
+   * that was not true.
+   */
+  const [page, setPage] = useState(1);
+
   // The trail is the tenant's, so it follows the tenant.
   //
   // `useApi` depends on the selected tenant, so switching tenants re-reads
   // the trail — a fetch that did not would keep the previous tenant's rows
   // on screen under the new tenant's name.
-  const trail = useApi<AuditListResponse>('/audit?limit=200');
+  const trail = useApi<AuditListResponse>(
+    `/audit?limit=${DEFAULT_PAGE_SIZE}&offset=${pageToOffset(page, DEFAULT_PAGE_SIZE)}`,
+  );
   const entries = trail.data?.items ?? [];
+  const total = trail.data?.total ?? 0;
   const loading = trail.loading;
   const error = trail.error;
+
+  /**
+   * Stopping past the last page means the reader is looking at nothing.
+   *
+   * The trail grows on its own — every change adds a row — so a page that
+   * held yesterday may be shorter today. When the page asked for is past the
+   * end, the page number comes back to the last one that has rows.
+   */
+  useEffect(() => {
+    const settled = clampPage(page, total, DEFAULT_PAGE_SIZE);
+    if (settled !== page) setPage(settled);
+  }, [page, total]);
 
   const status = resolveDataStatus({
     loading,
@@ -110,8 +137,8 @@ export default function Audit(): JSX.Element {
         title="操作日志"
         subtitle={
           isAdmin
-            ? '这个租户里有人改过什么。资产、分类、标签、账号、密钥的每一次改动都在这里'
-            : '你做过的改动。租户管理员能看到整个租户的流水'
+            ? `这个租户里有人改过什么，共 ${total} 条。资产、分类、标签、账号、密钥的每一次改动都在这里`
+            : `你做过的改动，共 ${total} 条。租户管理员能看到整个租户的流水`
         }
         extra={
           <Button icon={<ReloadOutlined />} onClick={() => void trail.reload()} loading={loading}>
@@ -143,6 +170,14 @@ export default function Audit(): JSX.Element {
             dataSource={entries}
             loading={loading}
             scroll={{ x: 800 }}
+            pagination={{
+              current: page,
+              total,
+              pageSize: DEFAULT_PAGE_SIZE,
+              onChange: setPage,
+              showSizeChanger: false,
+              hideOnSinglePage: false,
+            }}
             locale={{ emptyText: '还没有操作记录' }}
             columns={[
               {

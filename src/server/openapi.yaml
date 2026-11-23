@@ -1234,6 +1234,10 @@ paths:
         - name: limit
           in: query
           schema: { type: integer, default: 100 }
+        - name: offset
+          in: query
+          description: 从第几条开始
+          schema: { type: integer, default: 0 }
       responses:
         '200':
           description: 日志
@@ -1245,6 +1249,9 @@ paths:
                   items:
                     type: array
                     items: { $ref: '#/components/schemas/AuditEntry' }
+                  total:
+                    type: integer
+                    description: 一共有多少条记录
         '401':
           $ref: '#/components/responses/Unauthorized'
 
@@ -1703,6 +1710,10 @@ paths:
         - name: limit
           in: query
           schema: { type: integer, default: 100 }
+        - name: offset
+          in: query
+          description: 从第几条开始
+          schema: { type: integer, default: 0 }
       responses:
         '200':
           description: 审计
@@ -1714,6 +1725,9 @@ paths:
                   items:
                     type: array
                     items: { $ref: '#/components/schemas/PlatformAuditEntry' }
+                  total:
+                    type: integer
+                    description: 一共有多少条记录
         '403':
           $ref: '#/components/responses/Forbidden'
 

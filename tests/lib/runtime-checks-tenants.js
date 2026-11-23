@@ -377,6 +377,62 @@ export const tenantChecks = [
   },
 
   {
+    name: 'the trail is paged, and the pages past the first window are reachable',
+    async run(ctx) {
+      /**
+       * The trail used to stop at the first window.
+       *
+       * The page asked for `?limit=200` and got 200 rows — and there was no
+       * total, no offset, and no pager. A tenant that changed things 500 times
+       * showed the newest 200 and the other 300 **did not exist for the
+       * reader**. The subtitle said "每一次改动都在这里" — every change is
+       * here — and it was not true past the 200th.
+       */
+      const pageSize = 2;
+      const first = await ctx.auditApi.list(pageSize, 0);
+      assert.ok(
+        Array.isArray(first.items),
+        'the trail must answer with an items array',
+      );
+      assert.ok(
+        first.items.length <= pageSize,
+        `one window must hold at most ${pageSize} rows — it holds ${first.items.length}`,
+      );
+      assert.equal(
+        typeof first.total,
+        'number',
+        'the trail must say how many rows there are in all — without a total the ' +
+          'reader cannot tell a short trail from a long one they cannot reach',
+      );
+      assert.ok(
+        first.total >= first.items.length,
+        `the total (${first.total}) must not be smaller than the window it counts (${first.items.length})`,
+      );
+
+      // A second window must hold different rows — the offset must move.
+      const second = await ctx.auditApi.list(pageSize, pageSize);
+      const firstIds = new Set(first.items.map((entry) => entry.id));
+      const overlapping = second.items.filter((entry) => firstIds.has(entry.id));
+      assert.equal(
+        overlapping.length,
+        0,
+        `the second window must not repeat the first — it repeats ${overlapping.length} row(s)`,
+      );
+
+      // And the windows together must hold what the total says.
+      if (first.total > pageSize) {
+        const third = await ctx.auditApi.list(pageSize, pageSize * 2);
+        const seen = new Set([...first.items, ...second.items, ...third.items].map((e) => e.id));
+        assert.ok(
+          seen.size >= Math.min(first.total, pageSize * 3),
+          `the windows must hold what the total says — the total is ${first.total} and the ` +
+            `windows hold ${seen.size}`,
+        );
+      }
+    },
+  },
+
+  {
     name: 'an account issues an MCP token and the token speaks to the endpoint',
     async run(ctx) {
       const issued = await ctx.mcpApi.create({ name: 'Contract MCP' });

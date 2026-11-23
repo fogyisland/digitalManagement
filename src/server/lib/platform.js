@@ -257,8 +257,8 @@ async function writeAudit(db, entry) {
 /**
  * The platform's recent actions.
  *
- * @param {{limit?: number}} options
- * @returns {Promise<object[]>}
+ * @param {{limit?: number, offset?: number}} options
+ * @returns {Promise<{items: object[], total: number}>}
  */
 async function listAudit(db, options = {}) {
   return listSharedAudit(db, { tenantId: ALL_TENANTS, ...options });

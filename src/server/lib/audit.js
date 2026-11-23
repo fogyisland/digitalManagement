@@ -147,20 +147,31 @@ async function auditAction(db, req, entry) {
  * is what a member of the tenant sees, because a shared workspace's trail is
  * the administrator's to read and the member's own is theirs.
  *
+ * The trail is paged: `limit` says how many rows this window holds, `offset`
+ * says where it starts, and the answer carries the `total` — so a reader can
+ * see how much there is and reach the rows past the first window.
+ *
  * @param {object} db
- * @param {{tenantId?: string, allTenants?: boolean, userId?: string, limit?: number}} options
- * @returns {Promise<object[]>}
+ * @param {{tenantId?: string, allTenants?: boolean, userId?: string, limit?: number, offset?: number}} options
+ * @returns {Promise<{items: object[], total: number}>}
  */
 async function listAudit(db, options = {}) {
   const tenantId = String(options.tenantId === undefined ? ALL_TENANTS : options.tenantId).trim();
   const allTenants = Boolean(options.allTenants);
   const userId = options.userId ? String(options.userId) : '';
   const limit = Math.min(Math.max(Number(options.limit) || 100, 1), 500);
+  const offset = Math.max(Number(options.offset) || 0, 0);
 
   // The statements are written out rather than assembled: a WHERE clause that
   // only exists at runtime cannot be audited, and this is the query whose
   // scope decides who may read whose trail.
+  //
+  // Each branch asks the same question twice — once for the rows and once for
+  // the count — because the count has to answer the *same* question. A count
+  // taken from a different scope would report a total that does not match the
+  // rows beside it.
   let rows;
+  let counted;
   if (allTenants) {
     rows = await db
       // tenant-lint: allow the whole platform's trail spans every tenant
@@ -169,10 +180,14 @@ async function listAudit(db, options = {}) {
                 a.details, a.ip_address, a.created_at, u.username
            FROM audit_logs a
            LEFT JOIN users u ON u.id = a.user_id
-          ORDER BY a.created_at DESC
-          LIMIT ?`,
+          ORDER BY a.created_at DESC, a.id DESC
+          LIMIT ? OFFSET ?`,
       )
-      .all(limit);
+      .all(limit, offset);
+    counted = await db
+      // tenant-lint: allow the whole platform's trail spans every tenant
+      .prepare('SELECT COUNT(*) AS c FROM audit_logs')
+      .get();
   } else if (tenantId === ALL_TENANTS) {
     rows = await db
       .prepare(
@@ -181,10 +196,13 @@ async function listAudit(db, options = {}) {
            FROM audit_logs a
            LEFT JOIN users u ON u.id = a.user_id
           WHERE a.tenant_id = ?
-          ORDER BY a.created_at DESC
-          LIMIT ?`,
+          ORDER BY a.created_at DESC, a.id DESC
+          LIMIT ? OFFSET ?`,
       )
-      .all(ALL_TENANTS, limit);
+      .all(ALL_TENANTS, limit, offset);
+    counted = await db
+      .prepare('SELECT COUNT(*) AS c FROM audit_logs WHERE tenant_id = ?')
+      .get(ALL_TENANTS);
   } else if (userId) {
     rows = await db
       .prepare(
@@ -193,10 +211,13 @@ async function listAudit(db, options = {}) {
            FROM audit_logs a
            LEFT JOIN users u ON u.id = a.user_id
           WHERE a.tenant_id = ? AND a.user_id = ?
-          ORDER BY a.created_at DESC
-          LIMIT ?`,
+          ORDER BY a.created_at DESC, a.id DESC
+          LIMIT ? OFFSET ?`,
       )
-      .all(tenantId, userId, limit);
+      .all(tenantId, userId, limit, offset);
+    counted = await db
+      .prepare('SELECT COUNT(*) AS c FROM audit_logs WHERE tenant_id = ? AND user_id = ?')
+      .get(tenantId, userId);
   } else {
     rows = await db
       .prepare(
@@ -205,24 +226,30 @@ async function listAudit(db, options = {}) {
            FROM audit_logs a
            LEFT JOIN users u ON u.id = a.user_id
           WHERE a.tenant_id = ?
-          ORDER BY a.created_at DESC
-          LIMIT ?`,
+          ORDER BY a.created_at DESC, a.id DESC
+          LIMIT ? OFFSET ?`,
       )
-      .all(tenantId, limit);
+      .all(tenantId, limit, offset);
+    counted = await db
+      .prepare('SELECT COUNT(*) AS c FROM audit_logs WHERE tenant_id = ?')
+      .get(tenantId);
   }
 
-  return rows.map((row) => ({
-    id: row.id,
-    tenant_id: row.tenant_id,
-    user_id: row.user_id,
-    username: row.username,
-    action: row.action,
-    resource_type: row.resource_type,
-    resource_id: row.resource_id,
-    details: row.details,
-    ip_address: row.ip_address,
-    created_at: row.created_at,
-  }));
+  return {
+    items: rows.map((row) => ({
+      id: row.id,
+      tenant_id: row.tenant_id,
+      user_id: row.user_id,
+      username: row.username,
+      action: row.action,
+      resource_type: row.resource_type,
+      resource_id: row.resource_id,
+      details: row.details,
+      ip_address: row.ip_address,
+      created_at: row.created_at,
+    })),
+    total: Number(counted.c),
+  };
 }
 
 module.exports = {

@@ -255,7 +255,7 @@ npm run dev:server   # 后端热重启 :8000
 | POST | `/api/v1/auth/logout` | 注销，吊销 access token 与会话 |
 | GET | `/api/v1/auth/me` | 当前用户 |
 | POST | `/api/v1/auth/change-password` | 修改密码 |
-| GET | `/api/v1/audit` | 本租户的操作流水（管理员看整个租户，其余账号只看自己的） |
+| GET | `/api/v1/audit` | 本租户的操作流水（管理员看整个租户，其余账号只看自己的；分页：`limit` / `offset`） |
 | GET | `/api/v1/users` | 用户列表 |
 | POST | `/api/v1/users` | 新建用户 |
 | PUT | `/api/v1/users/:id` | 更新用户 |
@@ -268,7 +268,7 @@ npm run dev:server   # 后端热重启 :8000
 | GET | `/api/v1/platform/stats` | 平台统计：租户 / 账号 / 资产 / 存储（仅平台管理员） |
 | GET | `/api/v1/platform/accounts` | 跨租户账号目录（`keyword` / `role` / `status`，仅平台管理员） |
 | PUT | `/api/v1/platform/accounts/:id` | 改角色 / 改归属租户 / 启停（仅平台管理员；会结束该账号会话） |
-| GET | `/api/v1/platform/audit` | 平台层动作审计流水（仅平台管理员） |
+| GET | `/api/v1/platform/audit` | 平台层动作审计流水（仅平台管理员；分页：`limit` / `offset`） |
 | GET | `/api/v1/platform/requests` | 请求日志（`tenant_id` / `keyword` / `method` / `status_class` / `hours`，仅平台管理员） |
 | GET | `/api/v1/platform/traffic` | 流量汇总：窗口总量、按小时的曲线、最重的接口（仅平台管理员） |
 | GET | `/api/v1/platform/settings` | 平台设置：访问域名 + 跨域白名单（仅平台管理员） |

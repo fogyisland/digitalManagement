@@ -6,6 +6,7 @@ import { PageHeader, Panel, StateBlock } from '@/components/ui';
 import { tokens } from '@/theme/tokens';
 import { formatDate } from '@/utils/format';
 import { toError } from '@/utils/errors';
+import { DEFAULT_PAGE_SIZE, clampPage, pageToOffset } from '@/utils/pagination';
 import type { PlatformAuditEntry } from '@/types';
 
 const { Text } = Typography;
@@ -68,22 +69,35 @@ function describe(entry: PlatformAuditEntry): string {
  */
 export default function Audit(): JSX.Element {
   const [entries, setEntries] = useState<PlatformAuditEntry[]>([]);
+  const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<Error | undefined>();
+  // 流水是分页的——平台层做过的事不止一页，后端只给一次窗口。
+  const [page, setPage] = useState(1);
 
   const load = useCallback(async (): Promise<void> => {
     setLoading(true);
     try {
-      const response = await platformApi.audit(200);
+      const response = await platformApi.audit(
+        DEFAULT_PAGE_SIZE,
+        pageToOffset(page, DEFAULT_PAGE_SIZE),
+      );
       setEntries(response.items);
+      setTotal(response.total);
       setError(undefined);
+      /**
+       * 停在最后一页后面时把页码拉回来——有人在这个界面上删掉了记录，
+       * 而读者正停在那一页。
+       */
+      const settled = clampPage(page, response.total, DEFAULT_PAGE_SIZE);
+      if (settled !== page) setPage(settled);
     } catch (e: unknown) {
       setError(toError(e, '加载审计日志失败'));
       setEntries([]);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [page]);
 
   useEffect(() => {
     void load();
@@ -93,7 +107,7 @@ export default function Audit(): JSX.Element {
     <div style={{ display: 'flex', flexDirection: 'column', gap: tokens.space[5] }}>
       <PageHeader
         title="审计"
-        subtitle="平台层做过的动作。它属于平台，所以删掉一个租户不会连它的记录一起删掉"
+        subtitle={`平台层做过的动作，共 ${total} 条。它属于平台，所以删掉一个租户不会连它的记录一起删掉`}
         extra={
           <Button icon={<ReloadOutlined />} onClick={() => void load()} loading={loading}>
             刷新
@@ -116,6 +130,14 @@ export default function Audit(): JSX.Element {
             dataSource={entries}
             loading={loading}
             scroll={{ x: 800 }}
+            pagination={{
+              current: page,
+              total,
+              pageSize: DEFAULT_PAGE_SIZE,
+              onChange: setPage,
+              showSizeChanger: false,
+              hideOnSinglePage: false,
+            }}
             locale={{ emptyText: '还没有平台层的动作' }}
             columns={[
               {

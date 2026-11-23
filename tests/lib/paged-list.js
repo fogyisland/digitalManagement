@@ -52,7 +52,15 @@ const ts = require('typescript');
  * 后端认 `limit` 和 `offset`，也如实报 `total`——所以界面上对应的就是
  * 这三样东西。
  */
-const PAGED_METHODS = ['accounts', 'requests'];
+const PAGED_METHODS = ['accounts', 'requests', 'audit'];
+
+/**
+ * 这些路径也是分页的列表。
+ *
+ * 租户的操作日志页用的是 `useApi('/audit?…')`——它不经过 `platformApi`，
+ * 但它列的**是**一个分页列表，所以它也得能翻页。
+ */
+const PAGED_PATHS = ['/audit'];
 
 /**
  * 解析一个 TSX 文件。
@@ -77,24 +85,42 @@ function parseFile(file) {
  * 找的是 `platformApi.accounts(...)` 这种调用——属性访问的根必须**就是**
  * `platformApi`。注释里提到的不算。
  *
+ * 也认 `useApi('/audit…')` 这种形状：路径以一个分页列表的路径开头。
+ *
  * @param {import('typescript').SourceFile} parsed
  * @returns {Array<{method: string, line: number}>}
  */
 export function findPagedListCalls(parsed) {
   const found = [];
   const visit = (node) => {
-    if (
-      ts.isCallExpression(node) &&
-      ts.isPropertyAccessExpression(node.expression) &&
-      PAGED_METHODS.includes(node.expression.name.text)
-    ) {
-      const owner = node.expression.expression;
-      const ownerName = ts.isIdentifier(owner) ? owner.text : '';
-      if (ownerName === 'platformApi') {
-        found.push({
-          method: node.expression.name.text,
-          line: parsed.getLineAndCharacterOfPosition(node.getStart()).line + 1,
-        });
+    if (ts.isCallExpression(node)) {
+      const callee = node.expression;
+
+      // `platformApi.accounts(...)` —— 属性访问。
+      if (ts.isPropertyAccessExpression(callee)) {
+        const method = callee.name.text;
+        const owner = callee.expression;
+        const ownerName = ts.isIdentifier(owner) ? owner.text : '';
+
+        if (PAGED_METHODS.includes(method) && ownerName === 'platformApi') {
+          found.push({
+            method,
+            line: parsed.getLineAndCharacterOfPosition(node.getStart()).line + 1,
+          });
+          return;
+        }
+      }
+
+      // `useApi('/audit?limit=50&offset=0')` —— 一个裸调用。
+      if (ts.isIdentifier(callee) && callee.text === 'useApi') {
+        const [argument] = node.arguments;
+        const text = argument ? argument.getText() : '';
+        if (PAGED_PATHS.some((candidate) => text.includes(candidate))) {
+          found.push({
+            method: 'useApi',
+            line: parsed.getLineAndCharacterOfPosition(node.getStart()).line + 1,
+          });
+        }
       }
     }
     node.forEachChild(visit);
@@ -107,6 +133,12 @@ export function findPagedListCalls(parsed) {
  * 这个页面有没有把偏移量发出去。
  *
  * 找的是对象字面量里的 `offset:` 属性——那是列表接口的参数名。
+ *
+ * 也认 URL 里的 `offset=`——租户的操作日志页把偏移量写在查询串里。
+ *
+ * 还认**位置参数**：有几个列表接口把偏移量作为第二个参数收
+ * （`platformApi.audit(limit, offset)`），所以调用里除了 `limit` 还有第二
+ * 个实参，就说明偏移量跟着来了。
  *
  * @param {import('typescript').SourceFile} parsed
  * @returns {Array<{line: number, value: string|null}>}
@@ -124,6 +156,43 @@ export function findOffsetArguments(parsed) {
         });
       }
     }
+
+    // `'/audit?limit=50&offset=' + pageToOffset(page, 50)`
+    //
+    // The value is `null` when the offset is computed and `'0'` when it is
+    // written down — a URL that always asks for `offset=0` is the same
+    // defect as an object literal with `offset: 0`.
+    //
+    // A template with no substitutions is a `NoSubstitutionTemplateLiteral`,
+    // not a `TemplateExpression` — so both shapes have to be looked for.
+    if (
+      (ts.isTemplateExpression(node) ||
+        ts.isNoSubstitutionTemplateLiteral(node) ||
+        ts.isStringLiteral(node)) &&
+      node.getText().includes('offset=')
+    ) {
+      found.push({
+        line: parsed.getLineAndCharacterOfPosition(node.getStart()).line + 1,
+        value: /offset=0\b/.test(node.getText()) ? '0' : null,
+      });
+    }
+
+    // `platformApi.audit(limit, offset)` —— 第二个实参就是偏移量。
+    if (
+      ts.isCallExpression(node) &&
+      ts.isPropertyAccessExpression(node.expression) &&
+      PAGED_METHODS.includes(node.expression.name.text) &&
+      ts.isIdentifier(node.expression.expression) &&
+      node.expression.expression.text === 'platformApi' &&
+      node.arguments.length >= 2
+    ) {
+      const [second] = node.arguments;
+      found.push({
+        line: parsed.getLineAndCharacterOfPosition(node.getStart()).line + 1,
+        value: second.getText(),
+      });
+    }
+
     node.forEachChild(visit);
   };
   visit(parsed);
@@ -181,11 +250,15 @@ export function findPagedListProblemsInFile({ repoRoot, file }) {
 
   const offsets = findOffsetArguments(parsed);
   if (offsets.length === 0) {
+    const call = calls[0];
+    const what =
+      call.method === 'useApi'
+        ? `it reads the paged list '${PAGED_PATHS[0]}' without an \`offset\``
+        : `it calls platformApi.${call.method}() without an \`offset\``;
     problems.push(
-      `${relative} — the list is paged but the page never says where to start: it calls ` +
-        `platformApi.${calls[0].method}() without an \`offset\`, so the backend keeps ` +
-        'answering with the first window and the rows past it are unreachable. Send the ' +
-        'offset the page number stands for',
+      `${relative} — the list is paged but the page never says where to start: ${what}, so ` +
+        'the backend keeps answering with the first window and the rows past it are ' +
+        'unreachable. Send the offset the page number stands for',
     );
   } else {
     // A hard-coded zero is the same defect wearing a different hat: the page

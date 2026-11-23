@@ -343,6 +343,8 @@ export interface PlatformAuditEntry {
 /** `GET /platform/audit` 的响应。 */
 export interface PlatformAuditListResponse {
   items: PlatformAuditEntry[]
+  /** 一共有多少条记录。 */
+  total: number
 }
 
 /** 租户里有人改过的一件事。 */
@@ -366,6 +368,8 @@ export interface AuditEntry {
 /** `GET /audit` 的响应。 */
 export interface AuditListResponse {
   items: AuditEntry[]
+  /** 一共有多少条记录。 */
+  total: number
 }
 
 /** 一次 API 调用——流量日志里的一行。 */

@@ -55,6 +55,16 @@ export const PAGED_LIST_CASES = [
     expected: [],
     why: 'the page does not list a paged collection, so the rule has nothing to say',
   },
+  {
+    name: 'hook-good',
+    expected: [],
+    why: 'the page reads the paged trail through the hook, and the offset follows the page',
+  },
+  {
+    name: 'hook-pinned',
+    expected: ['the offset is pinned to 0'],
+    why: 'the offset in the URL is hard-coded, so there is no second page',
+  },
 ];
 
 /**
