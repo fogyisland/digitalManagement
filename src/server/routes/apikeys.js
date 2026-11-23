@@ -26,28 +26,7 @@ const { isAllTenants, resolveWriteTenant } = require('../lib/tenant');
 const { auditAction } = require('../lib/audit');
 const { asyncHandler } = require('../lib/http');
 const { toMysqlDateTime } = require('../lib/util');
-
-const DEFAULT_SCOPES = ['read', 'upload'];
-const KNOWN_SCOPES = ['read', 'upload', 'delete', 'write', '*'];
-
-/**
- * Accept both an array and a CSV string; always return a clean array.
- *
- * @param {unknown} value
- * @returns {string[]}
- */
-function normalizeScopes(value) {
-  if (Array.isArray(value)) {
-    return value.map((scope) => String(scope).trim()).filter(Boolean);
-  }
-  if (typeof value === 'string') {
-    return value
-      .split(',')
-      .map((scope) => scope.trim())
-      .filter(Boolean);
-  }
-  return [];
-}
+const { clampScopes, unknownScopes } = require('../lib/api-key-scopes');
 
 /**
  * @param {{db: object}} deps
@@ -83,12 +62,18 @@ function createApiKeysRouter({ db }) {
     asyncHandler(async (req, res) => {
       const { name, scopes, expires_at, description } = req.body || {};
       if (!name) return res.status(400).json({ detail: 'name required' });
-      const scopeList = normalizeScopes(scopes);
-      const effectiveScopes = scopeList.length ? scopeList : DEFAULT_SCOPES;
-      const unknown = effectiveScopes.filter((scope) => !KNOWN_SCOPES.includes(scope));
-      if (unknown.length) {
+      // A scope the API does not offer is a typo, and it is refused.
+      const unknown = unknownScopes(scopes);
+      if (unknown.length > 0) {
         return res.status(400).json({ detail: `Unsupported scopes: ${unknown.join(', ')}` });
       }
+      // A key may not be stronger than the account that made it.
+      //
+      // The key acts on its own scopes, so a `viewer` that could mint one
+      // carrying `delete` would hold a credential that passes a gate the
+      // viewer itself may not pass. The MCP token is clamped the same way,
+      // so the two doors answer alike.
+      const effectiveScopes = clampScopes(scopes, req.user.role);
 
       const raw = `dam_${crypto.randomBytes(24).toString('hex')}`;
       const hash = crypto.createHash('sha256').update(raw).digest('hex');
@@ -158,12 +143,13 @@ function createApiKeysRouter({ db }) {
 
       let nextScopes = key.scopes;
       if (scopes !== undefined && scopes !== null) {
-        const scopeList = normalizeScopes(scopes);
-        const unknown = scopeList.filter((scope) => !KNOWN_SCOPES.includes(scope));
-        if (unknown.length) {
+        const unknown = unknownScopes(scopes);
+        if (unknown.length > 0) {
           return res.status(400).json({ detail: `Unsupported scopes: ${unknown.join(', ')}` });
         }
-        nextScopes = scopeList.join(',');
+        // The clamp belongs here as well as on create: a key that may not be
+        // minted strong may not be widened into one.
+        nextScopes = clampScopes(scopes, req.user.role).join(',');
       }
 
       // The same conversion as on create: MySQL's DATETIME does not accept
