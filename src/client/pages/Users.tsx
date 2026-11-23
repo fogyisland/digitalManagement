@@ -61,6 +61,19 @@ const ROLE_OPTIONS: { value: UserRole; label: string }[] = [
 ];
 
 /**
+ * The filter dropdown says the role's name in the interface's language only.
+ *
+ * The form above says `admin · 管理员` because the reader is about to *set*
+ * a role and may know it by either name. The filter only narrows a list, so
+ * the interface's own word is enough.
+ */
+const ROLE_FILTER_OPTIONS: { value: UserRole; label: string }[] = [
+  { value: 'admin', label: '管理员' },
+  { value: 'editor', label: '编辑者' },
+  { value: 'viewer', label: '查看者' },
+];
+
+/**
  * 后端用户状态只有两态（由 `is_active` 派生）：`active` / `disabled`。
  * `locked` 不在 `backend/src/routes/users.js` 的白名单里，提交会被 400 拒绝。
  */
@@ -99,6 +112,16 @@ export default function Users(): JSX.Element {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<Error | undefined>();
   const [keyword, setKeyword] = useState('');
+  /**
+   * The filters the backend already knows.
+   *
+   * `GET /users` accepts `role` and `status` — it refuses an unsupported
+   * value with a 400 — but the page only ever sent a keyword. An
+   * administrator looking for "the disabled editors" had no way to say so;
+   * the answer they got was every user in the tenant.
+   */
+  const [roleFilter, setRoleFilter] = useState<UserRole | ''>('');
+  const [statusFilter, setStatusFilter] = useState<UserStatus | ''>('');
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
 
@@ -118,13 +141,17 @@ export default function Users(): JSX.Element {
    * straight away — but React state updates are asynchronous, so `load`
    * still saw the *previous* keyword. The first search on a page always
    * returned the results for the term before it.
+   *
+   * The filters come in the same way, for the same reason.
    */
   const load = useCallback(
-    async (kw: string): Promise<void> => {
+    async (kw: string, role: UserRole | '', status: UserStatus | ''): Promise<void> => {
       setLoading(true);
       try {
         const r: PageResponse<User> = await usersApi.list({
           keyword: kw || undefined,
+          role: role || undefined,
+          status: status || undefined,
           page,
           page_size: 20,
         });
@@ -146,8 +173,8 @@ export default function Users(): JSX.Element {
   );
 
   useEffect(() => {
-    void load(keyword);
-  }, [load, keyword]);
+    void load(keyword, roleFilter, statusFilter);
+  }, [load, keyword, roleFilter, statusFilter]);
 
   const onCreate = async (values: CreateUserValues): Promise<void> => {
     try {
@@ -162,7 +189,7 @@ export default function Users(): JSX.Element {
     message.success('已创建');
     setCreateOpen(false);
     createForm.resetFields();
-    await load(keyword);
+    await load(keyword, roleFilter, statusFilter);
   };
 
   const onEdit = (u: User): void => {
@@ -186,7 +213,7 @@ export default function Users(): JSX.Element {
     }
     message.success('已更新');
     setEditOpen(false);
-    await load(keyword);
+    await load(keyword, roleFilter, statusFilter);
   };
 
   const onDelete = async (id: string): Promise<void> => {
@@ -197,7 +224,7 @@ export default function Users(): JSX.Element {
       return;
     }
     message.success('已删除');
-    await load(keyword);
+    await load(keyword, roleFilter, statusFilter);
   };
 
   const onReset = async (values: ResetPasswordValues): Promise<void> => {
@@ -250,6 +277,30 @@ export default function Users(): JSX.Element {
               }}
               style={{ width: 240 }}
             />
+            <Select
+              allowClear
+              placeholder="角色"
+              aria-label="按角色筛选"
+              value={roleFilter || undefined}
+              onChange={(value) => {
+                setRoleFilter(value ?? '');
+                setPage(1);
+              }}
+              options={ROLE_FILTER_OPTIONS}
+              style={{ width: 130 }}
+            />
+            <Select
+              allowClear
+              placeholder="状态"
+              aria-label="按状态筛选"
+              value={statusFilter || undefined}
+              onChange={(value) => {
+                setStatusFilter(value ?? '');
+                setPage(1);
+              }}
+              options={STATUS_OPTIONS}
+              style={{ width: 120 }}
+            />
             <Hint title={hint}>
               <Button
                 type="primary"
@@ -271,7 +322,7 @@ export default function Users(): JSX.Element {
             title="用户列表加载失败"
             error={error}
             errorFallback="无法加载用户列表"
-            onRetry={() => void load(keyword)}
+            onRetry={() => void load(keyword, roleFilter, statusFilter)}
           />
         ) : (
           <Table<User>

@@ -119,6 +119,11 @@ import {
   SIGN_IN_DOOR_CASES,
   findSignInDoorFixtureProblems,
 } from './lib/sign-in-door-fixtures.js';
+import { findUserFilterProblems } from './lib/user-filter.js';
+import {
+  USER_FILTER_CASES,
+  findUserFilterFixtureProblems,
+} from './lib/user-filter-fixtures.js';
 import { findPagedListProblems } from './lib/paged-list.js';
 import { PAGED_LIST_CASES, findPagedListFixtureProblems } from './lib/paged-list-fixtures.js';
 import { findPersistedPreferenceProblems } from './lib/persisted-preference.js';
@@ -683,6 +688,32 @@ function runStaticLint() {
   console.log(
     'sign-in door OK — an expired session goes back to the door for the layer it was on ' +
       `(${SIGN_IN_DOOR_CASES.length} fixtures)`,
+  );
+
+  // A filter the backend accepts is a filter the reader can use. The user
+  // directory sent only a keyword, so an administrator looking for "the
+  // disabled editors" had no way to ask for them — the two filters the
+  // backend has had all along sat there unused.
+  //
+  // The fixtures pin the rule in both directions first: a rule that stops
+  // reporting anything looks exactly like a rule that is working.
+  const userFilterFixtureProblems = findUserFilterFixtureProblems();
+  assert.deepEqual(
+    userFilterFixtureProblems,
+    [],
+    `the user-filter rule mis-read a fixture:\n` +
+      userFilterFixtureProblems.map((v) => `  - ${v}`).join('\n'),
+  );
+  const userFilterProblems = findUserFilterProblems({ repoRoot: REPO_ROOT });
+  assert.deepEqual(
+    userFilterProblems,
+    [],
+    `user-filter lint failed (a filter the backend accepts has to be reachable):\n` +
+      userFilterProblems.map((v) => `  - ${v}`).join('\n'),
+  );
+  console.log(
+    'user filters OK — the user directory can narrow by role and status, as the backend allows ' +
+      `(${USER_FILTER_CASES.length} fixtures)`,
   );
 
   // A list that says how many rows there are has to let the reader reach
