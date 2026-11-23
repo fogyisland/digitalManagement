@@ -56,6 +56,10 @@ export const useAuthStore = create<AuthState>()(
        */
       logout: () => {
         void authApi.logout().catch((error: unknown) => {
+          // swallowed-failure: allow the session is cleared either way, so
+          // there is no reader left to tell — the reader asked to be logged
+          // out, and a toast saying "the logout failed" would only confuse
+          // them. The token dies locally whatever the server says.
           console.warn('[auth] server-side logout failed, clearing local session anyway:', error)
         })
         setToken(null)

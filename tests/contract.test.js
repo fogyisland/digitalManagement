@@ -103,6 +103,11 @@ import {
   SILENT_FAILURE_CASES,
   findSilentFailureFixtureProblems,
 } from './lib/silent-failure-fixtures.js';
+import { findSwallowedFailureProblems } from './lib/swallowed-failure.js';
+import {
+  SWALLOWED_FAILURE_CASES,
+  findSwallowedFailureFixtureProblems,
+} from './lib/swallowed-failure-fixtures.js';
 import { findAssetEditProblems } from './lib/asset-edit-surface.js';
 import {
   ASSET_EDIT_CASES,
@@ -538,6 +543,34 @@ function runStaticLint() {
   console.log(
     'silent failures OK — every fetched list says when it failed ' +
       `(${SILENT_FAILURE_CASES.length} fixtures)`,
+  );
+
+  // The rule above watches `useApi`. It cannot see the other way a page
+  // fetches: a component calling the API module's promise directly. There
+  // the failure used to land in `console.warn` — and the console is not
+  // the interface. The uploader's category dropdown showed an empty list
+  // with no word about why, which looks exactly like a tenant that has no
+  // categories.
+  //
+  // The fixtures pin the rule in both directions first: a rule that stops
+  // reporting anything looks exactly like a rule that is working.
+  const swallowedFailureFixtureProblems = findSwallowedFailureFixtureProblems();
+  assert.deepEqual(
+    swallowedFailureFixtureProblems,
+    [],
+    `the swallowed-failure rule mis-read a fixture:\n` +
+      swallowedFailureFixtureProblems.map((v) => `  - ${v}`).join('\n'),
+  );
+  const swallowedFailureProblems = findSwallowedFailureProblems({ srcDir: SRC_DIR, repoRoot: REPO_ROOT });
+  assert.deepEqual(
+    swallowedFailureProblems,
+    [],
+    `swallowed-failure lint failed (a failed request must not be hidden in the console):\n` +
+      swallowedFailureProblems.map((v) => `  - ${v}`).join('\n'),
+  );
+  console.log(
+    'swallowed failures OK — a failure in the console is not a failure the reader was told about ' +
+      `(${SWALLOWED_FAILURE_CASES.length} fixtures)`,
   );
 
   // The backend's asset whitelist is the truth: `updateAsset` destructures

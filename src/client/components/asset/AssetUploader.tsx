@@ -44,19 +44,34 @@ export default function AssetUploader({ onUploaded }: Props) {
   const { uploading, progress, error: uploadError, upload, clearError } = useUpload()
   const [categories, setCategories] = useState<Category[]>([])
   const [allTags, setAllTags] = useState<string[]>([])
+  // The two lists that fill the dropdowns below. A failure has to be said
+  // out loud: an empty dropdown looks exactly like a tenant that has no
+  // categories and no tags, and the reader would upload the file untagged
+  // without knowing why.
+  //
+  // Two separate slots, not one: the two requests are independent, so one
+  // of them succeeding must not wipe the other's failure.
+  const [categoriesError, setCategoriesError] = useState<string | null>(null)
+  const [tagsError, setTagsError] = useState<string | null>(null)
 
   useEffect(() => {
     categoriesApi
       .tree()
-      .then((tree) => setCategories(tree))
+      .then((tree) => {
+        setCategories(tree)
+        setCategoriesError(null)
+      })
       .catch((error: unknown) => {
-        console.warn('[upload] could not load the category tree:', error)
+        setCategoriesError(`分类列表没加载出来：${describeError(error, '请检查网络后重试')}`)
       })
     tagsApi
       .all()
-      .then((tags) => setAllTags(tags.map((tag) => tag.name)))
+      .then((tags) => {
+        setAllTags(tags.map((tag) => tag.name))
+        setTagsError(null)
+      })
       .catch((error: unknown) => {
-        console.warn('[upload] could not load the tag list:', error)
+        setTagsError(`标签列表没加载出来：${describeError(error, '请检查网络后重试')}`)
       })
   }, [])
 
@@ -155,6 +170,20 @@ export default function AssetUploader({ onUploaded }: Props) {
                 allowClear
                 style={{ width: '100%' }}
               />
+              {/*
+                  The list did not load. Without this the dropdown would
+                  simply be empty, and an empty dropdown reads as "this
+                  tenant has no categories" — so the reader would pick a
+                  file, upload it, and never know the category was missing.
+              */}
+              {categoriesError ? (
+                <div
+                  role="alert"
+                  style={{ fontSize: 12, color: '#cf1322', marginTop: 6 }}
+                >
+                  {categoriesError}
+                </div>
+              ) : null}
             </div>
             <div style={{ flex: 1 }}>
               <label style={{ display: 'block', marginBottom: 6, fontSize: 13 }}>标签</label>
@@ -166,6 +195,14 @@ export default function AssetUploader({ onUploaded }: Props) {
                 placeholder="输入后回车"
                 style={{ width: '100%' }}
               />
+              {tagsError ? (
+                <div
+                  role="alert"
+                  style={{ fontSize: 12, color: '#cf1322', marginTop: 6 }}
+                >
+                  {tagsError}
+                </div>
+              ) : null}
             </div>
           </div>
           <Button
