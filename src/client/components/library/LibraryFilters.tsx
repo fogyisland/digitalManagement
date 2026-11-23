@@ -1,7 +1,7 @@
 import { Button, Input, Select, Space } from 'antd';
 import { SearchOutlined } from '@ant-design/icons';
 import type { AssetType, Category } from '@/types';
-import { Panel } from '@/components/ui';
+import { Panel, StateBlock } from '@/components/ui';
 import { tokens } from '@/theme/tokens';
 
 const ASSET_TYPE_FILTERS: { value: AssetType; label: string }[] = [
@@ -39,6 +39,17 @@ export interface LibraryFiltersProps {
   handlers: LibraryFiltersHandlers;
   categories: Category[];
   categoriesLoading: boolean;
+  /**
+   * The categories request failed.
+   *
+   * It used to be dropped: the list is empty either way, so a failed
+   * `GET /categories` rendered as a dropdown with no options — the same
+   * picture as "this tenant has no categories yet". The reader could not
+   * tell the two apart, and had no way to try again.
+   */
+  categoriesError?: Error;
+  /** Retries the categories request. */
+  onCategoriesRetry?: () => void;
 }
 
 /**
@@ -51,6 +62,8 @@ export default function LibraryFilters({
   handlers,
   categories,
   categoriesLoading,
+  categoriesError,
+  onCategoriesRetry,
 }: LibraryFiltersProps): JSX.Element {
   return (
     <Panel>
@@ -101,6 +114,24 @@ export default function LibraryFilters({
         />
         <Button onClick={handlers.onReset}>重置</Button>
       </Space>
+
+      {/*
+        The categories failed to load. Without this the dropdown above is
+        simply empty, and "the request failed" is indistinguishable from
+        "there are no categories".
+      */}
+      {categoriesError ? (
+        <div style={{ marginTop: tokens.space[3] }}>
+          <StateBlock
+            status="error"
+            title="分类加载失败"
+            error={categoriesError}
+            errorFallback="无法加载分类列表"
+            bare
+            onRetry={onCategoriesRetry}
+          />
+        </div>
+      ) : null}
     </Panel>
   );
 }

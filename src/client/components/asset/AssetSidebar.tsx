@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { Button, Space } from 'antd';
 import { CopyOutlined } from '@ant-design/icons';
-import { Panel, Pill } from '@/components/ui';
+import { Panel, Pill, StateBlock } from '@/components/ui';
 import type { Asset } from '@/types';
 import { tokens } from '@/theme/tokens';
 import { formatBytes, formatDate } from '@/utils/format';
@@ -11,6 +11,16 @@ export interface AssetSidebarProps {
   asset: Asset;
   /** Readable category name — the asset row only carries `category_id`. */
   categoryName: string | null;
+  /**
+   * The categories request failed.
+   *
+   * The name falls back to the raw id, so the sidebar still renders — but
+   * the reader has to be told that the id is standing in for a name they
+   * are not seeing.
+   */
+  categoryError?: Error;
+  /** Retries the categories request. */
+  onCategoryRetry?: () => void;
   onCopy: (text: string, label: string) => Promise<void>;
 }
 
@@ -50,6 +60,8 @@ function parseMetadata(raw: string | null | undefined): MetadataJson | null {
 export default function AssetSidebar({
   asset,
   categoryName,
+  categoryError,
+  onCategoryRetry,
   onCopy,
 }: AssetSidebarProps): JSX.Element {
   const metadata: MetadataJson | null = useMemo(
@@ -163,7 +175,13 @@ export default function AssetSidebar({
       )}
 
       {/* Category + tag chips */}
-      {(categoryName || tags.length > 0) && (
+      {/*
+        The block shows up when there is a name, a tag, **or** the
+        categories request failed — otherwise the failure would have
+        nowhere to render itself, and the reader would see a page with no
+        category section and no idea why.
+      */}
+      {(categoryName || tags.length > 0 || categoryError) && (
         <Panel as="section">
           <div
             style={{
@@ -180,6 +198,24 @@ export default function AssetSidebar({
               <Pill key={tag} value={tag} />
             ))}
           </Space>
+
+          {/*
+            The categories request failed, so the pill above shows the raw
+            id. Say so — a reader who sees `c_l3k9x` deserves to know the
+            name is one request away.
+          */}
+          {categoryError ? (
+            <div style={{ marginTop: tokens.space[3] }}>
+              <StateBlock
+                status="error"
+                title="分类名称加载失败"
+                error={categoryError}
+                errorFallback="无法加载分类名称"
+                bare
+                onRetry={onCategoryRetry}
+              />
+            </div>
+          ) : null}
         </Panel>
       )}
 

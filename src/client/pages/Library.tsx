@@ -494,6 +494,8 @@ export default function Library(): JSX.Element {
         handlers={filterHandlers}
         categories={categories}
         categoriesLoading={categoriesState.loading}
+        categoriesError={categoriesState.error}
+        onCategoriesRetry={() => void categoriesState.reload()}
       />
 
       <section className="dam-results" data-busy={assetsState.loading && !!assetsState.data}>

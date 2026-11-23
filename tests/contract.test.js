@@ -98,6 +98,11 @@ import {
 import { findRecycleBinProblems } from './lib/recycle-bin.js';
 import { RECYCLE_BIN_CASES, findRecycleBinFixtureProblems } from './lib/recycle-bin-fixtures.js';
 import { ERROR_SURFACE_CASES, findErrorSurfaceFixtureProblems } from './lib/error-surface-fixtures.js';
+import { findSilentFailureProblems } from './lib/silent-failure.js';
+import {
+  SILENT_FAILURE_CASES,
+  findSilentFailureFixtureProblems,
+} from './lib/silent-failure-fixtures.js';
 import {
   MINIMUM_LINKS,
   findDeadLinkProblems,
@@ -495,6 +500,34 @@ function runStaticLint() {
   console.log(
     'recycle bin OK — the asset library can reach the trash, restore from it and empty it ' +
       `(${RECYCLE_BIN_CASES.length} fixtures)`,
+  );
+
+  // A failed request has to *look* failed. `useApi` turns a failure into
+  // `data === undefined` plus an `error`; a page that never reads the
+  // error shows the reader an empty list, which is exactly what "this
+  // tenant has no categories" looks like too. The asset library's
+  // category dropdown had that shape: a failed `GET /categories` became a
+  // dropdown with no options and no explanation.
+  //
+  // The fixtures pin the rule in both directions first: a rule that stops
+  // reporting anything looks exactly like a rule that is working.
+  const silentFailureFixtureProblems = findSilentFailureFixtureProblems();
+  assert.deepEqual(
+    silentFailureFixtureProblems,
+    [],
+    `the silent-failure rule mis-read a fixture:\n` +
+      silentFailureFixtureProblems.map((v) => `  - ${v}`).join('\n'),
+  );
+  const silentFailureProblems = findSilentFailureProblems({ srcDir: SRC_DIR, repoRoot: REPO_ROOT });
+  assert.deepEqual(
+    silentFailureProblems,
+    [],
+    `silent-failure lint failed (a failed request must not look like an empty one):\n` +
+      silentFailureProblems.map((v) => `  - ${v}`).join('\n'),
+  );
+  console.log(
+    'silent failures OK — every fetched list says when it failed ' +
+      `(${SILENT_FAILURE_CASES.length} fixtures)`,
   );
 
   if (skippedLinks.length > 0) {

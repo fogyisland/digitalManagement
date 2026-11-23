@@ -89,7 +89,9 @@ export default function AssetDetail(): JSX.Element {
   /**
    * The asset row only carries `category_id`; the readable name lives in
    * the categories endpoint. A failure there is not fatal — the raw id is
-   * shown instead, so the panel never blocks on a second request.
+   * shown instead, so the panel never blocks on a second request — but the
+   * failure is handed to the sidebar so the reader knows the id is a
+   * stand-in and can try again.
    */
   const categoriesState = useApi<Category[]>('/categories');
   const categoryName: string | null = useMemo(() => {
@@ -369,6 +371,8 @@ export default function AssetDetail(): JSX.Element {
             <AssetSidebar
               asset={asset}
               categoryName={categoryName}
+              categoryError={categoriesState.error}
+              onCategoryRetry={() => void categoriesState.reload()}
               onCopy={onCopy}
             />
           </section>
