@@ -93,6 +93,12 @@ function normalizeScopes(value, allowed) {
 /**
  * Issue a token for an account.
  *
+ * The answer carries the clear token exactly once — and it carries the
+ * row's own `created_at`, read back from the database rather than guessed.
+ * The column's default fills the timestamp, so the value only exists in
+ * the row; answering `null` here handed the interface a different truth
+ * than the list gives it a moment later.
+ *
  * @param {object} db
  * @param {{id: string, role: string, tenant_id: string}} user
  * @param {{name?: string, scopes?: string[]}} input
@@ -110,7 +116,15 @@ async function issueMcpToken(db, user, input = {}) {
     )
     .run([id, user.tenant_id, user.id, name, minted.prefix, minted.hash, scopes.join(',')]);
 
+  // The row knows when it was issued; the answer has to say so.
+  const row = await db
+    .prepare(
+      'SELECT id, tenant_id, user_id, name, token_prefix, scopes, is_active, last_used_at, created_at FROM mcp_tokens WHERE id = ?',
+    )
+    .get(id);
+
   return {
+    ...(row || {}),
     id,
     name,
     token: minted.token,
@@ -118,7 +132,7 @@ async function issueMcpToken(db, user, input = {}) {
     scopes,
     is_active: true,
     last_used_at: null,
-    created_at: null,
+    created_at: row && row.created_at ? row.created_at : new Date().toISOString(),
     tenant_id: user.tenant_id,
     user_id: user.id,
   };

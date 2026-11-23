@@ -296,6 +296,24 @@ export const tenantChecks = [
         'an administrator\'s token must carry the read scope',
       );
 
+      // The answer that issues a token must say when it was issued. The row
+      // carries a real timestamp — the column's default fills it — but the
+      // issuance answered `created_at: null`, so the interface was handed a
+      // different truth than the list gives it a moment later.
+      assert.ok(
+        issued.created_at,
+        'an issued token must say when it was issued — the list shows a timestamp for it',
+      );
+
+      const listed = await ctx.mcpApi.list();
+      const found = listed.items.find((item) => item.id === issued.id);
+      assert.ok(found, 'the issued token must appear in the list');
+      assert.equal(
+        found.created_at,
+        issued.created_at,
+        'the issuance and the list must agree on when the token was issued',
+      );
+
       // The token is what an MCP client carries: it speaks JSON-RPC over the
       // Streamable HTTP transport, and the answer arrives as an event stream.
       const response = await fetch(`${ctx.origin}/mcp`, {
