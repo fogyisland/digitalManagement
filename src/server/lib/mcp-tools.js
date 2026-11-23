@@ -77,8 +77,6 @@ function createMcpServer(db, principal) {
   );
 
   const scope = principal.scope;
-  const allowed = new Set(principal.scopes);
-  const may = (name) => allowed.has(name);
 
   // The catalogue decides what gets registered — not a second list beside
   // it. `catalogueFor` filters by scope the same way the registration used
@@ -86,6 +84,16 @@ function createMcpServer(db, principal) {
   // registered, and a tool that is registered is in the catalogue.
   const catalogue = toolsForScopes(principal.scopes);
   const catalogueFor = (name) => catalogue.find((tool) => tool.name === name);
+
+  // The scope a tool needs, read from the catalogue rather than written out
+  // here. The gates below ask *for a tool* — "may this account use
+  // `upload_asset`?" — instead of naming a scope beside the tool. That way a
+  // tool cannot be declared with one scope and registered behind another:
+  // the gate and the catalogue read the same declaration.
+  //
+  // `catalogueFor` answers `undefined` for a tool the account may not use,
+  // so `mayUse` is false for exactly the tools that are not in the catalogue.
+  const mayUse = (name) => Boolean(catalogueFor(name));
 
   // --- Read -----------------------------------------------------------------
 
@@ -252,7 +260,7 @@ function createMcpServer(db, principal) {
 
   // --- Write ----------------------------------------------------------------
 
-  if (may('write')) {
+  if (mayUse('upload_asset')) {
     server.registerTool(
       'upload_asset',
       {
@@ -351,7 +359,7 @@ function createMcpServer(db, principal) {
 
   // --- Delete ---------------------------------------------------------------
 
-  if (may('delete')) {
+  if (mayUse('delete_asset')) {
     server.registerTool(
       'delete_asset',
       {

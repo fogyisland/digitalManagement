@@ -25,7 +25,7 @@ const webhookLib = require('./webhook');
 const assetQuery = require('./asset-query');
 const assetTags = require('./asset-tags');
 const { detectAssetType, findAssetById } = assetQuery;
-const { attachTags, detachAllTags, replaceTags, syncTagUsageCounts } = assetTags;
+const { attachTags, detachAllTags, replaceTags, syncTagUsageCounts, syncTagUsageCountsWithout } = assetTags;
 
 /**
  * Does this endpoint want to receive `event`?
@@ -344,7 +344,26 @@ async function permanentlyDeleteAsset(db, storageDir, scope, asset) {
   } catch (e) {
     console.warn('[delete] file removal failed:', e.message);
   }
-  await detachAllTags(db, asset.id);
+  // The count has to be *recounted*, not decremented.
+  //
+  // `detachAllTags` moves the count down by one per link it drops. That is
+  // right for an asset that was live and counted — the asset was one of the
+  // carriers, and it is gone.
+  //
+  // But an asset can arrive here straight from the trash, and the trash has
+  // already taken it out of the count: a trashed asset is not in the library,
+  // so its tags stopped counting it. The decrement then subtracted one that
+  // was never there — a tag carried by two assets ended at 0 when one of
+  // them was trashed and then purged, while the other was still carrying it.
+  // The tag list then showed a tag in use as unused, and the tags that were
+  // still in use sank below the ones that were not.
+  //
+  // So the count is recounted from the assets that are really carrying the
+  // tag — the same rule the trash follows.
+  await syncTagUsageCountsWithout(db, asset.tenant_id, asset.id);
+  // Now the links go. The recount above already read them — so the links
+  // are dropped without moving the counts again.
+  await detachAllTags(db, asset.id, { adjustCounts: false });
   // Conditioned on the asset's own tenant, like the delete above.
   await db
     .prepare('DELETE FROM assets WHERE id = ? AND tenant_id = ?')

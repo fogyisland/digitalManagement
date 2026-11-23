@@ -73,15 +73,28 @@ async function attachTags(db, tenantId, assetId, tagNames) {
 /**
  * Remove every tag link of an asset and keep `usage_count` in sync.
  *
+ * The count is moved down by one per link — the asset was one of the
+ * carriers, and it is not any more. That is right when the asset was live
+ * and counted.
+ *
+ * It is **not** right when the asset came out of the trash: the trash has
+ * already taken it out of the count, so the decrement would subtract one
+ * that was never there. A caller in that position recounts instead — see
+ * `syncTagUsageCountsWithout` — and passes `adjustCounts: false` so the two
+ * do not fight over the same number.
+ *
  * @param {object} db
  * @param {string} assetId
+ * @param {{adjustCounts?: boolean}} [options] whether to move the counts down
  * @returns {Promise<void>}
  */
-async function detachAllTags(db, assetId) {
+async function detachAllTags(db, assetId, options = {}) {
+  const adjustCounts = options.adjustCounts !== false;
   const rows = await db
     .prepare('SELECT tenant_id, tag_id FROM asset_tags WHERE asset_id = ?')
     .all(assetId);
   for (const row of rows) {
+    if (!adjustCounts) continue;
     // SQLite's two-argument `MAX()` is MySQL's `GREATEST()`.
     await db
       .prepare(
@@ -198,9 +211,45 @@ async function syncTagUsageCounts(db, tenantId, assetId) {
   }
 }
 
+/**
+ * Recount the usage of the tags one asset carries, **as if the asset were
+ * gone**.
+ *
+ * The plain recount counts the live assets that carry a tag. When the asset
+ * being erased is itself still live, that recount would count it — and then
+ * the links go, and the count is one too high. So this variant excludes the
+ * asset explicitly, whether it is in the trash or still in the library.
+ *
+ * @param {object} db
+ * @param {string} tenantId
+ * @param {string} assetId the asset that is going away
+ * @returns {Promise<void>}
+ */
+async function syncTagUsageCountsWithout(db, tenantId, assetId) {
+  const rows = await db
+    .prepare('SELECT tag_id FROM asset_tags WHERE tenant_id = ? AND asset_id = ?')
+    .all(tenantId, assetId);
+  for (const row of rows) {
+    const countRow = await db
+      .prepare(
+        `SELECT COUNT(*) AS c
+           FROM asset_tags at
+           JOIN assets a ON a.id = at.asset_id AND a.tenant_id = at.tenant_id
+          WHERE at.tenant_id = ? AND at.tag_id = ?
+            AND a.status != 'deleted'
+            AND a.id != ?`,
+      )
+      .get(tenantId, row.tag_id, assetId);
+    await db
+      .prepare('UPDATE tags SET usage_count = ? WHERE tenant_id = ? AND id = ?')
+      .run(Number(countRow.c) || 0, tenantId, row.tag_id);
+  }
+}
+
 module.exports = {
   attachTags,
   detachAllTags,
   replaceTags,
   syncTagUsageCounts,
+  syncTagUsageCountsWithout,
 };

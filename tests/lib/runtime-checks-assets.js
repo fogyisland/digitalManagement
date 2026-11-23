@@ -404,6 +404,88 @@ export const assetChecks = [
   },
 
   {
+    name: 'purging a trashed asset leaves the other carriers counted',
+    async run(ctx) {
+      // A tag carried by two assets. One of them is trashed and then purged —
+      // the way a user empties the recycle bin. The other stays in the
+      // library.
+      //
+      // The purge used to *decrement* the count. But the trash had already
+      // taken this asset out of the count, so the decrement subtracted one
+      // that was never there: the tag ended at 0 while a live asset was
+      // still carrying it. The tag list would then show an unused tag, and
+      // order the tags that are still in use below the ones that are not.
+      //
+      // The count has to be *recounted* from the assets that are really
+      // carrying the tag — the same rule the trash follows.
+      const shared = 'contract-shared-purge-tag';
+
+      // Two assets carry the same tag. One of them is trashed and then
+      // purged — the way a user empties the recycle bin. The other stays in
+      // the library.
+      //
+      // The purge used to *decrement* the count. But the trash had already
+      // taken this asset out of the count, so the decrement subtracted one
+      // that was never there: the tag ended at 0 while a live asset was
+      // still carrying it. The tag list would then show an unused tag, and
+      // order the tags that are still in use below the ones that are not.
+      //
+      // The count has to be *recounted* from the assets that are really
+      // carrying the tag — the same rule the trash follows.
+      //
+      // The pictures have to be *different* files: the upload deduplicates by
+      // content hash, so the same bytes come back as the asset that is
+      // already there and there is only ever one carrier.
+      const keeperFile = new File([Buffer.concat([TINY_PNG, Buffer.from('keeper')])], 'contract-purge-keeper.png', {
+        type: 'image/png',
+      });
+      const keeperUpload = await ctx.assetsApi.upload(keeperFile, {
+        title: 'contract purge keeper',
+        tag_names: shared,
+      });
+      const keeper = keeperUpload.items[0];
+      assert.ok(keeper && keeper.id, 'the keeper asset must be uploaded');
+
+      const otherFile = new File([Buffer.concat([TINY_PNG, Buffer.from('other')])], 'contract-purge-other.png', {
+        type: 'image/png',
+      });
+      const otherUpload = await ctx.assetsApi.upload(otherFile, {
+        title: 'contract purge other',
+        tag_names: shared,
+      });
+      const other = otherUpload.items[0];
+      assert.ok(other && other.id, 'the other asset must be uploaded');
+      assert.notEqual(other.id, keeper.id, 'the two assets must be different assets');
+
+      const before = await ctx.tagsApi.all();
+      const beforeTag = before.find((tag) => tag.name === shared);
+      assert.ok(beforeTag, 'the shared tag must be in the list');
+      assert.equal(
+        beforeTag.usage_count,
+        2,
+        `the shared tag must count both carriers — it counts ${beforeTag.usage_count}`,
+      );
+
+      // Trash the keeper, then purge it.
+      await ctx.assetsApi.remove(keeper.id);
+      await ctx.assetsApi.remove(keeper.id, true);
+
+      const after = await ctx.tagsApi.all();
+      const afterTag = after.find((tag) => tag.name === shared);
+      assert.ok(afterTag, 'the shared tag must survive the purge — the other asset still carries it');
+      assert.equal(
+        afterTag.usage_count,
+        1,
+        `purging one carrier must not stop counting the other — it counts ${afterTag.usage_count}`,
+      );
+
+      // Leave the library as the next check expects it: the shared asset is
+      // gone, and the asset the other checks share is untouched.
+      await ctx.assetsApi.remove(other.id);
+    },
+  },
+
+  {
     name: 'DELETE /assets/:id?permanent=true erases the asset for good',
     async run(ctx) {
       const asset = ctx.state.asset;
