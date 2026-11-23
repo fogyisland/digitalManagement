@@ -66,27 +66,47 @@ const AUDIT_ACTIONS = [
  * change has already happened by the time this runs, so a failure here is
  * reported and dropped rather than raised.
  *
+ * ## 为什么失败不能抛出去
+ *
+ * 顺序永远是先改、后记：改完的那一刻，资产已经在库里了，标签已经存在了，
+ * 账号已经建好了。这时候 INSERT 失败，抛出去只会做一件事——让接口对一件
+ * **已经成功** 的事回答 500。
+ *
+ * 读者看到 500 会重试，重试才会造出那条重复的记录。
+ *
+ * 所以这一条记录写不进去，就写不进去：改动照旧成立，丢掉的那条记在日志
+ * 里，运维看得见。仅此而已。
+ *
  * @param {object} db
  * @param {{action: string, resourceType: string, resourceId?: string,
  *          details?: object, tenantId?: string, userId?: string, ip?: string}} entry
  * @returns {Promise<void>}
  */
 async function writeAudit(db, entry) {
-  await db
-    .prepare(
-      `INSERT INTO audit_logs (id, tenant_id, user_id, action, resource_type, resource_id, details, ip_address, created_at)
+  try {
+    await db
+      .prepare(
+        `INSERT INTO audit_logs (id, tenant_id, user_id, action, resource_type, resource_id, details, ip_address, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW())`,
-    )
-    .run(
-      nanoid(),
-      entry.tenantId ? String(entry.tenantId) : ALL_TENANTS,
-      entry.userId || null,
-      String(entry.action),
-      String(entry.resourceType),
-      entry.resourceId ? String(entry.resourceId) : null,
-      entry.details ? JSON.stringify(entry.details) : null,
-      entry.ip ? String(entry.ip) : null,
+      )
+      .run(
+        nanoid(),
+        entry.tenantId ? String(entry.tenantId) : ALL_TENANTS,
+        entry.userId || null,
+        String(entry.action),
+        String(entry.resourceType),
+        entry.resourceId ? String(entry.resourceId) : null,
+        entry.details ? JSON.stringify(entry.details) : null,
+        entry.ip ? String(entry.ip) : null,
+      );
+  } catch (error) {
+    // The change already happened. Raising here would answer 500 for work
+    // that succeeded, and the reader's retry is what creates the duplicate.
+    console.warn(
+      '[audit] could not write the trail entry:',
+      error instanceof Error ? error.message : error,
     );
+  }
 }
 
 /**
