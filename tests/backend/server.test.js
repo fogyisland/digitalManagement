@@ -2629,6 +2629,155 @@ async function phaseStorageScope() {
   }
 }
 
+/**
+ * The manifest index has to be paged like every other listing.
+ *
+ * It used to answer with every asset in one response: one query, one
+ * array, one JSON document. On a library with hundreds of thousands of
+ * assets that is a request the process cannot answer — the response body
+ * is built in memory, and the heap gives out before the caller sees a byte.
+ *
+ * The paging is the same convention the rest of the API uses: `page` and
+ * `page_size`, with the page size clamped to 200.
+ */
+async function phaseManifestPaging() {
+  const { app, dbName, storagePath } = await bootServer('manifest');
+  const server = await listen(app);
+  const port = server.address().port;
+  const db = app.locals.db;
+
+  /**
+   * @param {string} requestPath
+   * @param {Record<string, string>} headers
+   * @returns {Promise<{status: number, raw: string}>}
+   */
+  function get(requestPath, headers) {
+    return request({
+      hostname: '127.0.0.1',
+      port,
+      path: requestPath,
+      method: 'GET',
+      headers: headers || {},
+    });
+  }
+
+  try {
+    await db
+      .prepare('INSERT INTO tenants (id, name, slug) VALUES (?, ?, ?)')
+      .run(['tenant-m', '租户 M', 'tenant-m']);
+    await db
+      .prepare(
+        'INSERT INTO users (id, tenant_id, username, email, password_hash, role) VALUES (?, ?, ?, ?, ?, ?)',
+      )
+      .run([
+        'u-m',
+        'tenant-m',
+        'mallory',
+        'mallory@dam.local',
+        bcrypt.hashSync('Mallory@123456', 10),
+        'admin',
+      ]);
+
+    const login = await request({
+      hostname: '127.0.0.1',
+      port,
+      path: '/api/v1/auth/login',
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'mallory', password: 'Mallory@123456' }),
+    });
+    assert.strictEqual(
+      login.status,
+      200,
+      `login expected 200, got ${login.status}: ${login.raw}`,
+    );
+    const token = JSON.parse(login.raw).access_token;
+
+    // Three assets, so a page of two leaves one on the next page.
+    for (let index = 0; index < 3; index += 1) {
+      await db
+        .prepare(
+          `INSERT INTO assets (id, tenant_id, title, asset_type, file_size, original_name, mime_type, status, source)
+           VALUES (?, ?, ?, 'image', 10, ?, 'image/png', 'ready', 'upload')`,
+        )
+        .run([`m-asset-${index}`, 'tenant-m', `资产 ${index}`, `a${index}.png`]);
+    }
+
+    const first = await get('/api/v1/manifest?page=1&page_size=2', {
+      Authorization: `Bearer ${token}`,
+    });
+    assert.strictEqual(
+      first.status,
+      200,
+      `the manifest expected 200, got ${first.status}: ${first.raw}`,
+    );
+    const firstBody = JSON.parse(first.raw);
+    assert.strictEqual(
+      firstBody.assets.length,
+      2,
+      `the first page must carry two assets, got ${firstBody.assets.length}`,
+    );
+    assert.strictEqual(
+      firstBody.total,
+      3,
+      `the manifest must report three assets in total, got ${firstBody.total}`,
+    );
+    assert.strictEqual(firstBody.page, 1, 'the manifest must report the page it answered');
+    assert.strictEqual(
+      firstBody.page_size,
+      2,
+      `the manifest must report the page size it used, got ${firstBody.page_size}`,
+    );
+
+    const second = await get('/api/v1/manifest?page=2&page_size=2', {
+      Authorization: `Bearer ${token}`,
+    });
+    assert.strictEqual(
+      second.status,
+      200,
+      `the second page expected 200, got ${second.status}: ${second.raw}`,
+    );
+    const secondBody = JSON.parse(second.raw);
+    assert.strictEqual(
+      secondBody.assets.length,
+      1,
+      `the second page must carry the remaining asset, got ${secondBody.assets.length}`,
+    );
+
+    // The two pages must not overlap.
+    const firstIds = firstBody.assets.map((a) => a.id);
+    const secondIds = secondBody.assets.map((a) => a.id);
+    for (const id of secondIds) {
+      assert.ok(
+        !firstIds.includes(id),
+        `the pages must not overlap: ${id} is on both`,
+      );
+    }
+
+    // The page size is clamped, the way every other listing clamps it: a
+    // caller cannot ask for the whole library in one request.
+    const greedy = await get('/api/v1/manifest?page_size=100000', {
+      Authorization: `Bearer ${token}`,
+    });
+    assert.strictEqual(
+      greedy.status,
+      200,
+      `the clamped manifest expected 200, got ${greedy.status}: ${greedy.raw}`,
+    );
+    assert.strictEqual(
+      JSON.parse(greedy.raw).page_size,
+      200,
+      `the page size must be clamped to 200, got ${JSON.parse(greedy.raw).page_size}`,
+    );
+
+    console.log('the manifest index is paged OK');
+  } finally {
+    await close(server);
+    await closeDb(app);
+    await removeFixture(dbName, storagePath);
+  }
+}
+
 // --- Runner ------------------------------------------------------------------
 
 async function main() {
@@ -2642,6 +2791,7 @@ async function main() {
   await phaseWebhooks();
   await phaseLifecycle();
   await phaseStorageScope();
+  await phaseManifestPaging();
   console.log('all backend tests passed');
 }
 

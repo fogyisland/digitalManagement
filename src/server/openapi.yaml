@@ -1263,8 +1263,17 @@ paths:
     get:
       tags: [系统]
       summary: 资产清单（整库）
-      description: 全部资产的清单索引，给外部系统用。
+      description: 全部资产的清单索引，给外部系统用。分页返回，每页最多 200 条。
       security: [{ bearerAuth: [] }]
+      parameters:
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1, default: 1 }
+          description: 页码，从 1 开始。
+        - name: page_size
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 200, default: 20 }
+          description: 每页条数，最多 200。
       responses:
         '200':
           description: 清单
@@ -1275,7 +1284,10 @@ paths:
                 properties:
                   version: { type: integer }
                   updated_at: { type: string, format: date-time }
-                  count: { type: integer }
+                  count: { type: integer, description: 本页返回的条数。 }
+                  total: { type: integer, description: 清单里的资产总数。 }
+                  page: { type: integer }
+                  page_size: { type: integer }
                   assets:
                     type: array
                     items:
