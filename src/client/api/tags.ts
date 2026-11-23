@@ -18,10 +18,10 @@ export const tagsApi = {
   all: () => apiGet<Tag[]>('/tags'),
 
   /** `POST /tags` */
-  create: (payload: { name: string; color?: string | null }) =>
+  create: (payload: { name: string; color?: string | null; description?: string | null }) =>
     apiPost<Tag>('/tags', payload),
 
-  /** `PUT /tags/:id` — only `name` and `color` are honoured by the backend. */
+  /** `PUT /tags/:id` — the name, the colour and the description. */
   update: (id: string, payload: TagUpdatePayload) =>
     apiPut<Tag>(`/tags/${id}`, payload),
 

@@ -65,6 +65,9 @@ const ASSETS_COLUMN_DEFS = [
 /** Columns added to `users` after the initial release. */
 const USERS_COLUMN_DEFS = ['display_name VARCHAR(191)', 'last_login_at DATETIME'];
 
+/** Columns added to `tags` after the initial release. */
+const TAGS_COLUMN_DEFS = ['description TEXT'];
+
 /** Columns added to `webhook_endpoints` after the initial release. */
 const WEBHOOK_ENDPOINTS_COLUMN_DEFS = ['events TEXT'];
 
@@ -151,6 +154,7 @@ const BASE_SCHEMA_SQL = [
   name VARCHAR(191) NOT NULL,
   slug VARCHAR(191) NOT NULL,
   color VARCHAR(32),
+  description TEXT,
   usage_count INT NOT NULL DEFAULT 0,
   created_at ${TIMESTAMP},
   UNIQUE KEY ${tenantUniqueKeyName('tags', 'name')} (tenant_id, name),
@@ -439,6 +443,7 @@ async function initSchema(db) {
   if (!isFreshDatabase) {
     await ensureColumns(db, 'assets', ASSETS_COLUMN_DEFS);
     await ensureColumns(db, 'users', USERS_COLUMN_DEFS);
+    await ensureColumns(db, 'tags', TAGS_COLUMN_DEFS);
     await ensureColumns(db, 'webhook_endpoints', WEBHOOK_ENDPOINTS_COLUMN_DEFS);
   }
   await ensureIndexes(db);
@@ -453,6 +458,7 @@ module.exports = {
   initSchema,
   ASSETS_COLUMN_DEFS,
   USERS_COLUMN_DEFS,
+  TAGS_COLUMN_DEFS,
   WEBHOOK_ENDPOINTS_COLUMN_DEFS,
   TENANTS_TABLE_SQL,
   TENANT_SCOPED_TABLES,

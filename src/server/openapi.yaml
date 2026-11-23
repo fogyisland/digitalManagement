@@ -765,6 +765,7 @@ paths:
               properties:
                 name: { type: string }
                 color: { type: string, example: '#fa8c16' }
+                description: { type: string, nullable: true }
       responses:
         '201':
           description: 建好了
@@ -790,6 +791,7 @@ paths:
               properties:
                 name: { type: string }
                 color: { type: string }
+                description: { type: string, nullable: true }
       responses:
         '200':
           description: 改好了
@@ -2354,6 +2356,7 @@ components:
         name: { type: string }
         slug: { type: string }
         color: { type: string, nullable: true }
+        description: { type: string, nullable: true }
         usage_count: { type: integer }
         created_at: { type: string }
 

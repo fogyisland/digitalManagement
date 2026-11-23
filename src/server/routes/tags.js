@@ -50,8 +50,17 @@ function createTagsRouter({ db }) {
     const tenantId = await resolveWriteTenant(db, req.tenantScope);
     try {
       await db
-        .prepare('INSERT INTO tags (id, tenant_id, name, slug, color) VALUES (?, ?, ?, ?, ?)')
-        .run(id, tenantId, String(name), slugify(name), color || null);
+        .prepare(
+          'INSERT INTO tags (id, tenant_id, name, slug, color, description) VALUES (?, ?, ?, ?, ?, ?)',
+        )
+        .run(
+          id,
+          tenantId,
+          String(name),
+          slugify(name),
+          color || null,
+          description || null,
+        );
     } catch (e) {
       return res.status(400).json({ detail: e.message });
     }
@@ -76,7 +85,7 @@ function createTagsRouter({ db }) {
       .prepare('SELECT * FROM tags WHERE id = ? AND tenant_id = ?')
       .get(req.params.id, tenantId);
     if (!tag) return res.status(404).json({ detail: 'Not found' });
-    const { name, color } = req.body || {};
+    const { name, color, description } = req.body || {};
     if (name !== undefined && name !== null && String(name) !== tag.name) {
       try {
         await db
@@ -90,6 +99,11 @@ function createTagsRouter({ db }) {
       await db
         .prepare('UPDATE tags SET color = ? WHERE id = ? AND tenant_id = ?')
         .run(color || null, tag.id, tenantId);
+    }
+    if (description !== undefined) {
+      await db
+        .prepare('UPDATE tags SET description = ? WHERE id = ? AND tenant_id = ?')
+        .run(description || null, tag.id, tenantId);
     }
     const row = await db
       .prepare('SELECT * FROM tags WHERE id = ? AND tenant_id = ?')

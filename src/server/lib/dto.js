@@ -217,6 +217,7 @@ function toTag(row) {
     name: row.name,
     slug: row.slug,
     color: row.color ?? null,
+    description: row.description ?? null,
     usage_count: row.usage_count ?? 0,
     created_at: row.created_at,
   };

@@ -505,14 +505,16 @@ export interface Tag {
   name: string
   slug: string
   color: string | null
+  description: string | null
   usage_count: number
   created_at: string
 }
 
-/** `PUT /tags/:id` 只接受 name 与 color。 */
+/** `PUT /tags/:id` 接受 name、color 与 description。 */
 export interface TagUpdatePayload {
   name?: string
   color?: string | null
+  description?: string | null
 }
 
 /* --------------------------------------------------------------------------

@@ -7,11 +7,10 @@
  * and deleting are wired up here through `tagsApi`.
  *
  * Two behaviours worth knowing:
- *   - `POST /tags` destructures only `{name, color, description}` and
- *     stores `slugify(name)` (`src/server/routes/tags.js:45` and `:53`);
- *     `PUT /tags/:id` takes `{name, color}` and re-derives the slug from
- *     the name (`:69` and `:73`). The slug is therefore never sent from
- *     here — the old slug input was accepted and then dropped.
+ *   - `POST /tags` takes `{name, color, description}` and stores
+ *     `slugify(name)`; `PUT /tags/:id` takes `{name, color, description}`
+ *     and re-derives the slug from the name. The slug is therefore never
+ *     sent from here — the old slug input was accepted and then dropped.
  *   - `DELETE /tags/:id` also drops the tag's bindings in
  *     `asset_tags`. The assets survive; they just lose that tag.
  */
@@ -39,6 +38,8 @@ interface TagFormValues {
    * 存库时写回的是 hex 字符串，`ColorPicker` 的 `value` 同样接受字符串。
    */
   color?: string | { toHexString?: () => string; toHex?: () => string };
+  /** 标签的用途说明——「这一组标签是干什么的」。 */
+  description?: string;
 }
 
 function extractColorHex(value: unknown): string | null {
@@ -73,6 +74,7 @@ function TagModal({ open, editing, onCancel, onSaved }: TagModalProps): JSX.Elem
         name: editing.name,
         // 存库的是 hex 字符串，ColorPicker 的 value 直接接受字符串。
         color: editing.color ?? tokens.color.accent,
+        description: editing.description ?? '',
       });
     } else {
       form.setFieldsValue({ color: tokens.color.accent });
@@ -82,12 +84,13 @@ function TagModal({ open, editing, onCancel, onSaved }: TagModalProps): JSX.Elem
   const onSubmit = async (values: TagFormValues): Promise<void> => {
     const name = values.name.trim();
     const color = extractColorHex(values.color) ?? tokens.color.accent;
+    const description = (values.description ?? '').trim();
     try {
       if (editing) {
-        await tagsApi.update(editing.id, { name, color });
+        await tagsApi.update(editing.id, { name, color, description });
         message.success('已保存');
       } else {
-        await tagsApi.create({ name, color });
+        await tagsApi.create({ name, color, description });
         message.success('已新建标签');
       }
       onSaved();
@@ -119,6 +122,14 @@ function TagModal({ open, editing, onCancel, onSaved }: TagModalProps): JSX.Elem
           extra="仅作视觉提示；标签的 slug 由名称自动生成。"
         >
           <ColorPicker showText format="hex" />
+        </Form.Item>
+        <Form.Item name="description" label="说明">
+          <Input.TextArea
+            rows={3}
+            maxLength={500}
+            showCount
+            placeholder="这一组标签是做什么用的？例如：客户 A 的专属素材"
+          />
         </Form.Item>
       </Form>
     </FormModal>

@@ -174,18 +174,47 @@ export const identityChecks = [
   {
     name: 'the tag endpoints create, update and delete',
     async run(ctx) {
-      const created = await ctx.tagsApi.create({ name: 'contract-crud-tag', color: '#ff8800' });
+      const created = await ctx.tagsApi.create({
+        name: 'contract-crud-tag',
+        color: '#ff8800',
+        description: 'created by the contract guard',
+      });
       assert.equal(created.name, 'contract-crud-tag');
       assert.equal(created.slug, 'contract-crud-tag');
       assert.equal(created.color, '#ff8800');
+      // The route accepted a description and dropped it on the floor: the
+      // table had no column for it and the insert never named it. A tag
+      // that says what it is for ("the client's own artwork") had nowhere
+      // to say it.
+      assert.equal(
+        created.description,
+        'created by the contract guard',
+        'a tag must keep the description it was created with',
+      );
 
       const updated = await ctx.tagsApi.update(created.id, {
         name: 'contract-crud-tag-2',
         color: '#00ff88',
+        description: 'changed by the contract guard',
       });
       assert.equal(updated.name, 'contract-crud-tag-2');
       assert.equal(updated.slug, 'contract-crud-tag-2');
       assert.equal(updated.color, '#00ff88');
+      assert.equal(
+        updated.description,
+        'changed by the contract guard',
+        'a tag must keep the description it was changed to',
+      );
+
+      // And it must still be there on the next read — not only in the
+      // answer that carried it there.
+      const listed = (await ctx.tagsApi.all()).find((tag) => tag.id === created.id);
+      assert.ok(listed, 'the tag must be in the list');
+      assert.equal(
+        listed.description,
+        'changed by the contract guard',
+        'the list must agree with the update',
+      );
 
       await ctx.tagsApi.remove(created.id);
       const tags = await ctx.tagsApi.all();
