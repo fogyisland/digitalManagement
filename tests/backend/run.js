@@ -47,6 +47,10 @@ const SUITES = [
   // The seed is the number that reproduces a picture — it has to survive
   // the string the ComfyUI node sends.
   'seed.test.js',
+  // The delivery door is the one an external system uses, and it read the
+  // seed with a different parser than every other door: a fractional seed
+  // lost its fraction and junk became a number.
+  'delivery-seed.test.js',
   'server.test.js',
   // The platform administrator's write path: a write has to name a concrete
   // tenant, and the `X-Tenant` header is not a way out of one.

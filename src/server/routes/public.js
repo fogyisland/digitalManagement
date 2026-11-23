@@ -19,7 +19,7 @@ const { getConfig } = require('../config');
 const { apiKeyRequired } = require('../lib/auth');
 const { toAsset } = require('../lib/dto');
 const { listAssets, processUpload } = require('../lib/assets');
-const { safeParse } = require('../lib/util');
+const { safeParse, parseSeed } = require('../lib/util');
 const { asyncHandler } = require('../lib/http');
 
 /**
@@ -63,7 +63,13 @@ function createPublicRouter({ db, uploader }) {
       const extra = {
         source_tool: body.source_tool || null,
         prompt: body.prompt || null,
-        seed: body.seed !== undefined && body.seed !== null && body.seed !== '' ? parseInt(body.seed, 10) : null,
+        // The seed is read with the same parser every other door uses.
+        //
+        // A bare `parseInt` truncated a fractional seed ("12.5" -> 12) and
+        // turned junk into a number ("12abc" -> 12), and a value that spells
+        // no number at all became a `NaN` on its way to the database. The
+        // picture could not be reproduced and nothing said so.
+        seed: parseSeed(body.seed),
         model_name: body.model_name || null,
         job_id: body.job_id || null,
         metadata: body.metadata ? safeParse(body.metadata) : null,
@@ -93,3 +99,4 @@ function createPublicRouter({ db, uploader }) {
 }
 
 module.exports = createPublicRouter;
+module.exports.deliverySeed = parseSeed;
