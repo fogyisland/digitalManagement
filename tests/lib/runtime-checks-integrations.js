@@ -22,7 +22,7 @@
  */
 
 import assert from 'node:assert/strict';
-import { expectStatus, queryTestDb, rawRequest, sha256, uniqueBytes } from './runtime.js';
+import { expectStatus, queryTestDb, rawRequest, sha256, TINY_PNG, uniqueBytes } from './runtime.js';
 
 /** The backend's smallest accepted chunk size (256 KiB). */
 const CHUNK_SIZE = 256 * 1024;
@@ -692,6 +692,50 @@ export const integrationChecks = [
 
       const missing = await ctx.lookupComfyUiJob('contract-job-unknown');
       assert.equal(missing, null, 'an unknown job must resolve to null, not to an exception');
+    },
+  },
+
+  {
+    name: 'GET /assets?job_id= finds the job, and the free-text search does not',
+    async run(ctx) {
+      // The job id is a column of its own, and the backend has a filter for
+      // it: `buildAssetWhere` answers `job_id` with `a.job_id = ?`.
+      //
+      // The free-text search `q` looks at the title, the description and the
+      // original file name — **not** at the job id. So the two filters find
+      // different things, and the Jobs page needs the one that matches.
+      //
+      // The asset here is a **real upload** carrying a job id — the shape a
+      // ComfyUI run produces. Its original file name is a picture's name, so
+      // the two searches cannot accidentally agree.
+      //
+      // (The placeholder path stores the job id as the original name, which
+      // makes the free-text search find it by accident. That is a property
+      // of the placeholder, not of the search.)
+      const jobId = 'contract-job-9f2c4a7b';
+      const file = new File([TINY_PNG], 'contract-job-output.png', { type: 'image/png' });
+      const uploaded = await ctx.assetsApi.upload(file, {
+        title: 'Contract Job Nine',
+        job_id: jobId,
+        source_tool: 'comfyui',
+      });
+      const asset = uploaded.items[0];
+      assert.equal(asset.job_id, jobId, 'the upload must carry the job id');
+
+      const byJobId = await ctx.assetsApi.list({ job_id: jobId });
+      assert.equal(
+        byJobId.items.some((row) => row.id === asset.id),
+        true,
+        `the job_id filter must find the job — got ${JSON.stringify(byJobId.items.map((a) => a.id))}`,
+      );
+
+      const byText = await ctx.assetsApi.list({ keyword: jobId });
+      assert.equal(
+        byText.items.some((row) => row.id === asset.id),
+        false,
+        'the free-text search does not look at the job id — that is why the Jobs ' +
+          'page has to send the job_id filter instead of stuffing the id into q',
+      );
     },
   },
 

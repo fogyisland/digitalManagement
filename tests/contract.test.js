@@ -97,6 +97,8 @@ import {
 } from './lib/unhandled-rejection-fixtures.js';
 import { findRecycleBinProblems } from './lib/recycle-bin.js';
 import { RECYCLE_BIN_CASES, findRecycleBinFixtureProblems } from './lib/recycle-bin-fixtures.js';
+import { findJobIdSearchProblems } from './lib/job-id-search.js';
+import { JOB_ID_SEARCH_CASES, findJobIdSearchFixtureProblems } from './lib/job-id-search-fixtures.js';
 import { findPagedListProblems } from './lib/paged-list.js';
 import { PAGED_LIST_CASES, findPagedListFixtureProblems } from './lib/paged-list-fixtures.js';
 import { findPersistedPreferenceProblems } from './lib/persisted-preference.js';
@@ -527,6 +529,33 @@ function runStaticLint() {
   console.log(
     'recycle bin OK — the asset library can reach the trash, restore from it and empty it ' +
       `(${RECYCLE_BIN_CASES.length} fixtures)`,
+  );
+
+  // "在 Jobs 中反查" is a button on the asset detail page, and the search
+  // box promises "按 job_id 或标题搜索". Both are promises that the job id
+  // can be looked up — and the page used to stuff it into the free-text
+  // search, which does not look at the job id at all. So the button led
+  // to an empty list.
+  //
+  // The fixtures pin the rule in both directions first: a rule that stops
+  // reporting anything looks exactly like a rule that is working.
+  const jobIdFixtureProblems = findJobIdSearchFixtureProblems();
+  assert.deepEqual(
+    jobIdFixtureProblems,
+    [],
+    `the job-id search rule mis-read a fixture:\n` +
+      jobIdFixtureProblems.map((v) => `  - ${v}`).join('\n'),
+  );
+  const jobIdProblems = findJobIdSearchProblems({ repoRoot: REPO_ROOT });
+  assert.deepEqual(
+    jobIdProblems,
+    [],
+    `job-id search lint failed (the page must send the backend's job_id filter, ` +
+      `not the free-text search):\n${jobIdProblems.map((v) => `  - ${v}`).join('\n')}`,
+  );
+  console.log(
+    'job id search OK — "在 Jobs 中反查" finds the job it was sent ' +
+      `(${JOB_ID_SEARCH_CASES.length} fixtures)`,
   );
 
   // A list that says how many rows there are has to let the reader reach

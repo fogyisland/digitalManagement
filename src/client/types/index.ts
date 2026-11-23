@@ -154,6 +154,13 @@ export interface AssetListParams {
   category_id?: string
   tag_names?: string
   uploader_id?: string
+  /**
+   * 按 ComfyUI 任务 id 精确查找。
+   *
+   * `q` 查的是标题、描述和原始文件名——**不含**任务 id。所以「按任务
+   * 反查」必须用这个参数，把 id 塞进 `q` 是查不到的。
+   */
+  job_id?: string
   status?: AssetStatus
   include_deleted?: boolean
   order_by?: string

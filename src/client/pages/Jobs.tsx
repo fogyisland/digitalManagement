@@ -64,21 +64,66 @@ const PAGE_SIZE_OPTIONS = [12, 24, 48, 96];
  * Build the `/assets` query path. The backend's `source_tool` filter
  * already excludes non-ComfyUI rows; the param stays in the payload so
  * a future "show all sources" toggle can drop it without a refactor.
+ *
+ * ## The job id is its own filter
+ *
+ * The backend's free-text search (`q`) looks at the title, the description
+ * and the original file name — **not** at the job id. The job id has a
+ * filter of its own (`job_id`, answered by `buildAssetWhere` with
+ * `a.job_id = ?`).
+ *
+ * So the search box offers two kinds of search and the page has to know
+ * which one the reader meant:
+ *
+ *   - a term that looks like a job id -> the `job_id` filter;
+ *   - anything else -> the free-text search.
+ *
+ * The box promises both ("按 job_id 或标题搜索"), so it has to deliver
+ * both.
+ *
+ * A deep link (`?job_id=…`) is not a guess: the param says what it is,
+ * so it always goes to the `job_id` filter.
  */
 function buildPath(params: {
   q: string;
+  jobId?: string;
   status?: AssetStatus;
   sourceTool: string;
   page: number;
   pageSize: number;
 }): string {
   const search = new URLSearchParams();
-  if (params.q) search.set('q', params.q);
+  const keyword = params.q.trim();
+  if (params.jobId) {
+    search.set('job_id', params.jobId);
+  } else if (keyword) {
+    if (isJobId(keyword)) search.set('job_id', keyword);
+    else search.set('q', keyword);
+  }
   if (params.status) search.set('status', params.status);
   if (params.sourceTool) search.set('source_tool', params.sourceTool);
   search.set('page', String(params.page));
   search.set('page_size', String(params.pageSize));
   return `/assets?${search.toString()}`;
+}
+
+/**
+ * Does this term name a ComfyUI job?
+ *
+ * A job id is a single token — no spaces — and ComfyUI's ids are hex
+ * strings. A title may well be a single word too, so this only claims a
+ * term when it *looks* like an id: hex digits, at least four of them.
+ *
+ * The test is deliberately narrow. Claiming a title as a job id would
+ * hide the assets whose title the reader was looking for, and a narrow
+ * test costs nothing: a job id the reader types that this misses still
+ * finds the job by pasting it into the deep link.
+ *
+ * @param {string} term
+ * @returns {boolean}
+ */
+function isJobId(term: string): boolean {
+  return /^[0-9a-f]{4,}$/i.test(term.trim());
 }
 
 interface JobRowProps {
@@ -206,8 +251,12 @@ export default function Jobs(): JSX.Element {
   const [searchParams, setSearchParams] = useSearchParams();
   const { message } = App.useApp();
 
-  // Pre-fill q when ?job_id= is provided; the param is consumed on
-  // mount so a manual reload doesn't keep auto-redirecting.
+  // Pre-fill the search box when ?job_id= is provided. The param is
+  // consumed on mount so a manual reload doesn't keep auto-redirecting.
+  //
+  // The param is a job id — that is what it says it is — so it goes to the
+  // `job_id` filter, not into the free-text search. The free-text search
+  // does not look at the job id, so a job id put there finds nothing.
   const deepLinkJobId = searchParams.get('job_id') ?? '';
   const [keywordInput, setKeywordInput] = useState<string>(deepLinkJobId);
   const [q, setQ] = useState<string>(deepLinkJobId);
@@ -231,9 +280,21 @@ export default function Jobs(): JSX.Element {
     setConsumed(true);
   }, [consumed, deepLinkJobId, searchParams, setSearchParams]);
 
+  // The deep link's job id is searched by the `job_id` filter until the
+  // reader types something else. `q` is cleared by the search box, and
+  // that is what ends the deep link's hold on the query.
+  const [deepLinkActive, setDeepLinkActive] = useState<boolean>(deepLinkJobId !== '');
   const listPath = useMemo(
-    () => buildPath({ q, status: statusFilter, sourceTool, page, pageSize }),
-    [q, statusFilter, sourceTool, page, pageSize],
+    () =>
+      buildPath({
+        q,
+        jobId: deepLinkActive ? deepLinkJobId : undefined,
+        status: statusFilter,
+        sourceTool,
+        page,
+        pageSize,
+      }),
+    [q, deepLinkActive, deepLinkJobId, statusFilter, sourceTool, page, pageSize],
   );
 
   const jobsState = useApi<PageResponse<Asset>>(listPath);
@@ -243,13 +304,21 @@ export default function Jobs(): JSX.Element {
 
   // Deep-link auto-redirect: when the search yields an exact match for
   // the requested job id, jump straight to AssetDetail.
+  //
+  // The redirect belongs to the deep link, so it stops when the deep link
+  // stops: once the reader searches for something else, the page is theirs
+  // and must not navigate away.
   useEffect(() => {
-    if (!deepLinkJobId || jobsState.loading || jobsState.error) return;
+    if (!deepLinkJobId || !deepLinkActive) return;
+    if (jobsState.loading || jobsState.error) return;
     const exact = items.find((a) => a.job_id === deepLinkJobId);
     if (exact) navigate(`/library/${exact.id}`, { replace: true });
-  }, [deepLinkJobId, jobsState.loading, jobsState.error, items, navigate]);
+  }, [deepLinkJobId, deepLinkActive, jobsState.loading, jobsState.error, items, navigate]);
 
   const onSearch = (value: string): void => {
+    // Searching ends the deep link's hold on the query: the reader has
+    // said what they are looking for now, and it is this text.
+    setDeepLinkActive(false);
     setQ(value.trim());
     setPage(1);
   };
@@ -267,6 +336,7 @@ export default function Jobs(): JSX.Element {
   const onReset = (): void => {
     setKeywordInput('');
     setQ('');
+    setDeepLinkActive(false);
     setStatusFilter(undefined);
     setSourceTool('comfyui');
     setPage(1);
