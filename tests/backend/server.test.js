@@ -51,6 +51,7 @@ const {
   resolveTenantFromUser,
   tenantScope,
 } = require('../../src/server/lib/tenant');
+const { TENANT_OWNED_TABLES } = require('../../src/server/lib/tenant-registry');
 
 const TESTS_DIR = __dirname;
 const JWT_SECRET = 'test-secret-key';
@@ -540,6 +541,31 @@ async function phaseSchema() {
     // Every business row belongs to a tenant: the `tenants` table exists, it
     // carries the default tenant, and every tenant-scoped table has the
     // `tenant_id` column that points at it.
+    //
+    // And every table that carries a `tenant_id` has to be one a tenant's
+    // removal takes with it. A table that is missing from that list does not
+    // merely leak a row: the leaked row can be *inherited*. A tenant that is
+    // removed and later recreated under the same id meets the old rows under
+    // that id — and a registration that updates an existing row rather than
+    // creating one hands the new tenant the old tenant's configuration.
+    //
+    // The check reads the **live schema** rather than a hand-kept list, so a
+    // table added to the schema without being added to the removal list is
+    // caught here instead of by whoever removes a tenant one day.
+    const [tenantColumnRows] = await pool.execute(
+      `SELECT DISTINCT TABLE_NAME AS name FROM information_schema.COLUMNS
+        WHERE TABLE_SCHEMA = ? AND COLUMN_NAME = 'tenant_id'`,
+      [dbName],
+    );
+    const tenantColumnTables = tenantColumnRows.map((t) => t.name);
+    for (const table of tenantColumnTables) {
+      assert.ok(
+        TENANT_OWNED_TABLES.includes(table),
+        `${table} carries a tenant_id, so removing a tenant must take it with it — ` +
+          `add it to TENANT_OWNED_TABLES`,
+      );
+    }
+
     const [tenantRows] = await pool.execute(
       "SELECT id, slug FROM tenants WHERE id = 'default'",
     );
@@ -2694,13 +2720,28 @@ async function phaseManifestPaging() {
     const token = JSON.parse(login.raw).access_token;
 
     // Three assets, so a page of two leaves one on the next page.
+    //
+    // Every column the schema declares `NOT NULL` without a default is
+    // given here. A server that is not in strict mode fills the missing ones
+    // with an empty string, so an INSERT that leaves them out works there
+    // and fails on a strict one — and the failure has nothing to do with what
+    // this check is about, which is the manifest's paging.
     for (let index = 0; index < 3; index += 1) {
       await db
         .prepare(
-          `INSERT INTO assets (id, tenant_id, title, asset_type, file_size, original_name, mime_type, status, source)
-           VALUES (?, ?, ?, 'image', 10, ?, 'image/png', 'ready', 'upload')`,
+          `INSERT INTO assets (id, tenant_id, title, asset_type, file_size, original_name, mime_type,
+                               filename, file_hash, storage_path, status, source)
+           VALUES (?, ?, ?, 'image', 10, ?, 'image/png', ?, ?, ?, 'ready', 'upload')`,
         )
-        .run([`m-asset-${index}`, 'tenant-m', `资产 ${index}`, `a${index}.png`]);
+        .run([
+          `m-asset-${index}`,
+          'tenant-m',
+          `资产 ${index}`,
+          `a${index}.png`,
+          `a${index}.png`,
+          `hash-${index}`,
+          `originals/m-asset-${index}.png`,
+        ]);
     }
 
     const first = await get('/api/v1/manifest?page=1&page_size=2', {

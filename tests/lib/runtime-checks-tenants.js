@@ -180,6 +180,96 @@ export const tenantChecks = [
   },
 
   {
+    name: 'removing a tenant takes everything that belonged to it',
+    async run(ctx) {
+      const login = await ctx.authApi.platformLogin(SUPERADMIN_USERNAME, SUPERADMIN_PASSWORD);
+      ctx.client.setToken(login.access_token);
+      ctx.client.setRefreshToken(login.refresh_token);
+
+      // A tenant that holds a node and some traffic, so the removal has
+      // something to take.
+      const created = await ctx.tenantsApi.create({ name: 'Contract Removed', slug: 'contract-removed' });
+      const tenantId = created.id;
+
+      await queryTestDb(
+        ctx.dbName,
+        `INSERT INTO comfy_nodes (id, tenant_id, node_key, name, version, comfyui_version, platform, last_seen_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, NOW())`,
+        [
+          'contract-removed-node',
+          tenantId,
+          'contract-removed-node-key',
+          'Contract Removed Node',
+          '1.0.0',
+          '0.3.0',
+          'windows',
+        ],
+      );
+      await queryTestDb(
+        ctx.dbName,
+        `INSERT INTO request_logs
+           (id, tenant_id, user_id, method, path, route, status, duration_ms, bytes_in, bytes_out, created_at)
+         VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, NOW())`,
+        ['contract-removed-log', tenantId, 'GET', '/api/v1/assets', '/api/v1/assets', 200, 12, 0, 100],
+      );
+
+      await ctx.tenantsApi.remove(tenantId);
+
+      // The node goes with the tenant.
+      //
+      // This is not only tidiness. The node row is keyed by
+      // `(tenant_id, node_key)`, and a tenant that is later recreated under
+      // the same id meets the old row on its next announcement — and the
+      // registration *updates* it rather than creating it. So the new tenant
+      // would inherit the old one's node id and creation time, and the
+      // platform administrator would be looking at a node that is older than
+      // the tenant it belongs to.
+      const nodes = await queryTestDb(
+        ctx.dbName,
+        'SELECT id FROM comfy_nodes WHERE tenant_id = ?',
+        [tenantId],
+      );
+      assert.equal(nodes.length, 0, `the removed tenant must leave no node behind — ${nodes.length} left`);
+
+      // The traffic goes with the tenant too: a request log that names a
+      // tenant nobody can reach any more is a row the platform can filter
+      // by a tenant that does not exist.
+      const logs = await queryTestDb(
+        ctx.dbName,
+        'SELECT id FROM request_logs WHERE tenant_id = ?',
+        [tenantId],
+      );
+      assert.equal(logs.length, 0, `the removed tenant must leave no traffic behind — ${logs.length} left`);
+
+      // A tenant recreated under the same id starts empty — it does not
+      // inherit the old one's node.
+      //
+      // The id follows the slug, so the same slug is what brings the same id
+      // back. (A different slug is a different tenant, and a different tenant
+      // never met the old rows anyway.)
+      const again = await ctx.tenantsApi.create({ name: 'Contract Reborn', slug: 'contract-removed' });
+      assert.equal(again.id, tenantId, 'the recreated tenant must take the id that was freed');
+      const reborn = await queryTestDb(
+        ctx.dbName,
+        'SELECT id FROM comfy_nodes WHERE tenant_id = ?',
+        [tenantId],
+      );
+      assert.equal(
+        reborn.length,
+        0,
+        `a recreated tenant must not inherit the old tenant's nodes — ${reborn.length} inherited`,
+      );
+
+      await ctx.tenantsApi.remove(tenantId);
+
+      // The rest of the suite runs as the seeded administrator.
+      const back = await ctx.authApi.login(ADMIN_USERNAME, ADMIN_PASSWORD);
+      ctx.client.setToken(back.access_token);
+      ctx.client.setRefreshToken(back.refresh_token);
+    },
+  },
+
+  {
     name: 'the tenant door and the platform door are two doors',
     async run(ctx) {
       // The directory the login page offers is public: the page has to name a

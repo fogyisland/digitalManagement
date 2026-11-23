@@ -48,6 +48,14 @@ const TENANT_STATUSES = ['active', 'suspended'];
  * `asset_tags` comes before `assets` and `webhook_logs` before
  * `webhook_endpoints` so the order reads like the dependency it describes,
  * even though the schema has no foreign keys to enforce it.
+ *
+ * A table that is missing from this list does not merely leak a row: the
+ * leaked row can be *inherited*. A tenant that is removed and later recreated
+ * under the same id meets the old rows under that id, and a registration that
+ * updates an existing row rather than creating one — the ComfyUI node's is
+ * like that — hands the new tenant the old tenant's configuration. So the
+ * list has to cover every table that carries a `tenant_id`, and a table added
+ * to the schema has to be added here too.
  */
 const TENANT_OWNED_TABLES = [
   'asset_tags',
@@ -55,8 +63,10 @@ const TENANT_OWNED_TABLES = [
   'api_keys',
   'audit_logs',
   'categories',
+  'comfy_nodes',
   'manifest_writes',
   'mcp_tokens',
+  'request_logs',
   'revoked_tokens',
   'tags',
   'token_registry',

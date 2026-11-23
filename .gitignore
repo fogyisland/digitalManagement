@@ -58,6 +58,7 @@ storage/ui-probe*/
 .probe-*
 .fix-*.js
 .tmp-inspect/
+.tmp/
 
 # The release bundle (scripts/build-release.mjs writes it). It is a build
 # output — it holds a copy of dist/ and of the runtime — so it is not tracked.
