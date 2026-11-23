@@ -299,7 +299,15 @@ export default function MainLayout(): JSX.Element {
 
   const onSearch = (value: string) => {
     const trimmed = value.trim();
+    // An empty search is a cancelled search.
+    //
+    // The library page's own search box says it this way (`else
+    // next.delete('q')`), and it is the same box the reader is looking at
+    // when they clear it with the × and press Enter. Doing nothing here left
+    // the reader on the old results with no word about it — the one side of
+    // "is there a keyword" that had no answer.
     if (trimmed) navigate(`/library?q=${encodeURIComponent(trimmed)}`);
+    else navigate('/library');
   };
 
   const displayName = user?.display_name || user?.username || '未登录';

@@ -109,6 +109,11 @@ import {
   TENANT_SWITCH_CASES,
   findTenantSwitchFixtureProblems,
 } from './lib/tenant-switch-fixtures.js';
+import { findEmptySearchProblems } from './lib/empty-search.js';
+import {
+  EMPTY_SEARCH_CASES,
+  findEmptySearchFixtureProblems,
+} from './lib/empty-search-fixtures.js';
 import { findPagedListProblems } from './lib/paged-list.js';
 import { PAGED_LIST_CASES, findPagedListFixtureProblems } from './lib/paged-list-fixtures.js';
 import { findPersistedPreferenceProblems } from './lib/persisted-preference.js';
@@ -618,6 +623,34 @@ function runStaticLint() {
   console.log(
     'tenant switch OK — the pages that read a tenant follow it when it changes ' +
       `(${TENANT_SWITCH_CASES.length} fixtures)`,
+  );
+
+  // Pressing Enter on an empty search box has to do something. The header
+  // search and the library page's own search box are the same box seen from
+  // two places, and they used to disagree: the library page read an empty
+  // keyword as "cancelled the search", the header read it as "nothing to
+  // do" — so the reader cleared the box and pressed Enter, and the page
+  // stayed where it was with no word about it.
+  //
+  // The fixtures pin the rule in both directions first: a rule that stops
+  // reporting anything looks exactly like a rule that is working.
+  const emptySearchFixtureProblems = findEmptySearchFixtureProblems();
+  assert.deepEqual(
+    emptySearchFixtureProblems,
+    [],
+    `the empty-search rule mis-read a fixture:\n` +
+      emptySearchFixtureProblems.map((v) => `  - ${v}`).join('\n'),
+  );
+  const emptySearchProblems = findEmptySearchProblems({ repoRoot: REPO_ROOT });
+  assert.deepEqual(
+    emptySearchProblems,
+    [],
+    `empty-search lint failed (an empty search is a cancelled search):\n` +
+      emptySearchProblems.map((v) => `  - ${v}`).join('\n'),
+  );
+  console.log(
+    'empty search OK — an empty keyword cancels the search instead of doing nothing ' +
+      `(${EMPTY_SEARCH_CASES.length} fixtures)`,
   );
 
   // A list that says how many rows there are has to let the reader reach
