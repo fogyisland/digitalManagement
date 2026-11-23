@@ -78,6 +78,13 @@ export const FRONTEND_LINK_CASES = [
     why: 'the link sits behind JSX text holding a /*, which is not a comment',
     spaRoutes: [{ path: '/library' }],
   },
+  {
+    name: 'menu-key-dead-end',
+    expected: 1,
+    expectedLinks: 1,
+    why: 'a navigation menu item whose key names no page — the shape the sidebar used',
+    spaRoutes: [{ path: '/library' }],
+  },
 ];
 
 /**

@@ -48,11 +48,21 @@ import { collectSourceFiles, maskSource, normalizePath, readLiteralAt } from './
  * The `{` is the JSX expression container: `href={`/library/${id}`}` holds a
  * template literal, and without it the scan would miss every link written
  * that way.
+ *
+ * `key` is the navigation menu's own shape: antd's `<Menu>` takes its items
+ * as objects whose `key` *is* the route, and the sidebar navigates with
+ * `navigate(key)`. A `key` that holds an absolute path is therefore a link
+ * the user can click — and when the router renames a page, a menu key that
+ * still carries the old path is a dead end that reads as a working menu.
+ *
+ * The pattern requires the key to open an object literal (`{ key: '/x' }`),
+ * so it does not fire on `key={someVar}` or on a `key` used as a map key.
  */
 const LINK_SHAPES = [
   { kind: 'href', pattern: /\bhref\s*=\s*\{?\s*(['"`])/g },
   { kind: 'spa', pattern: /\bto\s*=\s*\{?\s*(['"`])/g },
   { kind: 'spa', pattern: /\bnavigate\s*\(\s*(['"`])/g },
+  { kind: 'spa', pattern: /[{,]\s*key\s*:\s*(['"`])/g },
 ];
 
 /**
@@ -195,7 +205,7 @@ export function isServerUiPath(linkPattern, uiRoutes) {
  *
  * @param {{links: Array<{file: string, line: number, kind: string, raw: string, path: string}>,
  *          spaRoutes: Array<{path: string}>,
- *          backendRoutes: Array<{path: string}>,
+ *          backendRoutes: Array<{path: string, fullPath?: string}>,
  *          mounts: Array<{prefix: string|null}>,
  *          uiRoutes?: Array<{path: string}>,
  *          staticRoots?: string[]}} input
@@ -212,7 +222,13 @@ export function findDeadLinkProblems({
   const problems = [];
   const prefixes = mounts.map((mount) => mount.prefix).filter(Boolean);
   const spaPaths = spaRoutes.map((route) => route.path);
-  const serverPaths = backendRoutes.map((route) => route.path);
+  // A backend route is registered *inside* a mounted router, so its own
+  // `path` is relative to that mount: the tags router registers `/tags`,
+  // which the server answers at `/api/v1/tags`. Comparing the relative path
+  // against an SPA link made `/tags` look like a live destination — and the
+  // sidebar's `/tags` menu entry, which names no page at all, sailed through
+  // as if it did. The full path is the one the wire carries.
+  const serverPaths = backendRoutes.map((route) => route.fullPath ?? route.path);
 
   for (const link of links) {
     const known =
