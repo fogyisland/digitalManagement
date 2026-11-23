@@ -108,6 +108,11 @@ import {
   findFrontendLinkFixtureProblems,
 } from './lib/frontend-link-fixtures.js';
 import { findSpecProblems, readSpec, specOperations } from './lib/openapi-contract.js';
+import { findAdminGuardProblems } from './lib/admin-guard.js';
+import {
+  ADMIN_GUARD_CASES,
+  findAdminGuardFixtureProblems,
+} from './lib/admin-guard-fixtures.js';
 import {
   SOURCE_SCAN_CASES,
   findSourceScanFixtureProblems,
@@ -352,6 +357,30 @@ function runStaticLint() {
   console.log(
     `internal-link lint OK — ${links.length} link(s), all of them lead somewhere ` +
       `(${FRONTEND_LINK_CASES.length} fixtures)`,
+  );
+
+  // A page's own "just in case" guard must not be stricter than the server
+  // it talks to. The backend's `adminRequired` and the router's `AdminOnly`
+  // both admit the platform administrator; a guard that admits only the
+  // tenant administrator turns them away with a panel that says the account
+  // has no permission here.
+  const adminGuardFixtureProblems = findAdminGuardFixtureProblems();
+  assert.deepEqual(
+    adminGuardFixtureProblems,
+    [],
+    `the admin-guard rule mis-read a fixture:\n` +
+      adminGuardFixtureProblems.map((v) => `  - ${v}`).join('\n'),
+  );
+  const adminGuardProblems = findAdminGuardProblems({ srcDir: SRC_DIR });
+  assert.deepEqual(
+    adminGuardProblems,
+    [],
+    `admin-guard lint failed (a page's guard may not be stricter than the server):\n` +
+      adminGuardProblems.map((v) => `  - ${v}`).join('\n'),
+  );
+  console.log(
+    `admin-guard lint OK — the pages' own guards admit the same administrators ` +
+      `the server does (${ADMIN_GUARD_CASES.length} fixtures)`,
   );
 
   // A button that is greyed out and cannot say why is a dead end: the reader

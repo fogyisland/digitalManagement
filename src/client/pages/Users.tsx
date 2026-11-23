@@ -216,7 +216,13 @@ export default function Users(): JSX.Element {
   // Defensive layer: the router's AdminOnly already redirects non-admins,
   // but if the component renders without the role flag we surface a hint
   // rather than 403 silently.
-  if (currentUser && currentUser.role !== 'admin') {
+  //
+  // A platform administrator is at least an administrator: the backend's
+  // `adminRequired` and the router's `AdminOnly` both let them through, so
+  // this guard must not turn them away — a page that is stricter than the
+  // server it talks to shows a platform administrator a page saying they
+  // have no permission here.
+  if (currentUser && currentUser.role !== 'admin' && currentUser.role !== 'superadmin') {
     return (
       <Panel>
         <Text style={{ color: tokens.color.text }}>当前账号没有访问用户管理的权限。</Text>
