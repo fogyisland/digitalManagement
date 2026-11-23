@@ -84,7 +84,10 @@ export const identityChecks = [
       assert.equal(me.username, ADMIN_USERNAME);
       assert.equal(me.role, 'admin');
       assert.equal(me.status, 'active');
-      assert.equal(me.is_superuser, true);
+      // The seeded administrator administers its own tenant, and is not the
+      // platform administrator.
+      assert.equal(me.is_tenant_admin, true);
+      assert.equal(me.is_platform_admin, false);
     },
   },
 
@@ -144,7 +147,8 @@ export const identityChecks = [
       assert.equal(created.username, username);
       assert.equal(created.role, 'editor');
       assert.equal(created.status, 'active');
-      assert.equal(created.is_superuser, false);
+      assert.equal(created.is_tenant_admin, false);
+      assert.equal(created.is_platform_admin, false);
 
       const page = await ctx.usersApi.list({ keyword: username });
       assert.equal(page.items.length, 1, 'the keyword filter must find exactly one user');

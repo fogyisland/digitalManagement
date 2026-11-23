@@ -164,6 +164,11 @@ export interface User {
   display_name: string | null
   role: UserRole
   status: UserStatus
+  /** 账号管理自己的租户。租户最后一个管理员不能被删除。 */
+  is_tenant_admin: boolean
+  /** 账号管理所有租户。它住在租户之上，不出现在任何租户的用户列表里。 */
+  is_platform_admin: boolean
+  /** @deprecated `is_tenant_admin` 的旧别名，一个版本后删除。 */
   is_superuser: boolean
   /** 用户所属租户；平台超管的租户为 `*`。 */
   tenant_id: string | null

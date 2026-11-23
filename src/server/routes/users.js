@@ -11,7 +11,8 @@
  *   POST   /users/:id/reset-password  {new_password}                  -> 204
  *
  * The database stores `is_active` and `role`; the API exposes the derived
- * `status` and `is_superuser` fields so the UI has one vocabulary.
+ * `status`, `is_tenant_admin` and `is_platform_admin` fields so the UI has
+ * one vocabulary.
  */
 
 const express = require('express');

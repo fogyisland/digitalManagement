@@ -299,6 +299,33 @@ async function main() {
     const token = login.body.access_token;
     const auth = { authorization: `Bearer ${token}` };
 
+    // The account shape names the two flags separately, so nothing has to
+    // guess which one it is looking at:
+    //
+    //   - `is_tenant_admin` — the account administers *its own* tenant. The
+    //     tenant's last administrator is protected from deletion, and the
+    //     user list disables that button for them.
+    //   - `is_platform_admin` — the account administers *every* tenant. This
+    //     one lives above the tenants, so it is never in a tenant's user
+    //     list, and the tenant rule does not apply to it.
+    //
+    // The old field was called `is_superuser` and meant the first of the
+    // two, which is the opposite of what the name says — a caller that read
+    // it as "platform administrator" got it exactly backwards.
+    const meRes = await call('/api/v1/auth/me', { headers: auth });
+    assert.equal(meRes.status, 200, `the superadmin must be able to read itself: ${JSON.stringify(meRes.body)}`);
+    assert.equal(meRes.body.role, 'superadmin', `the account must be a platform administrator: ${JSON.stringify(meRes.body)}`);
+    assert.equal(
+      meRes.body.is_platform_admin,
+      true,
+      `a platform administrator must be flagged as one: ${JSON.stringify(meRes.body)}`,
+    );
+    assert.equal(
+      meRes.body.is_tenant_admin,
+      false,
+      `a platform administrator does not administer one tenant: ${JSON.stringify(meRes.body)}`,
+    );
+
     /** @type {{route: string, expected: number, got: number, items: number}[]} */
     const results = [];
 

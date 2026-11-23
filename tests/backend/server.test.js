@@ -2126,7 +2126,7 @@ async function phaseLifecycle() {
     const createdUser = JSON.parse(createUserRes.raw);
     assert.ok(createdUser.id, 'created user must have an id');
     assert.strictEqual(createdUser.status, 'active', 'created user must be active');
-    assert.strictEqual(createdUser.is_superuser, false, 'a viewer is not a superuser');
+    assert.strictEqual(createdUser.is_tenant_admin, false, 'a viewer is not a tenant administrator');
     assert.strictEqual(createdUser.display_name, 'Viewer One', 'created user must keep the display name');
 
     const listUsersRes = await request({

@@ -189,7 +189,14 @@ export const platformChecks = [
       await ctx.platformApi.stats();
       await ctx.platformApi.accounts();
 
-      const row = await waitForLogged(ctx, (entry) => entry.route === '/platform/stats');
+      // The row has to be *this* call's row. The check above made a refused
+      // call to the same route — the tenant administrator's, which was
+      // logged with the status 403 — so a predicate that only names the
+      // route can find that one instead and then fail on the status.
+      const row = await waitForLogged(
+        ctx,
+        (entry) => entry.route === '/platform/stats' && entry.status === 200,
+      );
       assert.ok(row, 'the platform statistics call must show up in the request log');
       assert.equal(row.method, 'GET', 'the log must record the method');
       assert.equal(row.status, 200, 'the log must record the status');

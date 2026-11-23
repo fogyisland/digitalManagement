@@ -2218,7 +2218,7 @@ components:
 
     User:
       type: object
-      description: 账号。`is_superuser` 实际指的是「租户管理员」。
+      description: 账号。两个管理员标志说的是两件不同的事。
       properties:
         id: { type: string }
         username: { type: string }
@@ -2226,7 +2226,9 @@ components:
         display_name: { type: string, nullable: true }
         role: { type: string, enum: [superadmin, admin, editor, viewer] }
         status: { type: string, enum: [active, disabled] }
-        is_superuser: { type: boolean }
+        is_tenant_admin: { type: boolean, description: 账号管理自己的租户。租户最后一个管理员不能被删除。 }
+        is_platform_admin: { type: boolean, description: 账号管理所有租户。它住在租户之上，不出现在任何租户的用户列表里。 }
+        is_superuser: { type: boolean, deprecated: true, description: '`is_tenant_admin` 的旧别名，一个版本后删除。' }
         tenant_id: { type: string, nullable: true }
         last_login_at: { type: string, nullable: true }
         created_at: { type: string }

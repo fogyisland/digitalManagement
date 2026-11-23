@@ -12,6 +12,7 @@
 
 const { signedStorageUrl } = require('./storage-url');
 const { absoluteUrl, currentSettings } = require('./platform-settings');
+const { SUPERADMIN_ROLE } = require('./tenant');
 
 /**
  * Build a browser-reachable URL for a file stored under STORAGE_DIR.
@@ -106,14 +107,32 @@ function toAsset(row) {
 /**
  * Serialize a `users` row into the canonical user shape.
  *
- * `status` and `is_superuser` are derived, not stored: the database only
- * knows `is_active` and `role`, and the UI needs a single vocabulary.
+ * `status` and the two administrator flags are derived, not stored: the
+ * database only knows `is_active` and `role`, and the UI needs a single
+ * vocabulary.
+ *
+ * The two flags say different things, and saying them apart is the point:
+ *
+ *   - `is_tenant_admin` — the account administers *its own* tenant. The
+ *     tenant's last active administrator cannot be deleted, and the user
+ *     list disables that button for them.
+ *   - `is_platform_admin` — the account administers *every* tenant. It
+ *     lives above the tenants, so it never appears in one tenant's user
+ *     list, and the tenant rule does not apply to it.
+ *
+ * The field used to be called `is_superuser` and carried the *first* of
+ * the two, which is the opposite of what the name says: a caller that read
+ * it as "platform administrator" got the answer exactly backwards. It is
+ * kept as an alias for one release so an external consumer does not break
+ * overnight, but it means the same thing as `is_tenant_admin` and will go.
  *
  * @param {Record<string, any>|null|undefined} row
  * @returns {import('../../frontend/src/types/index').User|null}
  */
 function toUser(row) {
   if (!row) return null;
+  const isTenantAdmin = row.role === 'admin';
+  const isPlatformAdmin = row.role === SUPERADMIN_ROLE;
   return {
     id: row.id,
     username: row.username,
@@ -121,7 +140,10 @@ function toUser(row) {
     display_name: row.display_name ?? null,
     role: row.role,
     status: row.is_active ? 'active' : 'disabled',
-    is_superuser: row.role === 'admin',
+    is_tenant_admin: isTenantAdmin,
+    is_platform_admin: isPlatformAdmin,
+    // Deprecated alias of `is_tenant_admin` — see the note above.
+    is_superuser: isTenantAdmin,
     tenant_id: row.tenant_id ?? null,
     last_login_at: row.last_login_at ?? null,
     created_at: row.created_at,

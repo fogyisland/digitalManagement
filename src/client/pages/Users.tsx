@@ -357,8 +357,8 @@ export default function Users(): JSX.Element {
                     <Hint
                       title={
                         canWrite
-                          ? u.is_superuser
-                            ? '平台管理员不能被删除'
+                          ? u.is_tenant_admin
+                            ? '租户管理员由服务端保护，删除会被拒绝'
                             : '删除'
                           : hint
                       }
@@ -374,7 +374,7 @@ export default function Users(): JSX.Element {
                           type="text"
                           danger
                           icon={<DeleteOutlined />}
-                          disabled={!canWrite || u.is_superuser}
+                          disabled={!canWrite || u.is_tenant_admin}
                           aria-label={`删除 ${u.username}`}
                         />
                       </Popconfirm>
