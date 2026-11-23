@@ -16,7 +16,7 @@
  */
 
 import assert from 'node:assert/strict';
-import { expectStatus, TINY_PNG } from './runtime.js';
+import { expectStatus, queryTestDb, TINY_PNG } from './runtime.js';
 
 /**
  * @typedef {import('./runtime-checks.js').RuntimeCheck} RuntimeCheck
@@ -482,6 +482,67 @@ export const assetChecks = [
       // Leave the library as the next check expects it: the shared asset is
       // gone, and the asset the other checks share is untouched.
       await ctx.assetsApi.remove(other.id);
+    },
+  },
+
+  {
+    name: "an asset's tags are its own tenant's, not every tenant's",
+    async run(ctx) {
+      const asset = ctx.state.asset;
+
+      // The tag names on an asset row come from a subquery that joins
+      // `asset_tags` to `tags`:
+      //
+      //   (SELECT GROUP_CONCAT(t.name, ',')
+      //      FROM asset_tags at
+      //        JOIN tags t ON t.id = at.tag_id
+      //      WHERE at.asset_id = a.id) AS tag_names_csv
+      //
+      // That subquery names no tenant. `asset_tags` is keyed by
+      // `(tenant_id, asset_id, tag_id)` — so the *same* asset id may hold
+      // link rows under two different tenants, and the subquery would then
+      // concatenate **both tenants' tag names** onto one asset.
+      //
+      // The write path never does that today (`attachTags` links a tag from
+      // the same tenant it links the asset into). But the subquery is the
+      // one place in the codebase that reads `asset_tags` without a tenant
+      // condition, and the rest of the file reads it with one — so the row
+      // it depends on is an accident, not a rule.
+      //
+      // The link row is written directly here, so the check does not depend
+      // on a bug in some other door to prove that the read is unscoped.
+      const otherTenant = 'contract-other-tenant';
+      const foreignTagId = `contract-foreign-tag-${Date.now()}`;
+      await queryTestDb(
+        ctx.dbName,
+        `INSERT INTO tags (id, tenant_id, name, slug) VALUES (?, ?, ?, ?)`,
+        [foreignTagId, otherTenant, 'contract-foreign-tag', `contract-foreign-tag-${Date.now()}`],
+      );
+      await queryTestDb(
+        ctx.dbName,
+        `INSERT INTO asset_tags (tenant_id, asset_id, tag_id) VALUES (?, ?, ?)`,
+        [otherTenant, asset.id, foreignTagId],
+      );
+
+      try {
+        const read = await ctx.assetsApi.get(asset.id);
+        const names = String(read.tag_names || '');
+        assert.ok(
+          !names.includes('contract-foreign-tag'),
+          `another tenant's tag must not appear on this asset — got: ${names}`,
+        );
+        assert.ok(
+          names.includes('contract-tag'),
+          `the asset's own tags must still be there — got: ${names}`,
+        );
+      } finally {
+        await queryTestDb(
+          ctx.dbName,
+          'DELETE FROM asset_tags WHERE asset_id = ? AND tag_id = ?',
+          [asset.id, foreignTagId],
+        );
+        await queryTestDb(ctx.dbName, 'DELETE FROM tags WHERE id = ?', [foreignTagId]);
+      }
     },
   },
 

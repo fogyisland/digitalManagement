@@ -19,6 +19,14 @@ const MAX_PAGE_SIZE = 200;
 /**
  * Column list for asset reads. The `tag_names_csv` alias is a correlated
  * subquery so a list of N assets still costs exactly one SQL statement.
+ *
+ * The subquery names the asset's own tenant. `asset_tags` is keyed by
+ * `(tenant_id, asset_id, tag_id)` — so the same asset id may hold link rows
+ * under two different tenants, and a subquery that filtered by the asset id
+ * alone would concatenate **both tenants' tag names** onto one asset. The
+ * write path does not do that today; the condition makes it impossible
+ * rather than merely unlikely, which is what every other read of
+ * `asset_tags` in this codebase already does.
  */
 const ASSET_COLUMNS = `
   a.id, a.tenant_id, a.title, a.description, a.filename, a.original_name, a.mime_type,
@@ -33,7 +41,7 @@ const ASSET_COLUMNS = `
   (SELECT GROUP_CONCAT(t.name, ',')
      FROM asset_tags at
      JOIN tags t ON t.id = at.tag_id
-    WHERE at.asset_id = a.id) AS tag_names_csv
+    WHERE at.asset_id = a.id AND at.tenant_id = a.tenant_id) AS tag_names_csv
 `;
 
 /** Whitelist for the `order_by` parameter — never interpolate raw input. */
