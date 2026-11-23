@@ -500,6 +500,20 @@ async function main() {
       renamed.title === 'renamed through MCP',
     );
 
+    // --- the stats describe the library, not the trash ----------------------
+    //
+    // The statistics are what an AI client reads to decide what it is
+    // looking at. An asset in the trash is not in the library: every other
+    // read hides it (`list_assets` does, the HTTP list does), so a count
+    // that included it would tell the client the library is bigger than it
+    // is — and would go up every time somebody deleted something.
+    console.log('\n--- the statistics describe the live library ---');
+    const statsBefore = await callTool(viewerToken, 'get_library_stats');
+    report(
+      'the statistics agree with what the listing shows',
+      statsBefore.total === (await callTool(viewerToken, 'list_assets')).total,
+    );
+
     const deleted = await callTool(adminToken, 'delete_asset', { id: uploaded.asset.id });
     report('an admin can move an asset to the trash', deleted.deleted === uploaded.asset.id);
 
@@ -507,6 +521,20 @@ async function main() {
     report(
       'the trashed asset is still there, and still findable',
       afterDelete.items.some((asset) => asset.id === uploaded.asset.id),
+    );
+
+    const statsAfter = await callTool(viewerToken, 'get_library_stats');
+    report(
+      'a deletion moves the count down',
+      statsAfter.total === statsBefore.total - 1,
+    );
+    report(
+      'the statistics do not count the trashed asset',
+      statsAfter.by_status && statsAfter.by_status.deleted === undefined,
+    );
+    report(
+      'the statistics still agree with the listing',
+      statsAfter.total === (await callTool(viewerToken, 'list_assets')).total,
     );
 
     // --- the token can be cut off ------------------------------------------

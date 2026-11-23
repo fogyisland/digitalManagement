@@ -232,6 +232,12 @@ function createMcpServer(db, principal) {
           assetWhere.push('a.tenant_id = ?');
           assetParams.push(scope.tenantId);
         }
+        // The statistics describe the **library**, and an asset in the trash
+        // is not in the library. Every other read hides it — `list_assets`
+        // does, the HTTP list does — so a count that included it would tell
+        // the client the library is bigger than it is, and would go *up*
+        // every time somebody deleted something.
+        assetWhere.push("a.status != 'deleted'");
         const whereSql = assetWhere.length ? `WHERE ${assetWhere.join(' AND ')}` : '';
         const total = await db
           .prepare(`SELECT COUNT(*) AS c FROM assets a ${whereSql} -- tenant`)
