@@ -104,6 +104,11 @@ import {
   PERSISTED_PREFERENCE_CASES,
   findPersistedPreferenceFixtureProblems,
 } from './lib/persisted-preference-fixtures.js';
+import { findDeadComponentProblems } from './lib/dead-component.js';
+import {
+  DEAD_COMPONENT_CASES,
+  findDeadComponentFixtureProblems,
+} from './lib/dead-component-fixtures.js';
 import { ERROR_SURFACE_CASES, findErrorSurfaceFixtureProblems } from './lib/error-surface-fixtures.js';
 import { findSilentFailureProblems } from './lib/silent-failure.js';
 import {
@@ -581,6 +586,45 @@ function runStaticLint() {
   console.log(
     'persisted preferences OK — every stored preference is read back ' +
       `(${PERSISTED_PREFERENCE_CASES.length} fixtures)`,
+  );
+
+  // A component nobody reaches is not a feature — it is a file that looks
+  // like one.
+  //
+  // This one earned its place the hard way: the asset uploader was hardened
+  // once (commit 31dad56) and it was a *dead* file — the live uploader is a
+  // different component with a different mechanism. A fix applied to a file
+  // that never runs is worse than no fix at all: it reads like the work was
+  // done, and nothing changes.
+  //
+  // So the reachability is checked, from the entry points outward: a file
+  // that neither `main.tsx` nor `router.tsx` can reach, and that no other
+  // file imports, will never run.
+  //
+  // The fixtures pin the rule in both directions first: a rule that stops
+  // reporting anything looks exactly like a rule that is working — and a
+  // rule that reports live code (a barrel file, a lazily-loaded page) is
+  // worse than no rule.
+  const deadComponentFixtureProblems = findDeadComponentFixtureProblems();
+  assert.deepEqual(
+    deadComponentFixtureProblems,
+    [],
+    `the dead-component rule mis-read a fixture:\n` +
+      deadComponentFixtureProblems.map((v) => `  - ${v}`).join('\n'),
+  );
+  const deadComponentProblems = findDeadComponentProblems({
+    repoRoot: REPO_ROOT,
+    srcDir: SRC_DIR,
+  });
+  assert.deepEqual(
+    deadComponentProblems,
+    [],
+    `dead-component lint failed (a component nobody reaches will never run):\n` +
+      deadComponentProblems.map((v) => `  - ${v}`).join('\n'),
+  );
+  console.log(
+    'reachable components OK — every component is reachable from the entry points ' +
+      `(${DEAD_COMPONENT_CASES.length} fixtures)`,
   );
 
   // A failed request has to *look* failed. `useApi` turns a failure into
