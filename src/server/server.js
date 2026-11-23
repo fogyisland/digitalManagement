@@ -454,7 +454,17 @@ if (require.main === module) {
       process.exit(1);
     }
 
-    const accounts = await listLoginAccounts(db);
+    // The accounts exist only when the schema does. An installation that has
+    // never been set up has no database at all — the wizard creates it — so
+    // asking for the accounts there is asking a database that is not there.
+    // MySQL answers `ER_BAD_DB_ERROR`, and the process died before it ever
+    // called `app.listen`: the operator's first contact with a fresh install
+    // was a crash, and the wizard the startup message had just pointed them
+    // at was unreachable.
+    //
+    // So the banner asks only when there is something to ask. On a fresh
+    // install it prints no accounts, which is the truth.
+    const accounts = isConfigured ? await listLoginAccounts(db) : [];
     app.listen(config.port, config.host, () => {
       console.log(`\nDAM backend listening on http://localhost:${config.port}`);
       console.log(`  Database: ${config.dbUser}@${config.dbHost}:${config.dbPort}/${config.dbName}`);

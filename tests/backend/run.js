@@ -23,6 +23,10 @@ const SUITES = [
   'manifest-startup.test.js',
   'webhook.smoke.js',
   'init.test.js',
+  // An instance with no database has to serve the setup wizard. The banner
+  // used to ask for the accounts before `app.listen`, and the database was
+  // not there yet — so the process died and the wizard was unreachable.
+  'absent-db.probe.js',
   // The request log's retention sweep: it has to say how many rows it
   // dropped, or the operator never sees it working.
   'request-log.test.js',
@@ -36,6 +40,13 @@ const SUITES = [
   // The MCP endpoint: the tool set follows the account's role, and the data
   // follows the account's tenant.
   'mcp.probe.js',
+  // The storage door: a file is served only through a signed URL. An
+  // unsigned request must be refused, or any anonymous caller can read
+  // another tenant's originals.
+  'storage.probe.js',
+  // The plan's end-state, end to end: an empty database walks the whole
+  // `/init` flow and the ingest door files what it says it filed.
+  'acceptance.probe.js',
 ];
 
 /**
