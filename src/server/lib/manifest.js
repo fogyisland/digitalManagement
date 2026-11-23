@@ -23,10 +23,18 @@ async function writeManifestIndex(db, storageDir) {
   // The manifest is the storage directory's own index, not a tenant's API:
   // it covers the whole library and records each row's `tenant_id`, so a
   // consumer can filter by tenant without the file being per-tenant.
+  //
+  // `storage_path` and `thumbnail_path` are selected because the manifest is
+  // the index of the **storage directory**: its job is to say where the files
+  // are. The thumbnail was left out of the SELECT once, and the mapper below
+  // went on reading it — so every thumbnail in every manifest was `null`,
+  // and a consumer could never find the picture next to the original. A
+  // column that is read has to be selected.
   const assets = await db.prepare(`
     SELECT tenant_id, id, title, asset_type, file_size, original_name, mime_type,
            width, height, duration, source_tool, prompt, seed,
-           model_name, job_id, metadata_json, created_at, updated_at, status
+           model_name, job_id, metadata_json, storage_path, thumbnail_path,
+           created_at, updated_at, status
     FROM assets
     WHERE status != 'deleted' AND tenant_id IS NOT NULL
     ORDER BY created_at DESC
@@ -54,7 +62,11 @@ async function writeManifestIndex(db, storageDir) {
       job_id: a.job_id,
       metadata: a.metadata_json ? safeParse(a.metadata_json) : null,
       status: a.status,
-      original_path: deriveOriginalPath(a),
+      // The row knows where the original is. The path used to be derived
+      // from the id and the file name instead — a guess that usually matched
+      // and sometimes did not, and a manifest that pointed at a file that was
+      // not there is worse than one that admits it does not know.
+      original_path: a.storage_path || deriveOriginalPath(a),
       thumbnail_path: a.thumbnail_path || null,
       created_at: a.created_at,
       updated_at: a.updated_at,

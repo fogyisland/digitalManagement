@@ -44,7 +44,8 @@ const ASSETS_TABLE = `CREATE TABLE assets (
   created_at DATETIME,
   updated_at DATETIME,
   status VARCHAR(32) NOT NULL DEFAULT 'ready',
-  thumbnail_path VARCHAR(255)
+  thumbnail_path VARCHAR(255),
+  storage_path VARCHAR(255)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`;
 
 const MANIFEST_TABLE = `CREATE TABLE manifest_writes (
@@ -117,8 +118,8 @@ const now = toMysqlDateTime(new Date().toISOString());
       .prepare(
         `INSERT INTO assets (id, title, asset_type, file_size, original_name, mime_type,
            width, height, duration, source_tool, prompt, seed, model_name, job_id,
-           metadata_json, created_at, updated_at, status, thumbnail_path)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+           metadata_json, created_at, updated_at, status, thumbnail_path, storage_path)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       )
       .run([
         'a1',
@@ -140,17 +141,78 @@ const now = toMysqlDateTime(new Date().toISOString());
         now,
         'ready',
         null,
+        'originals/a1.png',
+      ]);
+
+    // A second asset, one that really has a thumbnail.
+    //
+    // The first asset has none, so the manifest's answer about the thumbnail
+    // is `null` either way — a missing column and a missing thumbnail look
+    // identical from the outside. The second one is what tells them apart.
+    await db
+      .prepare(
+        `INSERT INTO assets (id, title, asset_type, file_size, original_name, mime_type,
+           width, height, duration, source_tool, prompt, seed, model_name, job_id,
+           metadata_json, created_at, updated_at, status, thumbnail_path, storage_path)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      )
+      .run([
+        'a2',
+        'With a thumbnail',
+        'image',
+        2048,
+        'a2.jpg',
+        'image/jpeg',
+        800,
+        600,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        now,
+        now,
+        'ready',
+        'thumbnails/a2.webp',
+        'originals/a2.jpg',
       ]);
 
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mf2-'));
     const result = await manifest.writeManifestIndex(db, dir);
-    assert.strictEqual(result.count, 1);
+    assert.strictEqual(result.count, 2);
 
     const out = JSON.parse(fs.readFileSync(path.join(dir, 'manifests', 'index.json'), 'utf8'));
     assert.strictEqual(out.assets[0].id, 'a1');
     assert.strictEqual(out.assets[0].source_tool, 'comfyui');
     assert.strictEqual(out.assets[0].seed, 42);
     console.log('manifest write OK');
+
+    // The manifest has to say where the thumbnail is.
+    //
+    // It is the index of the storage directory — the thing a consumer reads
+    // to find the picture next to the original — so a thumbnail that is
+    // there on disk but missing from the index is a picture the index does
+    // not know about. The HTTP manifest says where it is; the file manifest
+    // has to say the same thing, or a consumer that reads the file gets a
+    // different answer than one that reads the API.
+    const thumbed = out.assets.find((asset) => asset.id === 'a2');
+    assert.ok(thumbed, 'the asset with a thumbnail must be in the manifest');
+    assert.strictEqual(
+      thumbed.thumbnail_path,
+      'thumbnails/a2.webp',
+      `the manifest must say where the thumbnail is — it says ${thumbed.thumbnail_path}`,
+    );
+
+    // And the original is where the row says it is, not where a guess from
+    // the file name puts it.
+    assert.strictEqual(
+      thumbed.original_path,
+      'originals/a2.jpg',
+      `the manifest must report the original's real path — it says ${thumbed.original_path}`,
+    );
+    console.log('the manifest points at the files on disk OK');
 
     fs.rmSync(dir, { recursive: true, force: true });
   } finally {
