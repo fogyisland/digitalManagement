@@ -172,4 +172,86 @@ export const tenantWriteChecks = [
       assert.equal(settled.hint, null);
     },
   },
+
+  {
+    name: '租户清单取不到时，写入的提示说的是清单坏了，不是「去选租户」',
+    async run(ctx) {
+      // The tenant list is what the picker offers. When the list cannot be
+      // fetched the platform administrator has two problems at once: the
+      // picker is dead, and every write is blocked because there is no tenant
+      // to write into.
+      //
+      // The advice the interface gives must name the *first* problem. Telling
+      // the reader to "pick a tenant in the top-left corner" while the
+      // picker is the very thing that broke is advice nobody can follow: the
+      // dropdown lists nothing, so there is nothing to pick.
+      //
+      // The store also has to stop offering the options it had. A picker
+      // that is disabled but still lists three tenants says "these are the
+      // tenants" — and the reader's next click is on one of them, which
+      // silently does nothing.
+      const store = ctx.tenantStore;
+
+      // The list as it was before the failure: two tenants and a selection.
+      store.setState({
+        tenants: [
+          { id: 'stale-one', name: 'Stale One' },
+          { id: 'stale-two', name: 'Stale Two' },
+        ],
+        error: null,
+        loading: false,
+      });
+      store.getState().setTenantId('stale-one');
+
+      // Now the list breaks. The base URL is pointed at a path that does not
+      // exist, so the request fails the way it fails when the backend is
+      // down — a real rejection from the real axios instance, not a stub.
+      const client = ctx.client;
+      const goodBaseURL = client.apiClient.defaults.baseURL;
+      client.apiClient.defaults.baseURL = `${ctx.origin}/api/v1/__no-such-route__`;
+
+      try {
+        await store.getState().loadTenants();
+      } finally {
+        client.apiClient.defaults.baseURL = goodBaseURL;
+      }
+
+      const after = store.getState();
+      assert.ok(after.error, 'the failure must be recorded — the reader has to be told');
+      assert.equal(
+        after.tenants.length,
+        0,
+        `the picker must not keep offering ${after.tenants.length} tenants it could not confirm`,
+      );
+      assert.equal(after.loading, false, 'the spinner must stop when the request failed');
+
+      // And the advice must name the list failure.
+      const stranded = ctx.tenantWrite(true, null, after.error);
+      assert.equal(stranded.canWrite, false, 'the write must still be blocked');
+      assert.ok(stranded.hint, 'a blocked write must say why');
+      assert.match(
+        String(stranded.hint),
+        /租户清单|清单/,
+        `the hint must name the tenant list — it says ${stranded.hint}`,
+      );
+      assert.doesNotMatch(
+        String(stranded.hint),
+        /左上角/,
+        'the hint must not send the reader to a picker that cannot show anything',
+      );
+
+      // Once the list comes back, the advice goes back to the ordinary one.
+      const recovered = ctx.tenantWrite(true, null, null);
+      assert.equal(recovered.canWrite, false, 'still no tenant, so still no write');
+      assert.match(
+        String(recovered.hint),
+        /左上角/,
+        'with a working list the hint must point at the picker again',
+      );
+
+      // The store is handed back the way the next check expects it.
+      store.setState({ tenants: [], error: null, loading: false });
+      store.getState().setTenantId(null);
+    },
+  },
 ];

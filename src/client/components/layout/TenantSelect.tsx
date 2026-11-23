@@ -2,6 +2,7 @@ import { useEffect, useMemo } from 'react';
 import { Select, Tooltip } from 'antd';
 import { BankOutlined } from '@ant-design/icons';
 import { useTenantStore } from '@/stores/tenantStore';
+import StateBlock from '@/components/ui/StateBlock';
 import { tokens } from '@/theme/tokens';
 
 /**
@@ -72,10 +73,27 @@ export default function TenantSelect(): JSX.Element {
   );
 
   if (error) {
+    /**
+     * 清单坏掉的时候，说出来，并且给一条出路。
+     *
+     * 这里以前只有一句 tooltip：要指准那个小箭头才看得见，而看不见的错
+     * 误等于没有错误——平台管理员看到的是一个**灰着的、里面什么都没有
+     * 的**下拉框，既不知道出了什么事，也没有办法重试。他只能刷新整页。
+     *
+     * 清单是整个平台界面的前提：平台管理员的每一次写入都要先选租户，
+     * 选不动就没有东西能写。所以这个错误不该藏在鼠标底下，它自己就是
+     * 一段看得见的说明，并且带着一个「重试」。
+     */
     return (
-      <Tooltip title={error}>
-        <div>{select}</div>
-      </Tooltip>
+      <div>
+        <StateBlock
+          status="error"
+          bare
+          title="租户清单没有取到"
+          description={error}
+          onRetry={() => void loadTenants()}
+        />
+      </div>
     );
   }
 

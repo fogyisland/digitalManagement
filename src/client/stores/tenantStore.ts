@@ -58,7 +58,13 @@ export const useTenantStore = create<TenantState>()((set, get) => ({
       const res = await tenantsApi.list()
       set({ tenants: res.items, error: null })
     } catch (e: unknown) {
-      set({ error: describeError(e, '加载租户列表失败') })
+      // 取不到清单，就把清单清空。
+      //
+      // 留下来的旧选项比没有选项更糟：选择器会变成禁用状态，于是它一边
+      // 摆着三个租户的名字，一边不肯让人选——读的人会以为「这三个租户是
+      // 有的，只是现在选不了」，然后去别处找原因。空的选择器说的是实话：
+      // 清单没有取到。
+      set({ tenants: [], error: describeError(e, '加载租户列表失败') })
     } finally {
       set({ loading: false })
     }
