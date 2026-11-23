@@ -15,6 +15,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   App,
+  Alert,
   Button,
   Checkbox,
   Form,
@@ -86,7 +87,11 @@ export default function Mcp(): JSX.Element {
   // The address the instance answers at. The snippet an MCP client is given
   // has to work wherever it is pasted, so it uses the platform's own access
   // domain rather than the address this browser happened to arrive at.
-  const [accessDomain, setAccessDomain] = useState('');
+  //
+  // Three states, because two of them used to look the same on screen:
+  // `undefined` — still reading; `null` — the read failed; a string — the
+  // address (empty when the instance has none).
+  const [accessDomain, setAccessDomain] = useState<string | null | undefined>(undefined);
   const [createForm] = Form.useForm<CreateTokenValues>();
 
   const allowed = useMemo<McpScope[]>(
@@ -113,14 +118,19 @@ export default function Mcp(): JSX.Element {
       .then((settings) => {
         if (!cancelled) setAccessDomain(settings.access_domain);
       })
-      .catch(() => {
-        // A failure here costs nothing: the snippet falls back to the address
-        // the browser arrived at, which is right for a client on this machine.
+      .catch((e: unknown) => {
+        // A failure here costs the snippet its own address: the fallback is
+        // this browser's address, which is wrong for a client on another
+        // machine. Say the read failed rather than let the reader paste a
+        // snippet that cannot resolve.
+        if (cancelled) return;
+        setAccessDomain(null);
+        message.error(describeError(e, '读取访问域名失败'));
       });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [message]);
 
   const onCreate = async (values: CreateTokenValues): Promise<void> => {
     let created: McpTokenCreated;
@@ -159,11 +169,18 @@ export default function Mcp(): JSX.Element {
    * `/mcp` is the protocol's own endpoint — the path an MCP client is
    * configured with. It is not this page's path: the page is at `/mcp-access`,
    * because the server answers everything under `/mcp` with the MCP transport.
+   *
+   * The snippet waits for the address to be known. Reading it is still going
+   * on, a snippet built now would carry the browser's address and stay wrong
+   * for a client on another machine.
    */
   const config = useMemo(() => {
-    if (!issued) return '';
-    const base = accessDomain || window.location.origin;
-    const url = `${base.replace(/\/+$/, '')}/mcp`;
+    if (!issued || accessDomain === undefined) return '';
+    // The read failed: there is no instance address to use, and the browser's
+    // own address is the wrong one for a client on another machine. Say so in
+    // the snippet rather than handing out a URL that will not resolve.
+    const base = accessDomain === null ? '' : accessDomain || window.location.origin;
+    const url = base ? `${base.replace(/\/+$/, '')}/mcp` : '';
     return JSON.stringify(
       {
         mcpServers: {
@@ -435,6 +452,14 @@ export default function Mcp(): JSX.Element {
             style={{ fontFamily: tokens.font.mono }}
           />
           <Text style={{ color: tokens.color.text }}>客户端配置：</Text>
+          {accessDomain === null ? (
+            <Alert
+              type="error"
+              showIcon
+              message="读取实例地址失败，配置里的地址是空的"
+              description="这个地址要改成客户端能连上的那个 MCP 端点（形如 https://your-host/mcp），否则客户端连不上。"
+            />
+          ) : null}
           <Input.TextArea
             aria-label="MCP 客户端配置"
             readOnly

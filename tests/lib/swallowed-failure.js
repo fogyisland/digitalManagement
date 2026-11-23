@@ -243,6 +243,27 @@ function saysTheFailure(callback, parsed) {
 }
 
 /**
+ * 这个 catch 回调是不是**什么都不做**。
+ *
+ * 有两种“什么都不做”：
+ *
+ *   - 函数体是空的 —— 一条语句都没有（只有一句注释）；
+ *   - 函数体只有 `return`，没有别的 —— 失败被接住了，然后原地丢掉。
+ *
+ * 这两种都比「只写控制台」更安静：控制台至少还留着失败，而这个连控制台都
+ * 没有。读者在界面上看到的，和「本来就没有这个值」一模一样。
+ *
+ * @param {import('typescript').ArrowFunction | import('typescript').FunctionExpression} callback
+ * @returns {boolean}
+ */
+function doesNothing(callback) {
+  const body = callback.body;
+  if (!body) return false;
+  if (!ts.isBlock(body)) return false;
+  return body.statements.every((statement) => ts.isReturnStatement(statement));
+}
+
+/**
  * 一个文件里的问题。
  *
  * @param {{repoRoot: string, file: string}} input
@@ -269,18 +290,27 @@ export function findSwallowedFailureProblemsInFile({ repoRoot, file }) {
           callback &&
           (ts.isArrowFunction(callback) || ts.isFunctionExpression(callback)) &&
           callback.body &&
-          onlyWritesToConsole(callback.body) &&
           !saysTheFailure(callback, parsed) &&
           !hasExemptionAbove(parsed, node.getStart()) &&
           !hasExemptionInside(callback)
         ) {
-          const line = parsed.getLineAndCharacterOfPosition(node.getStart()).line + 1;
-          problems.push(
-            `${relative}:${line} — a failed request is swallowed into the console: the ` +
-              'catch only writes to the console, so the reader sees an empty list and no ' +
-              'word about the failure. Say it — message.error(describeError(e, …)), a ' +
-              'StateBlock, or an Alert',
-          );
+          // Two shapes of the same fault: the catch swallows the failure
+          // into the console, or it swallows it into nothing at all.
+          const silent = doesNothing(callback);
+          const intoConsole = !silent && onlyWritesToConsole(callback.body);
+          if (silent || intoConsole) {
+            const line = parsed.getLineAndCharacterOfPosition(node.getStart()).line + 1;
+            const how = silent
+              ? 'the catch does nothing at all, so the failure reaches neither the reader ' +
+                'nor the console — a value that failed to load looks exactly like a value ' +
+                'that was never set'
+              : 'the catch only writes to the console, so the reader sees an empty list ' +
+                'and no word about the failure';
+            problems.push(
+              `${relative}:${line} — a failed request is swallowed into ${silent ? 'nothing' : 'the console'}: ` +
+                `${how}. Say it — message.error(describeError(e, …)), a StateBlock, or an Alert`,
+            );
+          }
         }
       }
     }

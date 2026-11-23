@@ -50,6 +50,16 @@ export const SWALLOWED_FAILURE_CASES = [
     expected: ['swallowed into the console'],
     why: 'the failed request looks exactly like an empty one',
   },
+  {
+    name: 'silent',
+    expected: ['swallowed into nothing'],
+    why: 'the catch does nothing at all — not even the console gets the failure',
+  },
+  {
+    name: 'silent-exempt',
+    expected: [],
+    why: 'the failure is deliberately dropped, and the exemption names the reason',
+  },
 ];
 
 /**

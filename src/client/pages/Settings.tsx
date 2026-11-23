@@ -92,7 +92,11 @@ export default function Settings(): JSX.Element {
   // The address the instance answers at. The platform administrator sets it;
   // everybody else reads it, because the links shown here have to work where
   // they are pasted, not only in the browser that asked for them.
-  const [accessDomain, setAccessDomain] = useState('');
+  //
+  // The read can fail, and a failure is not the same as "never set": the
+  // first means we do not know, the second means we know it is empty. The
+  // page says which one it is.
+  const [accessDomain, setAccessDomain] = useState<string | null>(null);
 
   // A platform administrator belongs to no tenant, so the page shows the one
   // they are currently acting in — the name if the registry has been read,
@@ -115,15 +119,19 @@ export default function Settings(): JSX.Element {
       .then((settings) => {
         if (!cancelled) setAccessDomain(settings.access_domain);
       })
-      .catch(() => {
-        // A failure here is not worth a message: the page still shows the
-        // address the browser arrived at, which is the truth about this
-        // session even if it is not the instance's own address.
+      .catch((e: unknown) => {
+        // A failure here says nothing about the address, so the page must not
+        // claim it is unset — that reads as "nobody configured one", and the
+        // reader would copy a derived address into a client and wonder why
+        // it did not resolve. Say the read failed and leave the value unknown.
+        if (cancelled) return;
+        setAccessDomain(null);
+        message.error(describeError(e, '读取访问域名失败'));
       });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [message]);
 
   const onChangePassword = async (): Promise<void> => {
     let values: PasswordFormValues;
@@ -271,7 +279,13 @@ export default function Settings(): JSX.Element {
             v1.0.0
           </Field>
           <Field label="访问域名" mono>
-            {accessDomain || '未设置（按请求推导）'}
+            {accessDomain === null ? (
+              <Text style={{ color: tokens.color.danger, fontSize: tokens.fontSize.sm }}>
+                读取失败（无法确认是否已设置）
+              </Text>
+            ) : (
+              accessDomain || '未设置（按请求推导）'
+            )}
           </Field>
           <Field label="API 基础地址">
             <span style={MONO_CODE_STYLE}>{baseUrl}/api</span>
