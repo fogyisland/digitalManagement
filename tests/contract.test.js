@@ -104,6 +104,11 @@ import {
   REDIRECT_BACK_CASES,
   findRedirectBackFixtureProblems,
 } from './lib/redirect-back-fixtures.js';
+import { findTenantSwitchProblems } from './lib/tenant-switch.js';
+import {
+  TENANT_SWITCH_CASES,
+  findTenantSwitchFixtureProblems,
+} from './lib/tenant-switch-fixtures.js';
 import { findPagedListProblems } from './lib/paged-list.js';
 import { PAGED_LIST_CASES, findPagedListFixtureProblems } from './lib/paged-list-fixtures.js';
 import { findPersistedPreferenceProblems } from './lib/persisted-preference.js';
@@ -587,6 +592,32 @@ function runStaticLint() {
   console.log(
     'redirect back OK — signing in returns the reader to the page they wanted ' +
       `(${REDIRECT_BACK_CASES.length} fixtures)`,
+  );
+
+  // Switching tenants has to change what the page shows. The same address
+  // answers a different tenant once the `X-Tenant` header changes, so a
+  // fetch that does not name the tenant keeps the previous tenant's rows
+  // on screen under the new tenant's name.
+  //
+  // The fixtures pin the rule in both directions first: a rule that stops
+  // reporting anything looks exactly like a rule that is working.
+  const tenantSwitchFixtureProblems = findTenantSwitchFixtureProblems();
+  assert.deepEqual(
+    tenantSwitchFixtureProblems,
+    [],
+    `the tenant-switch rule mis-read a fixture:\n` +
+      tenantSwitchFixtureProblems.map((v) => `  - ${v}`).join('\n'),
+  );
+  const tenantSwitchProblems = findTenantSwitchProblems({ repoRoot: REPO_ROOT });
+  assert.deepEqual(
+    tenantSwitchProblems,
+    [],
+    `tenant-switch lint failed (a fetch must follow the tenant it reads for):\n` +
+      tenantSwitchProblems.map((v) => `  - ${v}`).join('\n'),
+  );
+  console.log(
+    'tenant switch OK — the pages that read a tenant follow it when it changes ' +
+      `(${TENANT_SWITCH_CASES.length} fixtures)`,
   );
 
   // A list that says how many rows there are has to let the reader reach

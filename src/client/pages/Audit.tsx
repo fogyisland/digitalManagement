@@ -1,13 +1,11 @@
-import { useCallback, useEffect, useState } from 'react';
 import { Button, Table, Typography } from 'antd';
 import { ReloadOutlined } from '@ant-design/icons';
-import { auditApi } from '@/api/audit';
+import { useApi } from '@/api/hooks';
 import { PageHeader, Panel, StateBlock, resolveDataStatus } from '@/components/ui';
 import { tokens } from '@/theme/tokens';
 import { formatDate } from '@/utils/format';
-import { toError } from '@/utils/errors';
 import { useAuthStore } from '@/stores/authStore';
-import type { AuditEntry } from '@/types';
+import type { AuditEntry, AuditListResponse } from '@/types';
 
 const { Text } = Typography;
 
@@ -86,29 +84,18 @@ function describe(entry: AuditEntry): string {
 }
 
 export default function Audit(): JSX.Element {
-  const [entries, setEntries] = useState<AuditEntry[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<Error | undefined>();
   const user = useAuthStore((s) => s.user);
   const isAdmin = user?.role === 'admin' || user?.role === 'superadmin';
 
-  const load = useCallback(async (): Promise<void> => {
-    setLoading(true);
-    try {
-      const response = await auditApi.list(200);
-      setEntries(response.items);
-      setError(undefined);
-    } catch (e: unknown) {
-      setError(toError(e, '加载操作日志失败'));
-      setEntries([]);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
+  // The trail is the tenant's, so it follows the tenant.
+  //
+  // `useApi` depends on the selected tenant, so switching tenants re-reads
+  // the trail — a fetch that did not would keep the previous tenant's rows
+  // on screen under the new tenant's name.
+  const trail = useApi<AuditListResponse>('/audit?limit=200');
+  const entries = trail.data?.items ?? [];
+  const loading = trail.loading;
+  const error = trail.error;
 
   const status = resolveDataStatus({
     loading,
@@ -127,7 +114,7 @@ export default function Audit(): JSX.Element {
             : '你做过的改动。租户管理员能看到整个租户的流水'
         }
         extra={
-          <Button icon={<ReloadOutlined />} onClick={() => void load()} loading={loading}>
+          <Button icon={<ReloadOutlined />} onClick={() => void trail.reload()} loading={loading}>
             刷新
           </Button>
         }
@@ -140,7 +127,7 @@ export default function Audit(): JSX.Element {
             title="操作日志加载失败"
             error={error}
             errorFallback="无法加载操作日志"
-            onRetry={() => void load()}
+            onRetry={() => void trail.reload()}
           />
         ) : status === 'loading' ? (
           <StateBlock status="loading" rows={6} />

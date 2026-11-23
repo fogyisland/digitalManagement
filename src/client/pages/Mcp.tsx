@@ -12,7 +12,7 @@
  * only as a hash in the database, so it cannot be shown again — a lost token
  * is a new token.
  */
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   App,
   Button,
@@ -30,11 +30,17 @@ import { mcpApi } from '@/api/mcp';
 import { useApi } from '@/api/hooks';
 import { settingsApi } from '@/api/settings';
 import { useAuthStore } from '@/stores/authStore';
-import type { McpScope, McpToken, McpTokenCreated, McpToolCatalogue } from '@/types';
+import type {
+  McpScope,
+  McpToken,
+  McpTokenCreated,
+  McpTokenListResponse,
+  McpToolCatalogue,
+} from '@/types';
 import { FormModal, PageHeader, Panel, Pill, StateBlock } from '@/components/ui';
 import { tokens } from '@/theme/tokens';
 import { formatDate } from '@/utils/format';
-import { toError, describeError } from '@/utils/errors';
+import { describeError } from '@/utils/errors';
 
 const { Text, Paragraph } = Typography;
 
@@ -75,9 +81,6 @@ export default function Mcp(): JSX.Element {
   // registers its tools from, so it cannot promise a tool that is not there.
   const catalogue = useApi<McpToolCatalogue>('/mcp/tools');
 
-  const [tokens_, setTokens] = useState<McpToken[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<Error | undefined>();
   const [createOpen, setCreateOpen] = useState(false);
   const [issued, setIssued] = useState<{ token: string; name: string } | null>(null);
   // The address the instance answers at. The snippet an MCP client is given
@@ -91,23 +94,15 @@ export default function Mcp(): JSX.Element {
     [currentUser?.role],
   );
 
-  const load = useCallback(async (): Promise<void> => {
-    setLoading(true);
-    try {
-      const response = await mcpApi.list();
-      setTokens(response.items);
-      setError(undefined);
-    } catch (e: unknown) {
-      setError(toError(e, '加载 MCP 令牌失败'));
-      setTokens([]);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
+  // The tokens are the tenant's, so the list follows the tenant.
+  //
+  // `useApi` depends on the selected tenant, so switching tenants re-reads
+  // the list — a fetch that did not would keep the previous tenant's tokens
+  // on screen under the new tenant's name.
+  const tokenState = useApi<McpTokenListResponse>('/mcp/tokens');
+  const tokens_ = tokenState.data?.items ?? [];
+  const loading = tokenState.loading;
+  const error = tokenState.error;
 
   useEffect(() => {
     // The instance's own address, so the snippet below points at where the
@@ -137,7 +132,7 @@ export default function Mcp(): JSX.Element {
     }
     setCreateOpen(false);
     createForm.resetFields();
-    await load();
+    await tokenState.reload();
     // The clear token is in this one answer and nowhere else.
     setIssued({ token: created.token, name: created.name });
   };
@@ -150,7 +145,7 @@ export default function Mcp(): JSX.Element {
       return;
     }
     message.success('令牌已吊销');
-    await load();
+    await tokenState.reload();
   };
 
   /**
@@ -285,7 +280,7 @@ export default function Mcp(): JSX.Element {
             title="MCP 令牌加载失败"
             error={error}
             errorFallback="无法加载 MCP 令牌"
-            onRetry={() => void load()}
+            onRetry={() => void tokenState.reload()}
           />
         ) : (
           <Table<McpToken>
@@ -379,7 +374,16 @@ export default function Mcp(): JSX.Element {
         open={createOpen}
         title="新建 MCP 令牌"
         form={createForm}
-        onCancel={() => setCreateOpen(false)}
+        onCancel={() => {
+          // Cancelling has to leave the form as it was found.
+          //
+          // `initialValues` only apply when the form mounts, so a form that
+          // was filled once and cancelled kept the previous token's name and
+          // scopes — and the reader who opened the dialog next saw somebody
+          // else's choices.
+          createForm.resetFields();
+          setCreateOpen(false);
+        }}
         onSubmit={onCreate}
         okText="创建"
         width={520}
@@ -395,6 +399,7 @@ export default function Mcp(): JSX.Element {
           <Form.Item
             name="scopes"
             label="权限"
+            rules={[{ required: true, message: '请至少选择一项权限' }]}
             extra={`当前账户（${currentUser?.role ?? 'viewer'}）最多能拿到这些。`}
           >
             <Checkbox.Group options={allowed.map((scope) => ({ value: scope, label: SCOPE_LABELS[scope] }))} />
