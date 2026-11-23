@@ -221,6 +221,54 @@ export const assetChecks = [
   },
 
   {
+    name: 'PUT /assets/:id files the asset under a category and a set of tags',
+    async run(ctx) {
+      // The detail page's edit form sends the category and the tags
+      // together — a category id, and the tag names as one comma separated
+      // string (the shape the backend splits). Both used to be
+      // unreachable from the interface: the form had no box for either, so
+      // the only way to file an asset under a category was to rebuild the
+      // binding on another page.
+      const asset = ctx.state.asset;
+      // The guard must have a category of its own: the tenant check above
+      // creates one and deletes it again, so the list may well be empty.
+      const category = await ctx.categoriesApi.create({ name: 'contract-detail-category' });
+      try {
+        const updated = await ctx.assetsApi.update(asset.id, {
+          category_id: category.id,
+          tag_names: 'contract-detail-tag,contract-second-detail-tag',
+        });
+
+        assert.equal(
+          updated.category_id,
+          category.id,
+          'the update must file the asset under the category it was given',
+        );
+        assert.deepEqual(
+          [...updated.tag_names].sort(),
+          ['contract-detail-tag', 'contract-second-detail-tag'],
+          `the update must carry both tag names — got ${updated.tag_names.join(', ')}`,
+        );
+
+        // And the binding survives the read: a later read of the same asset
+        // must show the same category and the same tags.
+        const reread = await ctx.assetsApi.get(asset.id);
+        assert.equal(reread.category_id, category.id, 'the category must survive a read');
+        assert.deepEqual(
+          [...reread.tag_names].sort(),
+          ['contract-detail-tag', 'contract-second-detail-tag'],
+          `the tags must survive a read — got ${reread.tag_names.join(', ')}`,
+        );
+      } finally {
+        // The check's own leftovers must not accumulate. The asset is
+        // deleted further down, but that only detaches the tags — the
+        // category row is this check's to remove.
+        await ctx.categoriesApi.remove(category.id);
+      }
+    },
+  },
+
+  {
     name: 'DELETE /assets/:id is a soft delete — the row moves to the trash',
     async run(ctx) {
       const asset = ctx.state.asset;

@@ -103,6 +103,11 @@ import {
   SILENT_FAILURE_CASES,
   findSilentFailureFixtureProblems,
 } from './lib/silent-failure-fixtures.js';
+import { findAssetEditProblems } from './lib/asset-edit-surface.js';
+import {
+  ASSET_EDIT_CASES,
+  findAssetEditFixtureProblems,
+} from './lib/asset-edit-surface-fixtures.js';
 import {
   MINIMUM_LINKS,
   findDeadLinkProblems,
@@ -528,6 +533,35 @@ function runStaticLint() {
   console.log(
     'silent failures OK — every fetched list says when it failed ' +
       `(${SILENT_FAILURE_CASES.length} fixtures)`,
+  );
+
+  // The backend's asset whitelist is the truth: `updateAsset` destructures
+  // the request body, and those names are what it will honour. The detail
+  // page's edit form has to reach all of them — a reader who opens an
+  // asset and wants to file it under a category needs a box to type it in.
+  //
+  // The fixtures pin the rule in both directions first: a rule that stops
+  // reporting anything looks exactly like a rule that is working.
+  const assetEditFixtureProblems = findAssetEditFixtureProblems();
+  assert.deepEqual(
+    assetEditFixtureProblems,
+    [],
+    `the asset-edit-surface rule mis-read a fixture:\n` +
+      assetEditFixtureProblems.map((v) => `  - ${v}`).join('\n'),
+  );
+  const assetEditProblems = findAssetEditProblems({
+    repoRoot: REPO_ROOT,
+    file: path.join(SRC_DIR, 'pages', 'AssetDetail.tsx'),
+  });
+  assert.deepEqual(
+    assetEditProblems,
+    [],
+    `asset-edit-surface lint failed (the edit form must reach every field the ` +
+      `backend accepts):\n${assetEditProblems.map((v) => `  - ${v}`).join('\n')}`,
+  );
+  console.log(
+    'asset edit surface OK — the detail form reaches every field the backend accepts ' +
+      `(${ASSET_EDIT_CASES.length} fixtures)`,
   );
 
   if (skippedLinks.length > 0) {

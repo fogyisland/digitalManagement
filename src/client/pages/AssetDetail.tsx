@@ -4,6 +4,7 @@ import {
   Button,
   Form,
   Input,
+  Select,
   Space,
 } from 'antd';
 import {
@@ -25,7 +26,7 @@ import {
   resolveDataStatus,
 } from '@/components/ui';
 import AssetSidebar from '@/components/asset/AssetSidebar';
-import type { Asset, Category } from '@/types';
+import type { Asset, Category, Tag } from '@/types';
 import { useAuthStore } from '@/stores/authStore';
 import { tokens } from '@/theme/tokens';
 import { assetOriginalUrl, assetPreviewUrl } from '@/utils/assetUrls';
@@ -58,10 +59,23 @@ import { describeError } from '@/utils/errors';
  * skeleton forever — the error text and its retry button were unreachable.
  */
 
-/** The two fields the edit dialog is allowed to touch. */
+/**
+ * The fields the edit dialog is allowed to touch.
+ *
+ * They are exactly the ones `PUT /assets/:id` honours — the backend
+ * destructures the request body, and these are the names it reads. The
+ * edit form has to reach all of them: a reader who opens an asset and
+ * wants to file it under a category needs a box to say so in.
+ *
+ * `status` is deliberately not here. It is the ingestion state machine's
+ * field — `ready` / `processing` / `failed` are what the pipeline produces,
+ * not something a person sets.
+ */
 interface EditFormValues {
   title: string;
   description?: string;
+  category_id?: string | null;
+  tag_names?: string[];
 }
 
 export default function AssetDetail(): JSX.Element {
@@ -99,6 +113,25 @@ export default function AssetDetail(): JSX.Element {
     const hit = categoriesState.data?.find((c) => c.id === asset.category_id);
     return hit?.name ?? asset.category_id;
   }, [asset?.category_id, categoriesState.data]);
+
+  /**
+   * The tag vocabulary — the names the edit dialog offers.
+   *
+   * The backend's `replaceTags` matches on **names**, not ids: the tag
+   * names in the payload are looked up in the tenant and the ones that
+   * match are bound. So the names are what the dialog has to send.
+   */
+  const tagsState = useApi<Tag[]>('/tags');
+  const tagOptions = useMemo(
+    () => (tagsState.data ?? []).map((t) => ({ value: t.name, label: t.name })),
+    [tagsState.data],
+  );
+
+  /** The category options — the categories of this tenant. */
+  const categoryOptions = useMemo(
+    () => (categoriesState.data ?? []).map((c) => ({ value: c.id, label: c.name })),
+    [categoriesState.data],
+  );
 
   const onCopy = async (text: string, label: string): Promise<void> => {
     if (!text) return;
@@ -156,6 +189,8 @@ export default function AssetDetail(): JSX.Element {
     form.setFieldsValue({
       title: asset.title,
       description: asset.description ?? '',
+      category_id: asset.category_id ?? undefined,
+      tag_names: asset.tag_names ?? [],
     });
     setEditOpen(true);
   };
@@ -169,10 +204,27 @@ export default function AssetDetail(): JSX.Element {
    */
   const onSaveEdit = async (v: EditFormValues): Promise<void> => {
     if (!asset) return;
+
+    // The tag payload **replaces** the old bindings. If the vocabulary
+    // failed to load, the dropdown is empty — and saving would then detach
+    // every tag the asset had, with the reader none the wiser. So the
+    // save is refused rather than silently destructive.
+    if (tagsState.error && !v.tag_names?.length) {
+      message.error('标签列表没加载出来，不能保存——否则现有的标签会被全部摘掉。');
+      return;
+    }
+
     try {
       await apiClient.put<Asset>(`/assets/${asset.id}`, {
         title: v.title,
         description: v.description ?? null,
+        // `null` clears the category; `undefined` would leave it alone.
+        // The dialog always sends the field, so clearing it is possible.
+        category_id: v.category_id ?? null,
+        // The list **replaces** the old bindings: the names that are no
+        // longer named get detached. The wire format is one comma
+        // separated string — that is what the backend splits.
+        tag_names: (v.tag_names ?? []).join(','),
       });
       message.success('已保存');
       setEditOpen(false);
@@ -420,11 +472,12 @@ export default function AssetDetail(): JSX.Element {
         </>
       )}
 
-      {/* Edit modal — title + description only; other fields aren't on
-          the current DTO. The PUT is intentionally narrow to avoid
-          touching fields the backend treats as derived. `FormModal` owns
-          the validate → submit sequence, so a failed rule never becomes
-          an unhandled promise rejection. */}
+      {/* Edit modal — the fields the backend's `updateAsset` honours:
+          title, description, category and tags. `status` is not here on
+          purpose: it is the ingestion state machine's field, not
+          something a person sets. `FormModal` owns the validate → submit
+          sequence, so a failed rule never becomes an unhandled promise
+          rejection. */}
       <FormModal
         open={editOpen}
         title="编辑资产"
@@ -450,6 +503,52 @@ export default function AssetDetail(): JSX.Element {
               showCount
             />
           </Form.Item>
+          <Form.Item
+            name="category_id"
+            label="分类"
+            extra="清空这一项就把资产放回「未分类」。"
+          >
+            <Select
+              allowClear
+              showSearch
+              optionFilterProp="label"
+              placeholder="未分类"
+              loading={categoriesState.loading}
+              options={categoryOptions}
+            />
+          </Form.Item>
+          <Form.Item
+            name="tag_names"
+            label="标签"
+            extra="保存后这份名单会**替换**原来的标签，没有选中的标签会被摘掉。"
+          >
+            <Select
+              mode="multiple"
+              allowClear
+              showSearch
+              optionFilterProp="label"
+              placeholder="没有标签"
+              loading={tagsState.loading}
+              options={tagOptions}
+            />
+          </Form.Item>
+
+          {/*
+            The tag vocabulary failed to load. Without this the dropdown
+            above is simply empty — and saving would then detach every tag
+            the asset had, because the payload replaces the list. That is a
+            destructive accident dressed up as an ordinary edit.
+          */}
+          {tagsState.error ? (
+            <StateBlock
+              status="error"
+              title="标签列表加载失败"
+              error={tagsState.error}
+              errorFallback="无法加载标签列表"
+              bare
+              onRetry={() => void tagsState.reload()}
+            />
+          ) : null}
         </Form>
       </FormModal>
     </div>

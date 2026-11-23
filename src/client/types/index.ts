@@ -103,7 +103,15 @@ export interface AssetUpdatePayload {
   title?: string
   description?: string | null
   category_id?: string | null
-  tag_names?: string[]
+  /**
+   * 标签名，逗号分隔。
+   *
+   * 线上的格式是**一个字符串**，不是数组——后端 `replaceTags` 把它
+   * `split(',')` 拆开（`String(tagNames || '')`）。数组也能凑巧走通，
+   * 因为 `String(['a','b'])` 正好是 `"a,b"`，但那只是碰巧：接口说明上
+   * 写的是字符串，类型就照着写。
+   */
+  tag_names?: string
   status?: Exclude<AssetStatus, 'deleted'>
 }
 

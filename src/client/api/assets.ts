@@ -54,7 +54,13 @@ export const assetsApi = {
   /** `GET /assets/:id/manifest` */
   manifest: (id: string) => apiGet<AssetManifest>(`/assets/${id}/manifest`),
 
-  /** `PUT /assets/:id` — only title / description / category_id / tag_names / status. */
+  /**
+   * `PUT /assets/:id` — only title / description / category_id / tag_names / status.
+   *
+   * `tag_names` is one comma separated string on the wire (see
+   * `AssetUpdatePayload`), and it **replaces** the asset's tags: the ones
+   * that are not named are detached.
+   */
   update: (id: string, payload: AssetUpdatePayload) =>
     apiPut<Asset>(`/assets/${id}`, payload),
 
