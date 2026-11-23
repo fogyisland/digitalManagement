@@ -114,6 +114,11 @@ import {
   EMPTY_SEARCH_CASES,
   findEmptySearchFixtureProblems,
 } from './lib/empty-search-fixtures.js';
+import { findSignInDoorProblems } from './lib/sign-in-door.js';
+import {
+  SIGN_IN_DOOR_CASES,
+  findSignInDoorFixtureProblems,
+} from './lib/sign-in-door-fixtures.js';
 import { findPagedListProblems } from './lib/paged-list.js';
 import { PAGED_LIST_CASES, findPagedListFixtureProblems } from './lib/paged-list-fixtures.js';
 import { findPersistedPreferenceProblems } from './lib/persisted-preference.js';
@@ -651,6 +656,33 @@ function runStaticLint() {
   console.log(
     'empty search OK — an empty keyword cancels the search instead of doing nothing ' +
       `(${EMPTY_SEARCH_CASES.length} fixtures)`,
+  );
+
+  // A reader whose session just ended is sent back to the door that will
+  // let them back in. This instance has two, and the server refuses a
+  // platform administrator at the tenant one — so sending every expired
+  // session to `/login` dropped them at a door that turned them away and
+  // told them to go and find the other one.
+  //
+  // The fixtures pin the rule in both directions first: a rule that stops
+  // reporting anything looks exactly like a rule that is working.
+  const signInDoorFixtureProblems = findSignInDoorFixtureProblems();
+  assert.deepEqual(
+    signInDoorFixtureProblems,
+    [],
+    `the sign-in-door rule mis-read a fixture:\n` +
+      signInDoorFixtureProblems.map((v) => `  - ${v}`).join('\n'),
+  );
+  const signInDoorProblems = findSignInDoorProblems({ repoRoot: REPO_ROOT });
+  assert.deepEqual(
+    signInDoorProblems,
+    [],
+    `sign-in-door lint failed (an expired session goes back to the door that opens):\n` +
+      signInDoorProblems.map((v) => `  - ${v}`).join('\n'),
+  );
+  console.log(
+    'sign-in door OK — an expired session goes back to the door for the layer it was on ' +
+      `(${SIGN_IN_DOOR_CASES.length} fixtures)`,
   );
 
   // A list that says how many rows there are has to let the reader reach

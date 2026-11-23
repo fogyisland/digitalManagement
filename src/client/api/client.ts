@@ -247,6 +247,21 @@ function onSignInPage(pathname: string): boolean {
   return SIGN_IN_PATHS.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
 }
 
+/**
+ * The door a reader whose session just ended belongs at.
+ *
+ * This instance has two doors, and the server refuses a platform
+ * administrator at the tenant one. Sending every expired session to
+ * `/login` dropped a platform administrator at a door that turned them
+ * away: they read "this account is a platform administrator, use the
+ * platform sign-in below" and had to find the other door themselves. The
+ * interceptor already knows which layer they were standing on.
+ */
+function signInDoorFor(pathname: string): string {
+  if (pathname.startsWith('/platform')) return '/platform/login';
+  return '/login';
+}
+
 function isRefreshable(url: string | undefined): boolean {
   if (!url) return false;
   const path = url.split('?')[0];
@@ -295,7 +310,7 @@ apiClient.interceptors.response.use(
     if (status === 401 && !onSignInPage(location.pathname)) {
       setToken(null);
       setRefreshToken(null);
-      location.href = '/login';
+      location.href = signInDoorFor(location.pathname);
     }
     return Promise.reject(error);
   },
