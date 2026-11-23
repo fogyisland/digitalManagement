@@ -19,6 +19,7 @@ const { spawn } = require('node:child_process');
 const SUITES = [
   'env-file.test.js',
   'audit.test.js',
+  'net-size-limit.test.js',
   'webhook.test.js',
   'manifest.test.js',
   'manifest-startup.test.js',

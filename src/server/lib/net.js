@@ -168,6 +168,74 @@ async function assertPublicUrl(rawUrl) {
 }
 
 /**
+ * Read a response body, refusing it the moment it outgrows the limit.
+ *
+ * The limit exists for one reason: not to hold a file the instance was never
+ * going to accept. So it has to act **while the body is arriving** — a
+ * check after `arrayBuffer()` has already put the whole thing in memory
+ * bounds nothing, and a server that streams without a `content-length`
+ * could put as many bytes in the process as it liked.
+ *
+ * The body is read in chunks and the running total is checked after each
+ * one. The moment it passes the limit the transfer is stopped, so the
+ * download stops there.
+ *
+ * @param {Response} response
+ * @param {number} maxBytes
+ * @param {AbortController} [controller] the controller that owns the fetch
+ * @returns {Promise<Buffer>}
+ * @throws {Error & {status: number}}
+ */
+async function readBoundedBody(response, maxBytes, controller) {
+  const declaredLength = Number(response.headers.get('content-length') || '0');
+  if (declaredLength && declaredLength > maxBytes) {
+    throw Object.assign(new Error('Remote file is too large'), { status: 413 });
+  }
+
+  if (!response.body) {
+    const buffer = Buffer.from(await response.arrayBuffer());
+    if (buffer.length > maxBytes) {
+      throw Object.assign(new Error('Remote file is too large'), { status: 413 });
+    }
+    return buffer;
+  }
+
+  const reader = response.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      total += value.length;
+      if (total > maxBytes) {
+        throw Object.assign(new Error('Remote file is too large'), { status: 413 });
+      }
+      chunks.push(Buffer.from(value));
+    }
+  } finally {
+    // Stop the transfer — the body is refused, so there is nothing to
+    // finish reading. Cancelling the reader alone can leave the socket
+    // open (the client may already have buffered ahead), so the whole
+    // request is aborted as well.
+    try {
+      await reader.cancel();
+    } catch {
+      // The stream is already gone; nothing left to release.
+    }
+    if (controller) {
+      try {
+        controller.abort();
+      } catch {
+        // The request is already finished; nothing left to abort.
+      }
+    }
+  }
+  return Buffer.concat(chunks, total);
+}
+
+/**
  * Download a remote file, validating every redirect hop against the SSRF
  * rules above.
  *
@@ -179,26 +247,36 @@ async function fetchRemoteFile(rawUrl, maxBytes) {
   let current = String(rawUrl);
   for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
     const parsed = await assertPublicUrl(current);
-    const response = await fetch(parsed.toString(), {
-      redirect: 'manual',
-      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-    });
+    // The controller owns this request's lifetime, so the body reader can
+    // stop the whole transfer when the file outgrows the limit.
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+    let response;
+    try {
+      response = await fetch(parsed.toString(), {
+        redirect: 'manual',
+        signal: controller.signal,
+      });
+    } catch (error) {
+      clearTimeout(timeout);
+      throw error;
+    }
 
     const location = response.headers.get('location');
     if (response.status >= 300 && response.status < 400 && location) {
+      clearTimeout(timeout);
       current = new URL(location, parsed).toString();
       continue;
     }
     if (!response.ok) {
+      clearTimeout(timeout);
       throw Object.assign(new Error(`Upstream responded ${response.status}`), { status: 502 });
     }
-    const declaredLength = Number(response.headers.get('content-length') || '0');
-    if (declaredLength && declaredLength > maxBytes) {
-      throw Object.assign(new Error('Remote file is too large'), { status: 413 });
-    }
-    const buffer = Buffer.from(await response.arrayBuffer());
-    if (buffer.length > maxBytes) {
-      throw Object.assign(new Error('Remote file is too large'), { status: 413 });
+    let buffer;
+    try {
+      buffer = await readBoundedBody(response, maxBytes, controller);
+    } finally {
+      clearTimeout(timeout);
     }
     if (!buffer.length) {
       throw Object.assign(new Error('Remote file is empty'), { status: 400 });
@@ -226,4 +304,5 @@ module.exports = {
   resolvePublicAddresses,
   assertPublicUrl,
   fetchRemoteFile,
+  readBoundedBody,
 };
