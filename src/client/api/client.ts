@@ -163,6 +163,22 @@ function isStaleTenant(error: AxiosError): boolean {
 }
 
 /**
+ * The renewal that is already under way, if there is one.
+ *
+ * `POST /auth/refresh` **burns** the refresh token it is given. So when two
+ * requests are refused at the same moment — a page that reads three things
+ * in parallel — and both of them ask for a renewal, the first one presents
+ * the token and the second one is told "Refresh token revoked". The client
+ * reads that as "the session is over", throws the tokens away and sends the
+ * user to the sign-in page — while the session had just been renewed.
+ *
+ * So there is one renewal at a time, and everybody who needs it waits for
+ * it. The second caller gets the pair the first one got, and the burned
+ * token is never presented twice.
+ */
+let pendingRotation: Promise<TokenPair | null> | null = null;
+
+/**
  * Exchange the stored refresh token for a fresh token pair.
  *
  * The call deliberately uses a **bare axios instance** instead of
@@ -172,26 +188,40 @@ function isStaleTenant(error: AxiosError): boolean {
  * @returns the new pair, or `null` when the session cannot be renewed.
  */
 async function rotateTokens(): Promise<TokenPair | null> {
+  // A renewal is already under way — wait for it rather than starting a
+  // second one. The refresh token is single use, so two renewals cannot
+  // both succeed.
+  if (pendingRotation) return pendingRotation;
+
   const refreshToken = getRefreshToken();
   if (!refreshToken) return null;
 
   const baseURL = apiClient.defaults.baseURL ?? '';
-  try {
-    const response = await axios.post<TokenPair>(
-      `${baseURL}/auth/refresh`,
-      { refresh_token: refreshToken },
-      { timeout: 15000 },
-    );
-    const pair = response.data;
-    if (!pair || !pair.access_token || !pair.refresh_token) return null;
-    // The backend burned the old refresh token — store the new pair in full.
-    setToken(pair.access_token);
-    setRefreshToken(pair.refresh_token);
-    return pair;
-  } catch (error) {
-    console.warn('[auth] token refresh failed:', error);
-    return null;
-  }
+  pendingRotation = (async (): Promise<TokenPair | null> => {
+    try {
+      const response = await axios.post<TokenPair>(
+        `${baseURL}/auth/refresh`,
+        { refresh_token: refreshToken },
+        { timeout: 15000 },
+      );
+      const pair = response.data;
+      if (!pair || !pair.access_token || !pair.refresh_token) return null;
+      // The backend burned the old refresh token — store the new pair in full.
+      setToken(pair.access_token);
+      setRefreshToken(pair.refresh_token);
+      return pair;
+    } catch (error) {
+      console.warn('[auth] token refresh failed:', error);
+      return null;
+    } finally {
+      // The renewal is over — whether it worked or not. A caller that comes
+      // after this one starts a renewal of its own, which is right: the
+      // stored refresh token may have been replaced by the one just issued.
+      pendingRotation = null;
+    }
+  })();
+
+  return pendingRotation;
 }
 
 /**
