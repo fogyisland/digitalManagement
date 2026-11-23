@@ -216,12 +216,51 @@ export const assetChecks = [
   },
 
   {
+    name: 'the asset library can reach the recycle bin — the frontend query finds the trashed asset',
+    async run(ctx) {
+      // The interface's recycle bin asks the backend for the trashed assets
+      // by their status. It used to have no path there at all: the library
+      // page never sent `status=deleted`, so the "you can restore it from
+      // the recycle bin at any time" was a promise nothing could keep.
+      //
+      // The check drives the frontend's own API module — the same
+      // `assetsApi.list` the page calls — so the query the page builds is
+      // the query that is answered here.
+      const asset = ctx.state.asset;
+      await ctx.assetsApi.remove(asset.id);
+
+      const trash = await ctx.assetsApi.list({ status: 'deleted', page_size: 200 });
+      assert.equal(trash.items.some((item) => item.id === asset.id), true,
+        'the recycle bin view must show the trashed asset');
+
+      // The active view must not show it — otherwise the two views are the
+      // same view, and "the trash is empty" would be a lie.
+      const active = await ctx.assetsApi.list({ page_size: 200 });
+      assert.equal(active.items.some((item) => item.id === asset.id), false,
+        'the active view must hide the trashed asset');
+
+      // The count the empty state reads has to agree too: the trash view
+      // counts what it shows.
+      assert.ok(trash.total >= 1, 'the recycle bin must count the trashed asset');
+    },
+  },
+
+  {
     name: 'POST /assets/:id/restore brings the asset back — and only from the trash',
     async run(ctx) {
       const asset = ctx.state.asset;
       const restored = await ctx.assetsApi.restore(asset.id);
       assert.equal(restored.status, 'ready');
       assert.equal(restored.deleted_at, null);
+
+      // The restored asset is back in the active view, and out of the trash.
+      const active = await ctx.assetsApi.list({ page_size: 200 });
+      assert.equal(active.items.some((item) => item.id === asset.id), true,
+        'a restored asset must return to the active view');
+
+      const trash = await ctx.assetsApi.list({ status: 'deleted', page_size: 200 });
+      assert.equal(trash.items.some((item) => item.id === asset.id), false,
+        'a restored asset must leave the recycle bin');
 
       const error = await expectStatus(
         ctx.assetsApi.restore(asset.id),
@@ -236,8 +275,22 @@ export const assetChecks = [
     name: 'DELETE /assets/:id?permanent=true erases the asset for good',
     async run(ctx) {
       const asset = ctx.state.asset;
+
+      // The recycle bin has to be emptyable: a trashed asset that can be
+      // brought back but never erased makes the bin fill up forever. The
+      // frontend drives the very same call the interface's purge button
+      // makes — `assetsApi.remove(id, true)`.
+      await ctx.assetsApi.remove(asset.id);
+      const trash = await ctx.assetsApi.list({ status: 'deleted', page_size: 200 });
+      assert.equal(trash.items.some((item) => item.id === asset.id), true,
+        'the asset must be in the recycle bin before it can be purged');
+
       await ctx.assetsApi.remove(asset.id, true);
       await expectStatus(ctx.assetsApi.get(asset.id), 404, 'a permanently deleted asset');
+
+      const afterPurge = await ctx.assetsApi.list({ status: 'deleted', page_size: 200 });
+      assert.equal(afterPurge.items.some((item) => item.id === asset.id), false,
+        'a purged asset must leave the recycle bin for good');
     },
   },
 ];

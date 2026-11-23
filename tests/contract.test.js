@@ -95,6 +95,8 @@ import {
   UNHANDLED_REJECTION_CASES,
   findUnhandledRejectionFixtureProblems,
 } from './lib/unhandled-rejection-fixtures.js';
+import { findRecycleBinProblems } from './lib/recycle-bin.js';
+import { RECYCLE_BIN_CASES, findRecycleBinFixtureProblems } from './lib/recycle-bin-fixtures.js';
 import { ERROR_SURFACE_CASES, findErrorSurfaceFixtureProblems } from './lib/error-surface-fixtures.js';
 import {
   MINIMUM_LINKS,
@@ -434,6 +436,36 @@ function runStaticLint() {
   console.log(
     'unhandled rejections OK — every awaited failure is caught ' +
       `(${UNHANDLED_REJECTION_CASES.length} fixtures)`,
+  );
+
+  // A promise the interface makes to the reader has to be a path that
+  // exists. The asset library says a deleted asset can be restored "from the
+  // recycle bin at any time" — so the library has to be able to list the
+  // trashed assets and to bring one back. It could not: the only page that
+  // called the restore endpoint was not even mounted on a route.
+  //
+  // The fixtures pin the rule in both directions first: a rule that stops
+  // reporting anything looks exactly like a rule that is working.
+  const recycleFixtureProblems = findRecycleBinFixtureProblems();
+  assert.deepEqual(
+    recycleFixtureProblems,
+    [],
+    `the recycle-bin rule mis-read a fixture:\n` +
+      recycleFixtureProblems.map((v) => `  - ${v}`).join('\n'),
+  );
+  const recycleProblems = findRecycleBinProblems({
+    repoRoot: REPO_ROOT,
+    file: path.join(SRC_DIR, 'pages', 'Library.tsx'),
+  });
+  assert.deepEqual(
+    recycleProblems,
+    [],
+    `recycle-bin lint failed (the page must be able to list the trashed assets ` +
+      `and to restore one):\n${recycleProblems.map((v) => `  - ${v}`).join('\n')}`,
+  );
+  console.log(
+    'recycle bin OK — the asset library can reach the trash, restore from it and empty it ' +
+      `(${RECYCLE_BIN_CASES.length} fixtures)`,
   );
 
   if (skippedLinks.length > 0) {

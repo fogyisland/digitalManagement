@@ -11,6 +11,7 @@ import {
   AppstoreOutlined,
   BarsOutlined,
   DeleteOutlined,
+  UndoOutlined,
 } from '@ant-design/icons';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { apiClient } from '@/api/client';
@@ -73,12 +74,18 @@ function buildQuery(params: {
   sourceTool?: string;
   page: number;
   pageSize: number;
+  /** The recycle bin — the one view where deleted assets show up. */
+  trash?: boolean;
 }): string {
   const search = new URLSearchParams();
   if (params.q) search.set('q', params.q);
   if (params.assetType) search.set('asset_type', params.assetType);
   if (params.categoryId) search.set('category_id', params.categoryId);
   if (params.sourceTool) search.set('source_tool', params.sourceTool);
+  // The recycle bin is the *only* place soft-deleted assets show up:
+  // `status=deleted` filters them in, while the default view hides them.
+  // `include_deleted=true` would mix both views together.
+  if (params.trash) search.set('status', 'deleted');
   search.set('page', String(params.page));
   search.set('page_size', String(params.pageSize));
   return `/assets?${search.toString()}`;
@@ -109,6 +116,7 @@ export default function Library(): JSX.Element {
   const [categoryId, setCategoryId] = useState<string | undefined>(undefined);
   const [sourceTool, setSourceTool] = useState<string | undefined>(undefined);
   const [view, setView] = useState<ViewMode>('grid');
+  const [trash, setTrash] = useState<boolean>(false);
   const [page, setPage] = useState<number>(1);
   const [pageSize, setPageSize] = useState<number>(24);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -128,7 +136,7 @@ export default function Library(): JSX.Element {
   );
 
   const assetsState = useApi<PageResponse<Asset>>(
-    buildQuery({ q: appliedQ, assetType, categoryId, sourceTool, page, pageSize }),
+    buildQuery({ q: appliedQ, assetType, categoryId, sourceTool, page, pageSize, trash }),
   );
 
   // Reset selection whenever the result set changes underneath us.
@@ -196,6 +204,131 @@ export default function Library(): JSX.Element {
     if (ok > 0) message.success(`已移入回收站 ${ok} 项`);
     if (failed > 0) message.warning(`${failed} 项删除失败`);
     await assetsState.reload();
+  };
+
+  /**
+   * Bring assets back out of the recycle bin.
+   *
+   * One asset at a time, like the delete above — the backend has no batch
+   * route. `Promise.allSettled` so a single refusal does not abort the rest,
+   * and the count is reported either way.
+   *
+   * When there is only one asset, the *reason* is reported instead of the
+   * count: "1 项恢复失败" tells a reader who restored one asset nothing at
+   * all about why it failed.
+   */
+  const performRestore = async (ids: string[]) => {
+    if (ids.length === 0) return;
+    const results = await Promise.allSettled(
+      ids.map((id) => assetsApi.restore(id)),
+    );
+    const ok = results.filter((r) => r.status === 'fulfilled').length;
+    const failed = ids.length - ok;
+    if (ok > 0) message.success(`已恢复 ${ok} 项`);
+    if (failed > 0) {
+      if (ids.length === 1) {
+        const reason = results.find((r) => r.status === 'rejected');
+        message.error(
+          describeError(
+            reason && reason.status === 'rejected' ? reason.reason : undefined,
+            '恢复失败',
+          ),
+        );
+      } else {
+        message.warning(`${failed} 项恢复失败`);
+      }
+    }
+    await assetsState.reload();
+  };
+
+  /**
+   * Erase an asset for good.
+   *
+   * Only the recycle bin offers this. Outside the bin the asset can still be
+   * moved there, so erasing it would throw away exactly what the bin exists
+   * to keep. The file goes with it — this is the one delete that is not
+   * reversible.
+   */
+  const performPurge = async (ids: string[]) => {
+    if (ids.length === 0) return;
+    const results = await Promise.allSettled(
+      ids.map((id) => assetsApi.remove(id, true)),
+    );
+    const ok = results.filter((r) => r.status === 'fulfilled').length;
+    const failed = ids.length - ok;
+    if (ok > 0) message.success(`已彻底删除 ${ok} 项`);
+    if (failed > 0) {
+      if (ids.length === 1) {
+        const reason = results.find((r) => r.status === 'rejected');
+        message.error(
+          describeError(
+            reason && reason.status === 'rejected' ? reason.reason : undefined,
+            '彻底删除失败',
+          ),
+        );
+      } else {
+        message.warning(`${failed} 项彻底删除失败`);
+      }
+    }
+    await assetsState.reload();
+  };
+
+  const onPurgeOne = (asset: Asset) => {
+    modal.confirm({
+      title: '彻底删除该资产？',
+      content: (
+        <span>
+          <Text>「{asset.title || asset.original_name}」将被永久删除。</Text>
+          <div style={{ marginTop: 6, color: tokens.color.textMuted }}>
+            文件会从磁盘上删除，这一步无法恢复。
+          </div>
+        </span>
+      ),
+      okText: '彻底删除',
+      cancelText: '取消',
+      okButtonProps: { danger: true },
+      onOk: () => performPurge([asset.id]),
+    });
+  };
+
+  const onPurgeSelected = () => {
+    if (selected.size === 0) return;
+    modal.confirm({
+      title: `彻底删除 ${selected.size} 项资产？`,
+      content: '所选资产将被永久删除，文件会从磁盘上删除，这一步无法恢复。',
+      okText: '全部彻底删除',
+      cancelText: '取消',
+      okButtonProps: { danger: true },
+      onOk: () => performPurge(Array.from(selected)),
+    });
+  };
+
+  const onRestoreOne = (asset: Asset) => {
+    modal.confirm({
+      title: '恢复该资产？',
+      content: (
+        <span>
+          <Text>「{asset.title || asset.original_name}」将回到资产库。</Text>
+          <div style={{ marginTop: 6, color: tokens.color.textMuted }}>
+            文件本来就没有被删除，恢复只是把状态改回来。
+          </div>
+        </span>
+      ),
+      okText: '恢复',
+      cancelText: '取消',
+      onOk: () => performRestore([asset.id]),
+    });
+  };
+
+  const onRestoreSelected = () => {
+    if (selected.size === 0) return;
+    modal.confirm({
+      title: `恢复 ${selected.size} 项资产？`,
+      content: '所选资产将回到资产库。',
+      okText: '全部恢复',
+      cancelText: '取消',
+      onOk: () => performRestore(Array.from(selected)),
+    });
   };
 
   const onDeleteOne = (asset: Asset) => {
@@ -297,7 +430,7 @@ export default function Library(): JSX.Element {
         title="资产库"
         subtitle={
           <>
-            共 {total.toLocaleString()} 项资产
+            共 {total.toLocaleString()} 项{trash ? '（回收站）' : '资产'}
             {selected.size > 0 && (
               <span style={{ color: tokens.color.accent, marginLeft: 8 }}>
                 · 已选 {selected.size}
@@ -307,14 +440,42 @@ export default function Library(): JSX.Element {
         }
         extra={
           <Space size="middle" wrap>
+            {/* The recycle bin. The delete dialog promises "可随时从回收站恢复",
+                so the path has to exist — otherwise the promise is a lie. */}
+            <Segmented
+              value={trash ? 'trash' : 'active'}
+              onChange={(v) => {
+                setTrash(v === 'trash');
+                setPage(1);
+                setSelected(new Set());
+              }}
+              options={[
+                { value: 'active', label: '活跃' },
+                { value: 'trash', label: '回收站' },
+              ]}
+            />
             {selected.size > 0 && (
-              <Button
-                danger
-                icon={<DeleteOutlined />}
-                onClick={onDeleteSelected}
-              >
-                删除选中 ({selected.size})
-              </Button>
+              <Space size="small" wrap>
+                <Button
+                  danger={!trash}
+                  icon={trash ? <UndoOutlined /> : <DeleteOutlined />}
+                  onClick={trash ? onRestoreSelected : onDeleteSelected}
+                >
+                  {trash ? `恢复选中 (${selected.size})` : `删除选中 (${selected.size})`}
+                </Button>
+                {/* In the recycle bin, erasing for good is the other half of
+                    restoring — a trash that can only be emptied by leaving
+                    the app is a trash nobody can empty. */}
+                {trash && (
+                  <Button
+                    danger
+                    icon={<DeleteOutlined />}
+                    onClick={onPurgeSelected}
+                  >
+                    彻底删除选中 ({selected.size})
+                  </Button>
+                )}
+              </Space>
             )}
             <Segmented
               value={view}
@@ -354,10 +515,18 @@ export default function Library(): JSX.Element {
           <Panel>
             <StateBlock
               status="empty"
-              title="没有匹配的资产"
-              description="调整筛选条件或清空搜索关键字后再试。"
+              title={trash ? '回收站是空的' : '没有匹配的资产'}
+              description={
+                trash
+                  ? '删除的资产会先落在这里，文件不会被删掉。'
+                  : '调整筛选条件或清空搜索关键字后再试。'
+              }
               action={
-                <Button onClick={onReset}>重置筛选</Button>
+                trash ? (
+                  <Button onClick={() => setTrash(false)}>回到资产库</Button>
+                ) : (
+                  <Button onClick={onReset}>重置筛选</Button>
+                )
               }
             />
           </Panel>
@@ -375,6 +544,8 @@ export default function Library(): JSX.Element {
                   onOpen={onOpen}
                   onDownload={onDownload}
                   onDelete={onDeleteOne}
+                  onRestore={trash ? onRestoreOne : undefined}
+                  onPurge={trash ? onPurgeOne : undefined}
                 />
               ))}
             </div>
@@ -389,6 +560,8 @@ export default function Library(): JSX.Element {
                   onOpen={onOpen}
                   onDownload={onDownload}
                   onDelete={onDeleteOne}
+                  onRestore={trash ? onRestoreOne : undefined}
+                  onPurge={trash ? onPurgeOne : undefined}
                 />
               ))}
             </Space>

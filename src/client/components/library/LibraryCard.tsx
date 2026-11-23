@@ -4,6 +4,7 @@ import {
   DownloadOutlined,
   FileImageOutlined,
   PlayCircleOutlined,
+  UndoOutlined,
 } from '@ant-design/icons';
 import type { Asset } from '@/types';
 import { tokens } from '@/theme/tokens';
@@ -20,6 +21,22 @@ export interface LibraryCardProps {
   onOpen: (id: string) => void;
   onDownload: (asset: Asset) => void;
   onDelete: (asset: Asset) => void;
+  /**
+   * The action that restores this asset from the recycle bin.
+   *
+   * When it is missing the card shows the delete button; when it is present
+   * the card shows the restore button instead — a trashed asset cannot be
+   * deleted again, it can only be restored or permanently removed.
+   */
+  onRestore?: (asset: Asset) => void;
+  /**
+   * The action that erases this asset for good.
+   *
+   * Only the recycle bin offers it: outside the bin the asset can still be
+   * moved to it, so erasing it there would throw away what the bin exists to
+   * keep.
+   */
+  onPurge?: (asset: Asset) => void;
 }
 
 /**
@@ -45,6 +62,8 @@ export default function LibraryCard({
   onOpen,
   onDownload,
   onDelete,
+  onRestore,
+  onPurge,
 }: LibraryCardProps): JSX.Element {
   const isVideo = asset.asset_type === 'video';
   const url = assetPreviewUrl(asset);
@@ -210,15 +229,33 @@ export default function LibraryCard({
               }}
             />
           </Tooltip>
-          <Tooltip title="删除">
+          {onPurge && (
+            <Tooltip title="彻底删除">
+              <Button
+                size="small"
+                danger
+                icon={<DeleteOutlined />}
+                aria-label={`彻底删除 ${title}`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onPurge(asset);
+                }}
+              />
+            </Tooltip>
+          )}
+          <Tooltip title={onRestore ? '恢复' : '删除'}>
             <Button
               size="small"
-              danger
-              icon={<DeleteOutlined />}
-              aria-label={`删除 ${title}`}
+              danger={!onRestore}
+              icon={onRestore ? <UndoOutlined /> : <DeleteOutlined />}
+              aria-label={onRestore ? `恢复 ${title}` : `删除 ${title}`}
               onClick={(e) => {
                 e.stopPropagation();
-                onDelete(asset);
+                if (onRestore) {
+                  onRestore(asset);
+                } else {
+                  onDelete(asset);
+                }
               }}
             />
           </Tooltip>
