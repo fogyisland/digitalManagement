@@ -35,6 +35,7 @@ const { superadminRequired } = require('../lib/auth');
 const { toTenant } = require('../lib/dto');
 const { asyncHandler } = require('../lib/http');
 const { writeAudit } = require('../lib/platform');
+const { emitTenantEvent } = require('../lib/tenant-events');
 const {
   createTenant,
   updateTenant,
@@ -83,6 +84,11 @@ function createTenantsRouter({ db }) {
         userId: req.user.id,
         ip: req.ip,
       });
+      // The tenant's own webhook endpoints hear about it. A tenant that was
+      // just created has none yet — so this is a no-op for a brand new
+      // tenant, and the first endpoint it gets will hear about everything
+      // after that.
+      await emitTenantEvent(db, 'tenant.created', created);
       return res.status(201).json(toTenant({ ...created, ...counts }));
     }),
   );
@@ -101,6 +107,7 @@ function createTenantsRouter({ db }) {
         userId: req.user.id,
         ip: req.ip,
       });
+      await emitTenantEvent(db, 'tenant.updated', updated);
       return res.json(toTenant({ ...updated, ...counts }));
     }),
   );

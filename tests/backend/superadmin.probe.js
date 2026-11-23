@@ -97,6 +97,33 @@ async function tenantOfRow(table, id) {
 }
 
 /**
+ * Run a query against the probe's schema, on its own connection.
+ *
+ * The probe's own connection is closed early on — the server owns it after
+ * that — so the late assertions open their own.
+ *
+ * @param {string} sql
+ * @param {any[]} [params]
+ * @returns {Promise<any[]>} the rows
+ */
+async function queryRows(sql, params = []) {
+  const mysql = require('mysql2/promise');
+  const connection = await mysql.createConnection({
+    host: DB_HOST,
+    port: DB_PORT,
+    user: DB_USER,
+    password: DB_PASSWORD,
+    database: SCHEMA,
+  });
+  try {
+    const [rows] = await connection.query(sql, params);
+    return rows;
+  } finally {
+    await connection.end();
+  }
+}
+
+/**
  * How much each tenant holds, read from the rows themselves.
  *
  * The registry's counts are checked against this, so the expectation cannot
@@ -842,6 +869,55 @@ async function main() {
     assert.equal(suspended.status, 200, 'a tenant must be updatable');
     assert.equal(suspended.body && suspended.body.name, 'Acme Corporation');
     assert.equal(suspended.body && suspended.body.status, 'suspended');
+
+    // The tenant's own webhook endpoints hear about the change.
+    //
+    // `tenant.created` and `tenant.updated` are in the vocabulary on both
+    // sides — the backend accepts them, the interface offers them — and
+    // nothing emitted them. A subscription the user could tick, and tick
+    // again, and never see fire.
+    //
+    // The delivery is fire-and-forget and the endpoint points at a dead
+    // port, so what is observed here is the **log row** the delivery
+    // reserves before it leaves. That row is what proves the event was
+    // emitted at all.
+    {
+      await queryRows(
+        'UPDATE webhook_endpoints SET events = ? WHERE id = ?',
+        ['asset.created,tenant.created,tenant.updated', 'hook-tenant-a'],
+      );
+      const renamed = await call('/api/v1/tenants/tenant-a', {
+        method: 'PUT',
+        headers: { ...json, ...auth },
+        body: JSON.stringify({ name: 'Tenant A Renamed' }),
+      });
+      assert.equal(renamed.status, 200, 'the rename must succeed');
+      // The dispatch reserves its log row before the request leaves, so the
+      // row is there as soon as the write returns.
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      const deliveries = await queryRows(
+        "SELECT event, tenant_id FROM webhook_logs WHERE event IN ('tenant.created','tenant.updated')",
+      );
+      assert.ok(
+        deliveries.length > 0,
+        'a tenant event must reach the tenant\'s own webhook endpoints',
+      );
+      assert.ok(
+        deliveries.every((row) => row.tenant_id === 'tenant-a'),
+        'a tenant event must go to that tenant\'s endpoints only — not to another tenant\'s',
+      );
+      assert.ok(
+        deliveries.some((row) => row.event === 'tenant.updated'),
+        'the rename must emit a tenant.updated',
+      );
+      // Put the name back, so the rest of the probe sees what it expects.
+      await call('/api/v1/tenants/tenant-a', {
+        method: 'PUT',
+        headers: { ...json, ...auth },
+        body: JSON.stringify({ name: 'Tenant A' }),
+      });
+      console.log('  a tenant event reaches the tenant\'s own endpoints   OK');
+    }
 
     // A suspended tenant's accounts stop working at once.
     const doomed = await call('/api/v1/tenants', {

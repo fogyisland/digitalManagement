@@ -29,6 +29,10 @@ const SUITES = [
   // the difference between a console that opens and one that does not.
   'tenant-counts.test.js',
   'webhook.test.js',
+  // The tenant events: `tenant.created` and `tenant.updated` are in the
+  // vocabulary and the interface offers them, so they have to fire — and
+  // they have to fire at the tenant's own endpoints, not at everyone's.
+  'tenant-events.test.js',
   'manifest.test.js',
   'manifest-startup.test.js',
   'webhook.smoke.js',
