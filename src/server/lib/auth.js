@@ -335,6 +335,39 @@ function superadminRequired(db) {
 }
 
 /**
+ * Middleware: accept a user access token **or** an API key.
+ *
+ * Some surfaces serve two kinds of reader. The manifest is the library's own
+ * listing: the person at the browser reads it with their session token, and
+ * an external system reads it with the API key it was issued. The two are
+ * different credentials for the same listing, and the route used to accept
+ * only the first — so the one credential a script can hold was turned away
+ * with a 401.
+ *
+ * The key carries its own tenant (`apiKeyRequired` sets the scope from the
+ * key's own row), so the listing stays scoped the same way it is for a
+ * person: the reader sees their tenant and nothing else.
+ *
+ * The key must carry the `read` scope. The listing is a read, and a key
+ * that may only write has no business reading one.
+ *
+ * @param {object} db
+ * @returns {import('express').RequestHandler}
+ */
+function authRequiredOrApiKey(db) {
+  const requireUser = authRequired(db);
+  const requireKey = apiKeyRequired(db, 'read');
+  return (req, res, next) => {
+    // The API key is the one that speaks with a header, so it is the one
+    // that is tried first — a request carrying both is answered as the key
+    // call it asked to be.
+    const hasKey = Boolean(req.headers['x-api-key'] || req.query.api_key);
+    if (hasKey) return requireKey(req, res, next);
+    return requireUser(req, res, next);
+  };
+}
+
+/**
  * Middleware: require a valid API key carrying the given scope.
  *
  * @param {object} db
@@ -401,6 +434,7 @@ module.exports = {
   adminRequired,
   superadminRequired,
   apiKeyRequired,
+  authRequiredOrApiKey,
   expiresAtOf,
   parseDateTime,
 };

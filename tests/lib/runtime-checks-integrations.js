@@ -374,6 +374,99 @@ export const integrationChecks = [
   },
 
   {
+    name: 'the manifest answers an API key — it is the external system\'s contract',
+    async run(ctx) {
+      // The manifest is the library's own listing, and the spec says it is
+      // there for the outside: "全部资产的清单索引，给外部系统用". An
+      // external system holds an API key — a user JWT is not something a
+      // script can carry.
+      //
+      // The route asked for a user token, so the one credential an external
+      // system can actually hold was turned away: 401. The listing was
+      // there and the reader had no way in.
+      const key = await ctx.apiKeysApi.create({
+        name: 'contract-manifest-key',
+        scopes: ['read'],
+      });
+
+      const read = await rawRequest(ctx.origin, 'GET', '/api/v1/manifest', {
+        headers: { 'x-api-key': key.key },
+      });
+      assert.equal(
+        read.status,
+        200,
+        `the manifest must answer an API key — got ${read.status}: ${JSON.stringify(read.body)}`,
+      );
+      assert.ok(Array.isArray(read.body.assets), 'the manifest must carry its assets');
+      assert.ok(typeof read.body.total === 'number', 'the manifest must carry a total');
+
+      // A key that may only write has no business reading a listing.
+      const writeOnly = await ctx.apiKeysApi.create({
+        name: 'contract-manifest-write-only',
+        scopes: ['write'],
+      });
+      const refused = await rawRequest(ctx.origin, 'GET', '/api/v1/manifest', {
+        headers: { 'x-api-key': writeOnly.key },
+      });
+      assert.equal(
+        refused.status,
+        403,
+        `a key without the read scope must be refused — got ${refused.status}`,
+      );
+
+      // And no credential at all is still no credential.
+      const anonymous = await rawRequest(ctx.origin, 'GET', '/api/v1/manifest');
+      assert.equal(
+        anonymous.status,
+        401,
+        `the manifest must refuse an anonymous call — got ${anonymous.status}`,
+      );
+
+      // And it stays a scoped listing: the key speaks for one tenant, so
+      // the manifest is that tenant's assets.
+      const rows = await queryTestDb(
+        ctx.dbName,
+        'SELECT DISTINCT tenant_id FROM assets WHERE status != \'deleted\'',
+      );
+      const keyTenant = await queryTestDb(
+        ctx.dbName,
+        'SELECT tenant_id FROM api_keys WHERE name = ?',
+        ['contract-manifest-key'],
+      );
+      assert.equal(keyTenant.length, 1, 'the key must be in the table');
+      const scope = await queryTestDb(
+        ctx.dbName,
+        'SELECT tenant_id FROM assets WHERE tenant_id = ? AND status != \'deleted\'',
+        [keyTenant[0].tenant_id],
+      );
+      const foreign = rows.filter((row) => row.tenant_id !== keyTenant[0].tenant_id);
+      for (const asset of read.body.assets) {
+        assert.equal(
+          asset.tenant_id,
+          keyTenant[0].tenant_id,
+          'the manifest must carry only the key\'s own tenant',
+        );
+      }
+      // Nothing of another tenant may leak through the listing.
+      if (foreign.length > 0) {
+        const foreignIds = await queryTestDb(
+          ctx.dbName,
+          'SELECT id FROM assets WHERE tenant_id != ? AND status != \'deleted\'',
+          [keyTenant[0].tenant_id],
+        );
+        const listed = new Set(read.body.assets.map((asset) => asset.id));
+        for (const foreign of foreignIds) {
+          assert.equal(
+            listed.has(foreign.id),
+            false,
+            'the manifest must not carry another tenant\'s asset',
+          );
+        }
+      }
+    },
+  },
+
+  {
     name: 'the chunked upload assembles the parts in index order',
     async run(ctx) {
       const payload = uniqueBytes('contract-chunked', CHUNK_SIZE + 17);

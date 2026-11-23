@@ -1267,8 +1267,15 @@ paths:
     get:
       tags: [系统]
       summary: 资产清单（整库）
-      description: 全部资产的清单索引，给外部系统用。分页返回，每页最多 200 条。
-      security: [{ bearerAuth: [] }]
+      description: |
+        全部资产的清单索引，给外部系统用。分页返回，每页最多 200 条。
+
+        两种凭据都能读这份清单：浏览器里的人用会话令牌，外部系统用它的
+        API Key（需要 `read` 权限）。API Key 自带租户，所以它读到的永远
+        只是自己租户的资产。
+      security:
+        - bearerAuth: []
+        - apiKeyAuth: []
       parameters:
         - name: page
           in: query

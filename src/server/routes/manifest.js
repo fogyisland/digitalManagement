@@ -27,7 +27,7 @@
  */
 
 const express = require('express');
-const { authRequired } = require('../lib/auth');
+const { authRequiredOrApiKey } = require('../lib/auth');
 const { isAllTenants } = require('../lib/tenant');
 const { safeParse, parsePositiveInt } = require('../lib/util');
 const { asyncHandler } = require('../lib/http');
@@ -42,7 +42,7 @@ const MAX_PAGE_SIZE = 200;
 function createManifestRouter({ db }) {
   const router = express.Router();
 
-  router.get('/manifest', authRequired(db), asyncHandler(async (req, res) => {
+  router.get('/manifest', authRequiredOrApiKey(db), asyncHandler(async (req, res) => {
     const scope = req.tenantScope;
     const page = parsePositiveInt(req.query.page, 1, 100000);
     const pageSize = parsePositiveInt(req.query.page_size, 20, MAX_PAGE_SIZE);
