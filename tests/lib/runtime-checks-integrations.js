@@ -37,6 +37,66 @@ const UNREACHABLE_URL = 'http://127.0.0.1:9/unreachable';
 /** @type {RuntimeCheck[]} */
 export const integrationChecks = [
   {
+    name: 'an ingest push leaves a row in the audit trail',
+    async run(ctx) {
+      // The admin paths write an audit row for every change they make. The
+      // ingest doors wrote none — so an asset that arrived through an API
+      // key, or a title that was changed through one, left no trace at all
+      // in the tenant's trail. The trail answered "what changed here?" and
+      // the answer was "nothing happened", which is a lie.
+      const key = await ctx.apiKeysApi.create({
+        name: 'contract-audit-key',
+        scopes: ['read', 'write', 'upload'],
+      });
+
+      const file = new File([uniqueBytes('contract-audit-asset', 256)], 'audit.png', {
+        type: 'image/png',
+      });
+      const form = new FormData();
+      form.append('files', file);
+      const uploaded = await fetch(`${ctx.origin}/api/ingest/v1/assets`, {
+        method: 'POST',
+        headers: { 'x-api-key': key.key },
+        body: form,
+      });
+      assert.equal(uploaded.status, 201, `the ingest must answer 201, got ${uploaded.status}`);
+      const asset = (await uploaded.json()).items[0];
+
+      const pushed = await fetch(`${ctx.origin}/api/ingest/v1/assets/${asset.id}/metadata`, {
+        method: 'POST',
+        headers: { 'x-api-key': key.key, 'content-type': 'application/json' },
+        body: JSON.stringify({ title: 'renamed by ingest' }),
+      });
+      assert.equal(pushed.status, 200, `the metadata push must answer 200, got ${pushed.status}`);
+
+      // The trail must show the change, and it must name the key that made
+      // it — an API key is the caller here, not a person.
+      const rows = await queryTestDb(
+        ctx.dbName,
+        'SELECT action, resource_type, resource_id, details FROM audit_logs WHERE resource_id = ?',
+        [asset.id],
+      );
+      assert.ok(rows.length > 0, 'an ingest push must leave a row in the audit trail');
+
+      const updated = rows.find((row) => row.action === 'asset.updated');
+      assert.ok(
+        updated,
+        `the trail must record the metadata change as asset.updated — got ${rows
+          .map((row) => row.action)
+          .join(', ')}`,
+      );
+      assert.equal(updated.resource_type, 'asset', 'the row must name what was changed');
+
+      const details = JSON.parse(updated.details || '{}');
+      assert.equal(
+        details.source,
+        'ingest',
+        'the row must say the change came through an ingest door',
+      );
+    },
+  },
+
+  {
     name: 'an ingest event reaches only the endpoints that subscribed to it',
     async run(ctx) {
       // An endpoint that subscribed to `asset.created` must not be handed

@@ -33,6 +33,7 @@ const { fetchRemoteFile } = require('../lib/net');
 const { safeParse, parseSeed } = require('../lib/util');
 const { asyncHandler } = require('../lib/http');
 const { nanoid } = require('nanoid');
+const { writeAudit } = require('../lib/audit');
 
 /** The statuses an ingest caller may set. */
 const INGEST_STATUSES = ['ready', 'processing', 'failed'];
@@ -54,6 +55,40 @@ function requestOrigin(req) {
   const proto = forwardedProto || req.protocol || 'http';
   const host = String(req.headers.host || '').trim();
   return host ? `${proto}://${host}` : '';
+}
+
+/**
+ * Record an ingest change in the tenant's audit trail.
+ *
+ * The admin doors write a row for every change they make, and the ingest
+ * doors wrote none — so an asset that arrived through an API key, or a
+ * title changed through one, left no trace in the trail at all. The trail
+ * answered "what changed here?" and the answer was "nothing happened",
+ * which is a lie.
+ *
+ * The caller is an API key, not a person: there is no user behind it. The
+ * key's own id goes into `user_id`, and the key's name into the details, so
+ * a reader can tell which integration made the change.
+ *
+ * @param {object} db
+ * @param {import('express').Request} req
+ * @param {{action: string, resourceType: string, resourceId?: string, details?: object}} entry
+ * @returns {Promise<void>}
+ */
+async function auditIngest(db, req, entry) {
+  const scope = req.tenantScope;
+  const key = req.apiKey;
+  await writeAudit(db, {
+    tenantId: scope ? scope.tenantId : '*',
+    userId: key ? key.id : null,
+    ip: req.ip,
+    ...entry,
+    details: {
+      ...(entry.details || {}),
+      source: 'ingest',
+      api_key: key ? key.name : null,
+    },
+  });
 }
 
 /**
@@ -125,6 +160,14 @@ function createIngestRouter({ db, uploader }) {
           tenantId,
           extra: uploadExtras(body),
         });
+        if (!result.duplicate) {
+          await auditIngest(db, req, {
+            action: 'asset.created',
+            resourceType: 'asset',
+            resourceId: result.asset.id,
+            details: { title: result.asset.title },
+          });
+        }
         return res
           .status(result.duplicate ? 200 : 201)
           .json({ items: [toAsset(result.asset)], count: 1 });
@@ -153,7 +196,15 @@ function createIngestRouter({ db, uploader }) {
           tenantId,
           extra: perFile,
         });
-        if (!result.duplicate) anyCreated = true;
+        if (!result.duplicate) {
+          anyCreated = true;
+          await auditIngest(db, req, {
+            action: 'asset.created',
+            resourceType: 'asset',
+            resourceId: result.asset.id,
+            details: { title: result.asset.title },
+          });
+        }
         items.push(toAsset(result.asset));
       }
       return res.status(anyCreated ? 201 : 200).json({ items, count: items.length });
@@ -206,6 +257,14 @@ function createIngestRouter({ db, uploader }) {
       }
 
       const updated = await findAssetById(db, req.tenantScope, asset.id);
+      // The trail records the change — the same `asset.updated` the admin
+      // path writes, with the details saying which door it came in by.
+      await auditIngest(db, req, {
+        action: 'asset.updated',
+        resourceType: 'asset',
+        resourceId: asset.id,
+        details: { title: updated.title },
+      });
       // An ingest that changed metadata is exactly what `asset.metadata_updated`
       // exists for; the admin path emits `asset.updated`.
       await require('../lib/assets').emitAssetEvent(db, 'asset.metadata_updated', updated);
@@ -293,7 +352,15 @@ function createIngestRouter({ db, uploader }) {
           tenantId: req.tenantScope.tenantId,
           extra: perFile,
         });
-        if (!result.duplicate) anyCreated = true;
+        if (!result.duplicate) {
+          anyCreated = true;
+          await auditIngest(db, req, {
+            action: 'asset.created',
+            resourceType: 'asset',
+            resourceId: result.asset.id,
+            details: { title: result.asset.title, job_id: jobId, source_tool: 'comfyui' },
+          });
+        }
         items.push(toAsset(result.asset));
       }
       return res.status(anyCreated ? 201 : 200).json({ items, count: items.length });
