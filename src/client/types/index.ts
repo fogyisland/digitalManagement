@@ -312,6 +312,8 @@ export interface PlatformAccount {
   status: UserStatus
   /** 账号所属的租户；平台超管是 `*`。 */
   tenant_id: string
+  /** 租户的名字；平台超管是 `null`。改动账号时后端才会带上。 */
+  tenant_name?: string | null
   last_login_at: string | null
   created_at: string
 }

@@ -44,7 +44,17 @@ function describe(entry: PlatformAuditEntry): string {
     return `${String(details.name ?? '')} · 状态 ${String(details.status ?? '')}`;
   }
   if (entry.action === 'platform.account.updated') {
-    return `${String(details.username ?? '')} · ${String(details.role ?? '')} · ${String(details.tenant_id ?? '')}`;
+    /**
+     * The tenant is named, not numbered.
+     *
+     * The trail is the record, and it holds the tenant's name as it was when
+     * the change happened. The id is the last resort — a name is what an
+     * operator reads.
+     */
+    const tenant = String(details.tenant_name ?? '');
+    const tenantId = String(details.tenant_id ?? '');
+    const where = tenant || (tenantId === '*' ? '平台' : tenantId);
+    return `${String(details.username ?? '')} · ${String(details.role ?? '')} · ${where}`;
   }
   return entry.details ?? '';
 }

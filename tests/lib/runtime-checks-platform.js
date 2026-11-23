@@ -163,6 +163,38 @@ export const platformChecks = [
         'the audit trail must name who did it',
       );
 
+      /**
+       * And it must name the tenant in words, not in its id.
+       *
+       * The audit page reads the trail and has no tenant registry of its own —
+       * the trail is the record, and a record that says `default` where a
+       * person's tenant name should be makes the operator read ids. The name
+       * is written when the change happens, so the trail keeps the name the
+       * tenant had at that moment.
+       */
+      const accountEntries = audit.items.filter(
+        (entry) => entry.action === 'platform.account.updated',
+      );
+      assert.ok(accountEntries.length > 0, 'the trail must hold the account change');
+      for (const entry of accountEntries) {
+        let details = {};
+        try {
+          details = JSON.parse(entry.details || '{}');
+        } catch {
+          assert.fail(`the account change must record readable details, got: ${entry.details}`);
+        }
+        if (details.tenant_id === '*') continue;
+        assert.equal(
+          typeof details.tenant_name,
+          'string',
+          'the account change must record the tenant name, not only its id',
+        );
+        assert.ok(
+          details.tenant_name.length > 0,
+          'the tenant name the trail records must not be empty',
+        );
+      }
+
       // The subject account is not wanted by the rest of the suite.
       await queryTestDb(ctx.dbName, 'DELETE FROM users WHERE id = ?', [SUBJECT_ID]);
 

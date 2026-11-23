@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Button, Input, Select, Table, Typography } from 'antd';
+import { App, Button, Input, Select, Table, Typography } from 'antd';
 import { ReloadOutlined, SearchOutlined } from '@ant-design/icons';
 import { platformApi } from '@/api/platform';
 import { tenantsApi } from '@/api/tenants';
 import { PageHeader, Panel, Pill, StateBlock } from '@/components/ui';
 import { tokens } from '@/theme/tokens';
 import { formatDate } from '@/utils/format';
-import { toError } from '@/utils/errors';
+import { toError, describeError } from '@/utils/errors';
 import { DEFAULT_PAGE_SIZE, clampPage, pageToOffset } from '@/utils/pagination';
 import type {
   PlatformRequest,
@@ -236,12 +236,22 @@ function TrafficChart({ buckets }: { buckets: PlatformTrafficBucket[] }): JSX.El
  * changed, this says what the instance was asked to do.
  */
 export default function Requests(): JSX.Element {
+  const { message } = App.useApp();
   const [hours, setHours] = useState(24);
   const [tenantId, setTenantId] = useState('');
   const [keyword, setKeyword] = useState('');
   const [statusClass, setStatusClass] = useState('');
 
   const [tenants, setTenants] = useState<Tenant[]>([]);
+  /**
+   * The tenant registry could not be read.
+   *
+   * The tenant names in the log come from that registry. When it fails to
+   * load, the raw id used to stand in for the name — and the reader saw
+   * `a1b2c3d4` where a tenant's name should be, with no word about it. An
+   * id is an internal handle, not something a person reads.
+   */
+  const [tenantsFailed, setTenantsFailed] = useState(false);
   const [report, setReport] = useState<PlatformTrafficReport | null>(null);
   const [rows, setRows] = useState<PlatformRequest[]>([]);
   const [total, setTotal] = useState(0);
@@ -292,20 +302,29 @@ export default function Requests(): JSX.Element {
       try {
         const response = await tenantsApi.list();
         setTenants(response.items);
-      } catch {
-        // The tenant list is only needed for the picker; the log itself still
-        // works without it.
+        setTenantsFailed(false);
+      } catch (e: unknown) {
+        // The log itself still works without the registry — but the tenant
+        // names in it do not, so the reader has to be told rather than shown
+        // a raw id.
+        setTenantsFailed(true);
+        message.error(describeError(e, '读取租户列表失败'));
       }
     })();
-  }, []);
+  }, [message]);
 
   const tenantName = useMemo(() => {
     const names = new Map(tenants.map((tenant) => [tenant.id, tenant.name]));
     return (id: string): string => {
       if (id === '*') return '平台';
-      return names.get(id) ?? id;
+      const name = names.get(id);
+      if (name) return name;
+      // The registry was read and this tenant is not in it — the id is the
+      // only thing there is to say. But the registry was *not* read, so the
+      // id says nothing at all.
+      return tenantsFailed ? '租户名读取失败' : id;
     };
-  }, [tenants]);
+  }, [tenants, tenantsFailed]);
 
   const summary = report?.summary;
 

@@ -190,6 +190,14 @@ async function updateAccount(db, userId, change = {}) {
   // administrator always sits there, and everybody else sits in a real one.
   let tenantId = row.tenant_id;
   if (change.tenant_id !== undefined) tenantId = String(change.tenant_id);
+  /**
+   * The tenant's name, read at the moment the change happens.
+   *
+   * The audit trail is the record, and the platform console reads it without a
+   * tenant registry of its own — so the name goes into the record. An id is
+   * an internal handle; a name is what an operator reads.
+   */
+  let tenantName = null;
   if (role === SUPERADMIN_ROLE) {
     tenantId = ALL_TENANTS;
   } else {
@@ -206,6 +214,7 @@ async function updateAccount(db, userId, change = {}) {
         { status: 400, code: 'NO_SUCH_TENANT' },
       );
     }
+    tenantName = tenant.name;
   }
 
   const isActive = change.status === undefined
@@ -224,6 +233,7 @@ async function updateAccount(db, userId, change = {}) {
     role,
     status: isActive ? 'active' : 'disabled',
     tenant_id: tenantId,
+    tenant_name: tenantName,
     last_login_at: row.last_login_at,
     created_at: row.created_at,
   };

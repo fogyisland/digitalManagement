@@ -87,6 +87,7 @@ function createPlatformRouter({ db }) {
           username: updated.username,
           role: updated.role,
           tenant_id: updated.tenant_id,
+          tenant_name: updated.tenant_name,
           status: updated.status,
         },
         userId: req.user.id,

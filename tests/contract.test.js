@@ -126,6 +126,11 @@ import {
 } from './lib/user-filter-fixtures.js';
 import { findPagedListProblems } from './lib/paged-list.js';
 import { PAGED_LIST_CASES, findPagedListFixtureProblems } from './lib/paged-list-fixtures.js';
+import { findTenantNameProblems } from './lib/tenant-name.js';
+import {
+  TENANT_NAME_CASES,
+  findTenantNameFixtureProblems,
+} from './lib/tenant-name-fixtures.js';
 import { findPersistedPreferenceProblems } from './lib/persisted-preference.js';
 import {
   PERSISTED_PREFERENCE_CASES,
@@ -714,6 +719,33 @@ function runStaticLint() {
   console.log(
     'user filters OK — the user directory can narrow by role and status, as the backend allows ' +
       `(${USER_FILTER_CASES.length} fixtures)`,
+  );
+
+  // The platform pages show a tenant to a person, and a person reads a name,
+  // not an id. The account directory and the traffic log used to fall back to
+  // the raw id when the tenant registry could not be read — and said nothing,
+  // so a failed read looked exactly like a tenant whose name was `a1b2c3d4`.
+  // The audit page printed the id straight from the record.
+  //
+  // The fixtures pin the rule in both directions first: a rule that stops
+  // reporting anything looks exactly like a rule that is working.
+  const tenantNameFixtureProblems = findTenantNameFixtureProblems();
+  assert.deepEqual(
+    tenantNameFixtureProblems,
+    [],
+    `the tenant-name rule mis-read a fixture:\n` +
+      tenantNameFixtureProblems.map((v) => `  - ${v}`).join('\n'),
+  );
+  const tenantNameProblems = findTenantNameProblems({ repoRoot: REPO_ROOT });
+  assert.deepEqual(
+    tenantNameProblems,
+    [],
+    `tenant-name lint failed (a tenant is shown to a person, and a person reads a name):\n` +
+      tenantNameProblems.map((v) => `  - ${v}`).join('\n'),
+  );
+  console.log(
+    'tenant names OK — the platform pages show a tenant by name, and say when the name could not ' +
+      `be read (${TENANT_NAME_CASES.length} fixtures)`,
   );
 
   // A list that says how many rows there are has to let the reader reach

@@ -41,6 +41,16 @@ export default function Accounts(): JSX.Element {
   const [accounts, setAccounts] = useState<PlatformAccount[]>([]);
   const [total, setTotal] = useState(0);
   const [tenants, setTenants] = useState<Tenant[]>([]);
+  /**
+   * The tenant registry could not be read.
+   *
+   * The tenant names in the directory come from that registry. When it fails
+   * to load, the raw id used to stand in for the name — and the reader saw
+   * `a1b2c3d4` where a tenant's name should be, with no word about it. An
+   * id is an internal handle, not something a person reads; saying the read
+   * failed is the honest answer.
+   */
+  const [tenantsFailed, setTenantsFailed] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<Error | undefined>();
   const [keyword, setKeyword] = useState('');
@@ -89,20 +99,29 @@ export default function Accounts(): JSX.Element {
       try {
         const response = await tenantsApi.list();
         setTenants(response.items);
-      } catch {
-        // The tenant list is only needed for the picker; the directory itself
-        // still works without it.
+        setTenantsFailed(false);
+      } catch (e: unknown) {
+        // The directory itself still works without the registry — but the
+        // tenant names in it do not, so the reader has to be told rather than
+        // shown a raw id.
+        setTenantsFailed(true);
+        message.error(describeError(e, '读取租户列表失败'));
       }
     })();
-  }, []);
+  }, [message]);
 
   const tenantName = useMemo(() => {
     const names = new Map(tenants.map((tenant) => [tenant.id, tenant.name]));
     return (id: string): string => {
       if (id === '*') return '平台（不属于任何租户）';
-      return names.get(id) ?? id;
+      const name = names.get(id);
+      if (name) return name;
+      // The registry was read and this tenant is not in it — the id is the
+      // only thing there is to say. But the registry was *not* read, so the
+      // id says nothing at all.
+      return tenantsFailed ? '租户名读取失败' : id;
     };
-  }, [tenants]);
+  }, [tenants, tenantsFailed]);
 
   const openEdit = (account: PlatformAccount): void => {
     setEditing(account);
