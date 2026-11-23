@@ -101,6 +101,32 @@ function resolveInside(storageDir, relativePath) {
 }
 
 /**
+ * Decode the path a storage request names.
+ *
+ * The path arrives percent-encoded — a file name may hold a character that
+ * cannot be typed into a URL — and `decodeURIComponent` throws a `URIError`
+ * on a malformed escape: `%ZZ`, a bare `%`, a truncated UTF-8 sequence.
+ *
+ * That throw used to happen inside the handler, with no status attached, so
+ * the global error handler saw a 500. A 500 says "the server is broken"; a
+ * malformed path says the opposite — the caller asked for something that is
+ * not a path, and nothing else is wrong. So it is a 400.
+ *
+ * @param {string} raw the path as it came out of the request
+ * @returns {string} the decoded path, without its leading slashes
+ * @throws {Error & {status: number}} 400 when the path is malformed
+ */
+function decodeStoragePath(raw) {
+  let decoded;
+  try {
+    decoded = decodeURIComponent(String(raw || ''));
+  } catch (error) {
+    throw Object.assign(new Error('The path is malformed'), { status: 400 });
+  }
+  return decoded.replace(/^\/+/, '');
+}
+
+/**
  * @param {{db: object}} deps
  * @returns {import('express').Router}
  */
@@ -143,7 +169,7 @@ function createStorageRouter({ db }) {
   router.get(
     '/*',
     asyncHandler(async (req, res) => {
-      const relativePath = decodeURIComponent(req.params[0] || '').replace(/^\/+/, '');
+      const relativePath = decodeStoragePath(req.params[0]);
       const segments = relativePath.split('/').filter(Boolean);
       if (segments.length !== 2) {
         return res.status(404).json({ detail: 'Not found' });
@@ -263,3 +289,4 @@ module.exports.FILE_KINDS = FILE_KINDS;
 module.exports.assetIdOf = assetIdOf;
 module.exports.contentTypeFor = contentTypeFor;
 module.exports.resolveInside = resolveInside;
+module.exports.decodeStoragePath = decodeStoragePath;

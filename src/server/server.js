@@ -44,6 +44,8 @@ const { createRequestLogger, pruneRequestLogs } = require('./lib/request-log');
 const { allowedOrigins, refreshSettings } = require('./lib/platform-settings');
 const { mountDocs } = require('./lib/openapi');
 const { asyncHandler } = require('./lib/http');
+const { errorBody } = require('./lib/error-response');
+const { startSweep } = require('./lib/sweeps');
 const { replayPendingManifestWrites, writeManifestIndex } = require('./lib/manifest');
 
 const createAuthRouter = require('./routes/auth');
@@ -145,34 +147,25 @@ const ready = (async () => {
   // An upload session that is never completed keeps its chunks on disk. The
   // sessions that ran out of time are reclaimed at boot and then every few
   // minutes, so an abandoned upload does not fill the disk.
-  const sweepUploads = async () => {
-    try {
-      await reapExpiredUploadSessions(db, config.storageDir);
-    } catch (error) {
-      console.warn('[upload] session sweep failed', error.message);
-    }
-  };
-  await sweepUploads();
-  const sweepTimer = setInterval(sweepUploads, UPLOAD_SESSION_SWEEP_MS);
-  // The timer must not hold the process open on its own.
-  if (typeof sweepTimer.unref === 'function') sweepTimer.unref();
+  await startSweep({
+    label: 'upload',
+    intervalMs: UPLOAD_SESSION_SWEEP_MS,
+    sweep: () => reapExpiredUploadSessions(db, config.storageDir),
+  });
 
   // The request log grows by one row per API call. The rows that fell out of
   // the retention window are dropped at boot and then every hour, so the log
   // cannot fill the disk on its own.
-  const sweepRequestLog = async () => {
-    try {
+  await startSweep({
+    label: 'request-log',
+    intervalMs: REQUEST_LOG_SWEEP_MS,
+    sweep: async () => {
       const dropped = await pruneRequestLogs(db, config.requestLogRetentionDays);
       if (dropped > 0) {
         console.log(`[request-log] dropped ${dropped} row(s) past the retention window`);
       }
-    } catch (error) {
-      console.warn('[request-log] the sweep failed:', error.message);
-    }
-  };
-  await sweepRequestLog();
-  const requestLogTimer = setInterval(sweepRequestLog, REQUEST_LOG_SWEEP_MS);
-  if (typeof requestLogTimer.unref === 'function') requestLogTimer.unref();
+    },
+  });
 
   // The schema exists now, so the request log has a table to write into.
   requestLogReady = true;
@@ -236,7 +229,10 @@ app.get('/api/health/ready', asyncHandler(async (_req, res) => {
     await db.prepare('SELECT 1 AS x').get();
     return res.json({ status: 'ready', db: 'ok' });
   } catch (error) {
-    return res.status(503).json({ status: 'not-ready', db: 'error', detail: error.message });
+    // The probe is unauthenticated, so it publishes nothing about the
+    // internals: a database error's message names the schema and the table.
+    console.error('[health] the database is not answering:', error);
+    return res.status(503).json({ status: 'not-ready', db: 'error' });
   }
 }));
 
@@ -387,9 +383,12 @@ app.use((err, _req, res, _next) => {
   // its name in the response. A caller that has to branch on the reason (the
   // platform administrator's write path does) cannot read it out of a
   // sentence.
-  const body = { detail: err.message || 'Internal error' };
-  if (err.code) body.code = err.code;
-  res.status(status).json(body);
+  //
+  // Anything else is answered with a plain refusal. A database error's
+  // message names the schema, the table and the column, and that is not
+  // something the API publishes to whoever happens to trigger it — see
+  // `lib/error-response.js`. The real reason is in the log above.
+  res.status(status).json(errorBody(err));
 });
 
 // --- Startup: the manifest index is written as part of `ready` --------------

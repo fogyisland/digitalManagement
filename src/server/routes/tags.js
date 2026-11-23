@@ -23,6 +23,7 @@ const { slugify } = require('../lib/util');
 const { isAllTenants, resolveWriteTenant } = require('../lib/tenant');
 const { auditAction } = require('../lib/audit');
 const { asyncHandler } = require('../lib/http');
+const { databaseErrorBody } = require('../lib/error-response');
 
 /**
  * @param {{db: object}} deps
@@ -62,7 +63,10 @@ function createTagsRouter({ db }) {
           description || null,
         );
     } catch (e) {
-      return res.status(400).json({ detail: e.message });
+      // A duplicate slug is the caller's mistake and the driver says which
+      // value was taken. Anything else is the server's, and its message
+      // names the schema — so it is not published.
+      return res.status(400).json(databaseErrorBody(e));
     }
     const row = await db
       .prepare('SELECT * FROM tags WHERE id = ? AND tenant_id = ?')

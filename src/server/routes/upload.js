@@ -295,7 +295,14 @@ function createUploadRouter({ db }) {
         out.end((error) => (error ? reject(error) : resolve()));
       });
     } catch (e) {
-      return res.status(e.status || 500).json({ detail: e.message });
+      // A missing chunk is the caller's mistake and the message says which
+      // one. A filesystem failure is the server's, and its message carries
+      // the server's directory layout — so it is not published.
+      if (e && e.status === 400) {
+        return res.status(400).json({ detail: e.message });
+      }
+      console.error('[upload] could not merge the chunks:', e);
+      return res.status(500).json({ detail: 'Internal error' });
     }
 
     const result = await processUpload({

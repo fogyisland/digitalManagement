@@ -24,6 +24,7 @@ const { parsePositiveInt } = require('../lib/util');
 const { isAllTenants, resolveWriteTenant } = require('../lib/tenant');
 const { auditAction } = require('../lib/audit');
 const { asyncHandler } = require('../lib/http');
+const { databaseErrorBody } = require('../lib/error-response');
 
 const ROLES = ['admin', 'editor', 'viewer'];
 const MIN_PASSWORD_LENGTH = 6;
@@ -132,7 +133,10 @@ function createUsersRouter({ db }) {
           safeRole,
         );
     } catch (e) {
-      return res.status(400).json({ detail: e.message });
+      // A username that is taken is the caller's mistake and the driver says
+      // which value was taken. Anything else is the server's, and its message
+      // names the schema — so it is not published.
+      return res.status(400).json(databaseErrorBody(e));
     }
     const row = await db
       .prepare('SELECT * FROM users WHERE id = ? AND tenant_id = ?')

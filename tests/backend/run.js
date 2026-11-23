@@ -19,6 +19,10 @@ const { spawn } = require('node:child_process');
 const SUITES = [
   'env-file.test.js',
   'audit.test.js',
+  // A malformed URL is the caller's mistake, and a database error is the
+  // server's: neither one may be answered with a 500 that names the schema.
+  'storage-path.test.js',
+  'error-response.test.js',
   'net-size-limit.test.js',
   // A tenant's counts cost one query and only count what the interface
   // shows — the registry walks the tenants, so a per-tenant query each is
