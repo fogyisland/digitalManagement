@@ -308,7 +308,11 @@ async function pruneRequestLogs(db, retentionDays = DEFAULT_RETENTION_DAYS) {
   const result = await db
     .prepare('DELETE FROM request_logs WHERE created_at < DATE_SUB(NOW(), INTERVAL ? DAY)')
     .run(days);
-  return Number(result && result.affectedRows) || 0;
+  // The database facade's `run()` answers `{ changes, lastInsertRowid }` —
+  // there is no `affectedRows` on it. Reading `affectedRows` here made the
+  // sweep report zero rows dropped no matter how many it had deleted, so the
+  // operator never saw the line that says the sweep is working.
+  return Number(result && result.changes) || 0;
 }
 
 module.exports = {

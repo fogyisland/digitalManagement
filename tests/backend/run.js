@@ -23,6 +23,9 @@ const SUITES = [
   'manifest-startup.test.js',
   'webhook.smoke.js',
   'init.test.js',
+  // The request log's retention sweep: it has to say how many rows it
+  // dropped, or the operator never sees it working.
+  'request-log.test.js',
   'server.test.js',
   // The platform administrator's write path: a write has to name a concrete
   // tenant, and the `X-Tenant` header is not a way out of one.
