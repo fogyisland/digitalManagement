@@ -39,6 +39,13 @@ dotenv.config({ path: path.join(REPO_ROOT, '.env') });
  *
  * `location` is a plain object on purpose: the client's 401 handler assigns
  * `location.href`, and in a browser that would navigate. Here it must not.
+ *
+ * `window` is here for zustand's `persist` middleware: it reads
+ * `window.localStorage` (`createJSONStorage(() => window.localStorage)`),
+ * not the bare global. Without a `window`, `persist` finds no storage at
+ * all and quietly stops writing — the preference looks fine in the store
+ * and never reaches disk, which is exactly the failure this harness has to
+ * be able to see.
  */
 export function installBrowserGlobals() {
   const store = new Map();
@@ -55,6 +62,14 @@ export function installBrowserGlobals() {
     },
   };
   globalThis.location = { pathname: '/', href: '' };
+  globalThis.window = globalThis.window ?? {
+    localStorage: globalThis.localStorage,
+    location: globalThis.location,
+    // zustand's `persist` subscribes to the storage event to sync across
+    // tabs. A no-op listener is enough: nothing here has a second tab.
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  };
 }
 
 /**
@@ -450,6 +465,7 @@ export async function loadFrontendApis(srcDir) {
     tenantWrite,
     chunkedUpload,
     pagination,
+    appStore,
   ] =
     await Promise.all([
       importFrontendModule(srcDir, 'api/client.ts'),
@@ -472,6 +488,7 @@ export async function loadFrontendApis(srcDir) {
       importFrontendModule(srcDir, 'hooks/useTenantWrite.ts'),
       importFrontendModule(srcDir, 'hooks/useChunkedUpload.ts'),
       importFrontendModule(srcDir, 'utils/pagination.ts'),
+      importFrontendModule(srcDir, 'stores/appStore.ts'),
     ]);
 
   return {
@@ -521,6 +538,9 @@ export async function loadFrontendApis(srcDir) {
     },
     // The tenant context store — the piece the UI picks a tenant through.
     tenantStore: tenantStore.useTenantStore,
+    // The instance-wide preferences — the sidebar's collapsed state, kept
+    // in localStorage so it survives a reload.
+    appStore: appStore.useAppStore,
     // The import / job helpers live outside the `assetsApi` object — they are
     // standalone functions in the same module.
     importUrlByUrl: assets.importUrlByUrl,

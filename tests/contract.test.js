@@ -99,6 +99,11 @@ import { findRecycleBinProblems } from './lib/recycle-bin.js';
 import { RECYCLE_BIN_CASES, findRecycleBinFixtureProblems } from './lib/recycle-bin-fixtures.js';
 import { findPagedListProblems } from './lib/paged-list.js';
 import { PAGED_LIST_CASES, findPagedListFixtureProblems } from './lib/paged-list-fixtures.js';
+import { findPersistedPreferenceProblems } from './lib/persisted-preference.js';
+import {
+  PERSISTED_PREFERENCE_CASES,
+  findPersistedPreferenceFixtureProblems,
+} from './lib/persisted-preference-fixtures.js';
 import { ERROR_SURFACE_CASES, findErrorSurfaceFixtureProblems } from './lib/error-surface-fixtures.js';
 import { findSilentFailureProblems } from './lib/silent-failure.js';
 import {
@@ -544,6 +549,38 @@ function runStaticLint() {
   console.log(
     'paged lists OK — every list that reports a total can be paged through ' +
       `(${PAGED_LIST_CASES.length} fixtures)`,
+  );
+
+  // A preference that is written down and never read back is a preference
+  // the reader does not have. The sidebar's collapsed state had been
+  // sitting in localStorage since the app store was written — and nothing
+  // in the interface ever read it, so collapsing the sidebar was forgotten
+  // the moment the page reloaded.
+  //
+  // The fixtures pin the rule in both directions first: a rule that stops
+  // reporting anything looks exactly like a rule that is working.
+  const persistedFixtureProblems = findPersistedPreferenceFixtureProblems();
+  assert.deepEqual(
+    persistedFixtureProblems,
+    [],
+    `the persisted-preference rule mis-read a fixture:\n` +
+      persistedFixtureProblems.map((v) => `  - ${v}`).join('\n'),
+  );
+  const persistedProblems = findPersistedPreferenceProblems({
+    repoRoot: REPO_ROOT,
+    srcDir: SRC_DIR,
+    storeFile: path.join('stores', 'appStore.ts'),
+    storeName: 'useAppStore',
+  });
+  assert.deepEqual(
+    persistedProblems,
+    [],
+    `persisted-preference lint failed (a stored preference has to be read back):\n` +
+      persistedProblems.map((v) => `  - ${v}`).join('\n'),
+  );
+  console.log(
+    'persisted preferences OK — every stored preference is read back ' +
+      `(${PERSISTED_PREFERENCE_CASES.length} fixtures)`,
   );
 
   // A failed request has to *look* failed. `useApi` turns a failure into

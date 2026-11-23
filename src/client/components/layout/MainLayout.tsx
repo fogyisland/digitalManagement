@@ -33,6 +33,7 @@ import {
 } from '@ant-design/icons';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuthStore } from '@/stores/authStore';
+import { useAppStore } from '@/stores/appStore';
 import TenantSelect from '@/components/layout/TenantSelect';
 import { tokens } from '@/theme/tokens';
 
@@ -234,7 +235,29 @@ export default function MainLayout(): JSX.Element {
   // belongs to exactly one tenant and never chooses.
   const isSuperadmin = user?.role === 'superadmin';
 
-  const [collapsed, setCollapsed] = useState(false);
+  /**
+   * 侧边栏收起的状态住在 store 里，不住在这里。
+   *
+   * 以前这里是自己的 `useState`：读者收起侧边栏，刷新一下页面，它又展开
+   * 了——因为收起的这件事只活在那一次渲染里。而 `stores/appStore.ts` 早
+   * 就把这个偏好写进 localStorage 了，只是**没有人读它**：写下来的东西
+   * 没人看，等于没写。
+   *
+   * 现在读的就是那份写下来的东西，所以读者收起侧边栏，刷新一下，它还
+   * 收着。
+   */
+  const storedCollapsed = useAppStore((s) => s.sidebarCollapsed);
+  const setStoredCollapsed = useAppStore((s) => s.setSidebarCollapsed);
+
+  /**
+   * 窄窗口里侧边栏自己收起——那是**窗口**的事，不是读者的偏好。
+   *
+   * 所以它不写进 store：读者在宽窗口里特意收起侧边栏，然后不小心把
+   * 窗口拖窄了一点，偏好就被覆盖了——下次在宽窗口里打开，它又展开了。
+   * 窄屏的收起只活在这一次会话里。
+   */
+  const [narrow, setNarrow] = useState(false);
+  const collapsed = narrow || storedCollapsed;
   // Every group starts open: the sidebar only holds seven entries, and
   // making the user click a group to discover "资产库" is pure friction.
   const [openKeys, setOpenKeys] = useState<string[]>(
@@ -319,7 +342,15 @@ export default function MainLayout(): JSX.Element {
     { key: 'logout', icon: <LogoutOutlined />, label: '退出登录', danger: true, onClick: onLogout },
   ];
 
-  const toggleCollapsed = useCallback(() => setCollapsed((c) => !c), []);
+  /**
+   * 读者自己收起或展开——这是**偏好**，所以要写下来。
+   */
+  const toggleCollapsed = useCallback(() => {
+    setStoredCollapsed(!storedCollapsed);
+    // The reader's choice overrides the window's: a wide window means the
+    // sidebar shows even if the reader had it away.
+    setNarrow(false);
+  }, [storedCollapsed, setStoredCollapsed]);
 
   return (
     <Layout style={{ minHeight: '100vh', background: tokens.color.bg }}>
@@ -328,8 +359,12 @@ export default function MainLayout(): JSX.Element {
         collapsedWidth={0}
         collapsible
         collapsed={collapsed}
-        onCollapse={setCollapsed}
-        onBreakpoint={(broken) => setCollapsed(broken)}
+        onCollapse={(next) => {
+          // The sider collapses itself when the window narrows. That is the
+          // window's doing, so it must not overwrite what the reader chose.
+          setNarrow(next);
+        }}
+        onBreakpoint={(broken) => setNarrow(broken)}
         breakpoint="lg"
         theme="dark"
         trigger={null}

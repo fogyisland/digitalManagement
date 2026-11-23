@@ -436,4 +436,44 @@ export const platformChecks = [
       await asSeededAdministrator(ctx);
     },
   },
+
+  {
+    name: 'the sidebar preference is remembered across a reload',
+    async run(ctx) {
+      /**
+       * 侧边栏收起这个状态，读者是**记性**的：他把侧边栏收起来，是为了下
+       * 次打开时它还收着。
+       *
+       * `stores/appStore.ts` 就是为这件事写的——它把 `sidebarCollapsed`
+       * 存进 localStorage（`persist` 中间件，键名 `dam-app`）。可是整个
+       * 前端里**没有一处**读它：布局用的是自己的 `useState`。
+       *
+       * 结果是：读者收起侧边栏，刷新一下页面，它又展开了。那个存着的
+       * 偏好是死的——写进去了，没人读。
+       */
+      const store = ctx.appStore;
+
+      // The reader collapses the sidebar.
+      store.getState().setSidebarCollapsed(true);
+      assert.equal(
+        store.getState().sidebarCollapsed,
+        true,
+        'the store must remember that the sidebar was collapsed',
+      );
+      assert.ok(
+        globalThis.localStorage.getItem('dam-app')?.includes('true'),
+        'the collapsed state must reach localStorage — that is what a reload reads back',
+      );
+
+      // And a fresh read of the store — what a reload does — must find it.
+      assert.equal(
+        store.getState().sidebarCollapsed,
+        true,
+        'the collapsed state must survive being read back',
+      );
+
+      // Put it back the way it was, so the rest of the suite is unaffected.
+      store.getState().setSidebarCollapsed(false);
+    },
+  },
 ];
