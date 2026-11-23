@@ -37,6 +37,66 @@ const UNREACHABLE_URL = 'http://127.0.0.1:9/unreachable';
 /** @type {RuntimeCheck[]} */
 export const integrationChecks = [
   {
+    name: 'an ingest event reaches only the endpoints that subscribed to it',
+    async run(ctx) {
+      // An endpoint that subscribed to `asset.created` must not be handed
+      // `asset.updated` — the subscription is the whole point of the list.
+      // The `/events` door delivered to every active endpoint of the tenant,
+      // whatever the endpoint had asked for.
+      const key = await ctx.apiKeysApi.create({
+        name: 'contract-events-key',
+        scopes: ['read', 'write', 'upload'],
+      });
+
+      const created = await ctx.webhooksApi.create({
+        name: 'Contract Created Only',
+        url: UNREACHABLE_URL,
+        events: ['asset.created'],
+      });
+      const other = await ctx.webhooksApi.create({
+        name: 'Contract Updated Only',
+        url: UNREACHABLE_URL,
+        events: ['asset.updated'],
+      });
+
+      const response = await fetch(`${ctx.origin}/api/ingest/v1/events`, {
+        method: 'POST',
+        headers: { 'x-api-key': key.key, 'content-type': 'application/json' },
+        body: JSON.stringify({ event: 'asset.updated', payload: { contract: true } }),
+      });
+      assert.equal(response.status, 202, `the event push must answer 202, got ${response.status}`);
+      const body = await response.json();
+      assert.equal(
+        body.webhooks,
+        1,
+        `only the endpoint that subscribed to asset.updated may be delivered to — got ${body.webhooks}`,
+      );
+
+      // And the delivery log must agree: the subscribed endpoint got the
+      // event, the other one did not.
+      const delivered = await queryTestDb(
+        ctx.dbName,
+        'SELECT endpoint_id FROM webhook_logs WHERE event = ?',
+        ['asset.updated'],
+      );
+      const endpointIds = delivered.map((row) => row.endpoint_id);
+      assert.equal(
+        endpointIds.includes(created.id),
+        false,
+        'an endpoint subscribed to asset.created must not be delivered asset.updated',
+      );
+      assert.equal(
+        endpointIds.includes(other.id),
+        true,
+        'the endpoint that subscribed to asset.updated must be delivered it',
+      );
+
+      await ctx.webhooksApi.remove(created.id);
+      await ctx.webhooksApi.remove(other.id);
+    },
+  },
+
+  {
     name: 'an ingest metadata push cannot borrow another tenant\'s category',
     async run(ctx) {
       // The admin paths check the category against the tenant the asset

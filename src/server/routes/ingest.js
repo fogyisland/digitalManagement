@@ -333,6 +333,7 @@ function createIngestRouter({ db, uploader }) {
       // An event the vocabulary knows is also delivered to the tenant's
       // webhooks, so a receiver does not have to poll the audit log.
       const { WEBHOOK_EVENTS, dispatch } = require('../lib/webhook');
+      const { endpointSubscribesTo } = require('../lib/assets');
       let delivered = 0;
       if (WEBHOOK_EVENTS.includes(event)) {
         const endpoints = await db
@@ -341,6 +342,11 @@ function createIngestRouter({ db, uploader }) {
           )
           .all(req.tenantScope.tenantId);
         for (const endpoint of endpoints) {
+          // The subscription list is the whole point of the list: an
+          // endpoint that asked for `asset.created` is not handed
+          // `asset.updated`. An endpoint with no list at all wants
+          // everything — see `endpointSubscribesTo`.
+          if (!endpointSubscribesTo(endpoint.events, event)) continue;
           delivered += 1;
           dispatch(db, endpoint, event, payload === null ? {} : payload).catch((error) => {
             console.warn('[ingest] webhook dispatch failed', {
