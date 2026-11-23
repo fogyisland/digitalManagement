@@ -1,0 +1,123 @@
+'use strict';
+
+/**
+ * The MCP tool catalogue — every tool, what it is called, what it does, and
+ * which scope it needs.
+ *
+ * ## Why this exists
+ *
+ * The person configuring an AI client needs to know **what the token gives
+ * it**. The page explained how to configure a client, but never said which
+ * tools the client would get — so the reader had to ask the client and
+ * hope.
+ *
+ * ## Why it cannot drift
+ *
+ * The catalogue is the **same declaration** the tools are registered from.
+ * A tool that exists is in the catalogue; a tool in the catalogue exists.
+ * There is no second list to keep in step — the alternative (a hand-written
+ * list next to the registrations) is exactly the kind of list that goes
+ * stale and starts lying.
+ *
+ * The scope is what decides whether a tool is registered at all: a tool the
+ * account may not use is not in its list and cannot be called. So the
+ * catalogue is filtered the same way the registration is.
+ */
+
+/**
+ * Every tool the MCP server knows.
+ *
+ * `title` is what the interface shows; `description` is what the model
+ * reads, so it is written for the model — what the tool does, not how the
+ * interface labels it.
+ *
+ * @type {Array<{name: string, title: string, scope: string, description: string}>}
+ */
+const MCP_TOOL_CATALOGUE = [
+  {
+    name: 'list_assets',
+    title: '列出资产',
+    scope: 'read',
+    description:
+      "List the assets of the account's library. Supports a free-text search over " +
+      'the title, the description and the original file name, and filters by type, ' +
+      'category, tags and status.',
+  },
+  {
+    name: 'get_asset',
+    title: '读取资产详情',
+    scope: 'read',
+    description: "Read one asset by its id, with its tags and its file URLs.",
+  },
+  {
+    name: 'list_categories',
+    title: '列出分类',
+    scope: 'read',
+    description: "List the categories of the account's library.",
+  },
+  {
+    name: 'list_tags',
+    title: '列出标签',
+    scope: 'read',
+    description:
+      "List the tags of the account's library, with how many assets carry each.",
+  },
+  {
+    name: 'get_library_stats',
+    title: '资产库概览',
+    scope: 'read',
+    description:
+      'How many assets the library holds, broken down by type and status.',
+  },
+  {
+    name: 'upload_asset',
+    title: '上传资产',
+    scope: 'write',
+    description:
+      'Add an asset to the library. Give the file as base64 content, or as a URL ' +
+      'the server downloads. The request body limit caps the base64 form at about ' +
+      '1.5 MB; use the URL form for anything larger.',
+  },
+  {
+    name: 'update_asset',
+    title: '修改资产',
+    scope: 'write',
+    description:
+      "Change an asset's title, description, category or tags. The fields that are " +
+      'not given keep their value.',
+  },
+  {
+    name: 'delete_asset',
+    title: '删除资产',
+    scope: 'delete',
+    description:
+      'Move an asset to the trash. The default is a soft delete — the row and the ' +
+      'file stay and the asset can be restored. With permanent the row and the ' +
+      'file are erased.',
+  },
+];
+
+/**
+ * The tools an account may use.
+ *
+ * The same filter the registration uses: a tool whose scope the account does
+ * not hold is not in its list — it is not registered, so it cannot be called
+ * either. The catalogue and the tool set therefore agree.
+ *
+ * @param {string[]} scopes the scopes the account holds
+ * @returns {Array<{name: string, title: string, description: string, scope: string}>}
+ */
+function toolsForScopes(scopes) {
+  const held = new Set(scopes);
+  return MCP_TOOL_CATALOGUE.filter((tool) => held.has(tool.scope)).map((tool) => ({
+    name: tool.name,
+    title: tool.title,
+    description: tool.description,
+    scope: tool.scope,
+  }));
+}
+
+module.exports = {
+  MCP_TOOL_CATALOGUE,
+  toolsForScopes,
+};

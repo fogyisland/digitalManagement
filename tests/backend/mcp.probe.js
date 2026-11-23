@@ -382,6 +382,53 @@ async function main() {
         adminTools.includes('update_asset'),
     );
 
+    // --- the catalogue tells the truth --------------------------------------
+    //
+    // The page publishes a catalogue so the person configuring an AI client
+    // knows which tools the token unlocks. That catalogue is only worth
+    // anything if it matches what the protocol actually serves — a list that
+    // promised a tool the server refuses, or hid one it grants, would send
+    // the reader the wrong way.
+    //
+    // The catalogue and the registration come from one declaration, so this
+    // should hold by construction. It is checked anyway: the whole value of
+    // the catalogue rests on it, and nothing else would notice if it broke.
+    console.log('\n--- the catalogue matches the tool set ---');
+    for (const [role, realTools] of [
+      ['mcp-viewer', viewerTools],
+      ['mcp-editor', editorTools],
+      ['mcp-admin', adminTools],
+    ]) {
+      const login = await call('/api/v1/auth/login', {
+        method: 'POST',
+        headers: json,
+        body: JSON.stringify({ username: role, password: 'Probe@123456' }),
+      });
+      assert.equal(login.status, 200, `${role} must be able to log in`);
+      const catalogue = await call('/api/v1/mcp/tools', {
+        method: 'GET',
+        headers: { ...json, authorization: `Bearer ${login.body.access_token}` },
+      });
+      assert.equal(catalogue.status, 200, `${role} must be able to read the catalogue`);
+      const named = (catalogue.body.tools || []).map((tool) => tool.name).sort();
+      report(
+        `the catalogue for ${role} names the tools it really has`,
+        named.join(',') === realTools.join(','),
+      );
+      report(
+        `every tool in the catalogue for ${role} says what it does`,
+        (catalogue.body.tools || []).every(
+          (tool) =>
+            typeof tool.name === 'string' &&
+            tool.name &&
+            typeof tool.title === 'string' &&
+            tool.title &&
+            typeof tool.description === 'string' &&
+            tool.description.length > 0,
+        ),
+      );
+    }
+
     const refused = await mcp(viewerToken, 'tools/call', {
       name: 'delete_asset',
       arguments: { id: 'a-mcp-a' },

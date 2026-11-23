@@ -1,5 +1,11 @@
 import { apiDelete, apiGet, apiPost } from './client'
-import type { McpScope, McpToken, McpTokenCreated, McpTokenListResponse } from '@/types'
+import type {
+  McpScope,
+  McpToken,
+  McpTokenCreated,
+  McpTokenListResponse,
+  McpToolCatalogue,
+} from '@/types'
 
 /**
  * The MCP tokens — one per account per client.
@@ -8,6 +14,7 @@ import type { McpScope, McpToken, McpTokenCreated, McpTokenListResponse } from '
  *   GET    /mcp/tokens            -> {items: McpToken[]}
  *   POST   /mcp/tokens            {name?, scopes?} -> McpTokenCreated
  *   DELETE /mcp/tokens/:id        -> 204
+ *   GET    /mcp/tools             -> {tools: McpTool[], scopes, role}
  *
  * The token is the credential an AI client carries: it speaks for the account
  * that issued it, so it inherits that account's tenant and role. The clear
@@ -22,4 +29,11 @@ export const mcpApi = {
     apiPost<McpTokenCreated>('/mcp/tokens', input),
   /** `DELETE /mcp/tokens/:id` — the row is kept, switched off. */
   remove: (id: string) => apiDelete<void>(`/mcp/tokens/${id}`),
+  /**
+   * `GET /mcp/tools` — the tools a token of this account unlocks.
+   *
+   * The catalogue is what the person configuring an AI client needs: without
+   * it they have to ask the client and hope.
+   */
+  tools: () => apiGet<McpToolCatalogue>('/mcp/tools'),
 }

@@ -27,9 +27,10 @@ import {
 } from 'antd';
 import { CopyOutlined, DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import { mcpApi } from '@/api/mcp';
+import { useApi } from '@/api/hooks';
 import { settingsApi } from '@/api/settings';
 import { useAuthStore } from '@/stores/authStore';
-import type { McpScope, McpToken, McpTokenCreated } from '@/types';
+import type { McpScope, McpToken, McpTokenCreated, McpToolCatalogue } from '@/types';
 import { FormModal, PageHeader, Panel, Pill, StateBlock } from '@/components/ui';
 import { tokens } from '@/theme/tokens';
 import { formatDate } from '@/utils/format';
@@ -65,6 +66,14 @@ const SCOPE_LABELS: Record<McpScope, string> = {
 export default function Mcp(): JSX.Element {
   const { message } = App.useApp();
   const currentUser = useAuthStore((s) => s.user);
+
+  // The tools a token of this account unlocks.
+  //
+  // The page says *how* to configure a client; without this it never said
+  // *which tools* the client would get, so the reader had to ask the client
+  // and hope. The catalogue comes from the same declaration the MCP server
+  // registers its tools from, so it cannot promise a tool that is not there.
+  const catalogue = useApi<McpToolCatalogue>('/mcp/tools');
 
   const [tokens_, setTokens] = useState<McpToken[]>([]);
   const [loading, setLoading] = useState(false);
@@ -203,6 +212,70 @@ export default function Mcp(): JSX.Element {
         <Paragraph style={{ color: tokens.color.textMuted, marginBottom: 0 }}>
           明文令牌只在签发时出现一次。之后数据库里只剩它的哈希——丢了就重建一个，旧的那个吊销掉即可。
         </Paragraph>
+      </Panel>
+
+      <Panel title="这个令牌能解锁哪些工具">
+        {catalogue.error && !catalogue.loading ? (
+          <StateBlock
+            status="error"
+            title="工具清单加载失败"
+            error={catalogue.error}
+            errorFallback="无法加载 MCP 工具清单"
+            onRetry={() => void catalogue.reload()}
+          />
+        ) : (
+          <>
+            <Paragraph style={{ color: tokens.color.textMuted, marginBottom: tokens.space[3] }}>
+              下面这些就是 AI 客户端能调用的工具——清单和服务器用的是同一份声明，所以它不会承诺一个并不存在的工具。
+            </Paragraph>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: tokens.space[2] }}>
+              {(catalogue.data?.tools ?? []).map((tool) => (
+                <div
+                  key={tool.name}
+                  style={{
+                    display: 'flex',
+                    gap: tokens.space[3],
+                    alignItems: 'flex-start',
+                    padding: tokens.space[3],
+                    border: `1px solid ${tokens.color.border}`,
+                    borderRadius: tokens.radius.md,
+                  }}
+                >
+                  <div style={{ flex: '0 0 auto', display: 'flex', flexDirection: 'column', gap: 4 }}>
+                    <span
+                      style={{
+                        fontFamily: tokens.font.mono,
+                        fontSize: tokens.fontSize.sm,
+                        color: tokens.color.text,
+                        fontWeight: tokens.fontWeight.medium,
+                      }}
+                    >
+                      {tool.name}
+                    </span>
+                    <Pill value={tool.scope} tone="accent" mono />
+                  </div>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ color: tokens.color.text, fontWeight: tokens.fontWeight.medium }}>
+                      {tool.title}
+                    </div>
+                    <div
+                      style={{
+                        color: tokens.color.textMuted,
+                        fontSize: tokens.fontSize.sm,
+                        marginTop: 2,
+                      }}
+                    >
+                      {tool.description}
+                    </div>
+                  </div>
+                </div>
+              ))}
+              {!catalogue.loading && (catalogue.data?.tools.length ?? 0) === 0 ? (
+                <Text style={{ color: tokens.color.textMuted }}>这个账户没有可用的工具。</Text>
+              ) : null}
+            </div>
+          </>
+        )}
       </Panel>
 
       <Panel flush>

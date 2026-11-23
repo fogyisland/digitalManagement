@@ -1033,6 +1033,40 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
 
+  /api/v1/mcp/tools:
+    get:
+      tags: [账号与密钥]
+      summary: MCP 工具清单
+      description: |
+        这个账号的令牌能解锁哪些工具。
+
+        配置 AI 客户端的人要知道令牌给了客户端什么——这份清单就是答案。
+        清单和 MCP 服务器用的是**同一份声明**：工具注册在哪，清单里就有
+        哪一个，所以这份清单不会承诺一个并不存在的工具，也不会藏起一个
+        已经存在的工具。
+
+        清单是这个账号的，不是这一次请求的：它说的是「给这个账号签一个
+        令牌会拿到什么」，也正是读者在问的问题。列出的 scope 是账号能拿
+        的上限——令牌可以要得更少，绝不能更多。
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: 工具清单
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  tools:
+                    type: array
+                    items: { $ref: '#/components/schemas/McpTool' }
+                  scopes:
+                    type: array
+                    items: { type: string, enum: [read, write, delete] }
+                  role: { type: string }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
   /api/v1/mcp/tokens:
     get:
       tags: [账号与密钥]
@@ -2408,6 +2442,14 @@ components:
         created_at: { type: string }
         user_id: { type: string, nullable: true }
         tenant_id: { type: string, nullable: true }
+
+    McpTool:
+      type: object
+      properties:
+        name: { type: string, description: 工具名，模型看到的就是它 }
+        title: { type: string, description: 界面上的名字 }
+        scope: { type: string, enum: [read, write, delete], description: 需要哪个权限 }
+        description: { type: string, description: 这个工具做什么 }
 
     McpTokenIssued:
       allOf:

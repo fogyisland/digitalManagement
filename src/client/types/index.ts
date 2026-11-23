@@ -488,6 +488,30 @@ export interface McpTokenListResponse {
   items: McpToken[]
 }
 
+/**
+ * 一个 MCP 工具。
+ *
+ * 工具名是模型看到的那一个；`title` 是界面上的名字；`scope` 是它需要哪个
+ * 权限；`description` 是写给模型看的——它说这个工具做什么。
+ */
+export interface McpTool {
+  name: string
+  title: string
+  scope: McpScope
+  description: string
+}
+
+/**
+ * `GET /mcp/tools` 的响应。
+ *
+ * `scopes` 是这个账号能拿的权限上限——令牌可以要得更少，绝不能更多。
+ */
+export interface McpToolCatalogue {
+  tools: McpTool[]
+  scopes: McpScope[]
+  role: string
+}
+
 /* --------------------------------------------------------------------------
    Auth — 镜像 issueTokenPair()
    -------------------------------------------------------------------------- */

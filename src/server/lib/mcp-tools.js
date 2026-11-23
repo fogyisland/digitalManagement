@@ -38,6 +38,7 @@ const {
 } = require('./assets');
 const { isAllTenants, resolveWriteTenant } = require('./tenant');
 const { fetchRemoteFile } = require('./net');
+const { toolsForScopes } = require('./mcp-tool-catalogue');
 
 /**
  * A tool result holding a JSON payload.
@@ -79,16 +80,20 @@ function createMcpServer(db, principal) {
   const allowed = new Set(principal.scopes);
   const may = (name) => allowed.has(name);
 
+  // The catalogue decides what gets registered — not a second list beside
+  // it. `catalogueFor` filters by scope the same way the registration used
+  // to filter by hand, so a tool that is not in the catalogue cannot be
+  // registered, and a tool that is registered is in the catalogue.
+  const catalogue = toolsForScopes(principal.scopes);
+  const catalogueFor = (name) => catalogue.find((tool) => tool.name === name);
+
   // --- Read -----------------------------------------------------------------
 
   server.registerTool(
     'list_assets',
     {
-      title: '列出资产',
-      description:
-        'List the assets of the account\'s library. Supports a free-text search over ' +
-        'the title, the description and the original file name, and filters by type, ' +
-        'category, tags and status.',
+      title: catalogueFor('list_assets').title,
+      description: catalogueFor('list_assets').description,
       inputSchema: {
         q: z.string().optional().describe('按标题、描述或原始文件名搜索'),
         asset_type: z.enum(['image', 'video', 'other']).optional().describe('资产类型'),
@@ -125,8 +130,8 @@ function createMcpServer(db, principal) {
   server.registerTool(
     'get_asset',
     {
-      title: '读取资产详情',
-      description: 'Read one asset by its id, with its tags and its file URLs.',
+      title: catalogueFor('get_asset').title,
+      description: catalogueFor('get_asset').description,
       inputSchema: { id: z.string().describe('资产 id') },
     },
     async (args) => {
@@ -143,8 +148,8 @@ function createMcpServer(db, principal) {
   server.registerTool(
     'list_categories',
     {
-      title: '列出分类',
-      description: 'List the categories of the account\'s library.',
+      title: catalogueFor('list_categories').title,
+      description: catalogueFor('list_categories').description,
       inputSchema: {},
     },
     async () => {
@@ -177,8 +182,8 @@ function createMcpServer(db, principal) {
   server.registerTool(
     'list_tags',
     {
-      title: '列出标签',
-      description: 'List the tags of the account\'s library, with how many assets carry each.',
+      title: catalogueFor('list_tags').title,
+      description: catalogueFor('list_tags').description,
       inputSchema: {},
     },
     async () => {
@@ -207,8 +212,8 @@ function createMcpServer(db, principal) {
   server.registerTool(
     'get_library_stats',
     {
-      title: '资产库概览',
-      description: 'How many assets the library holds, broken down by type and status.',
+      title: catalogueFor('get_library_stats').title,
+      description: catalogueFor('get_library_stats').description,
       inputSchema: {},
     },
     async () => {
@@ -251,11 +256,8 @@ function createMcpServer(db, principal) {
     server.registerTool(
       'upload_asset',
       {
-        title: '上传资产',
-        description:
-          'Add an asset to the library. Give the file as base64 content, or as a URL ' +
-          'the server downloads. The request body limit caps the base64 form at about ' +
-          '1.5 MB; use the URL form for anything larger.',
+        title: catalogueFor('upload_asset').title,
+        description: catalogueFor('upload_asset').description,
         inputSchema: {
           filename: z.string().describe('文件名，带扩展名'),
           mime_type: z.string().optional().describe('MIME 类型，默认按文件名推断'),
@@ -319,10 +321,8 @@ function createMcpServer(db, principal) {
     server.registerTool(
       'update_asset',
       {
-        title: '修改资产',
-        description:
-          "Change an asset's title, description, category or tags. The fields that are " +
-          'not given keep their value.',
+        title: catalogueFor('update_asset').title,
+        description: catalogueFor('update_asset').description,
         inputSchema: {
           id: z.string().describe('资产 id'),
           title: z.string().optional().describe('新标题'),
@@ -355,11 +355,8 @@ function createMcpServer(db, principal) {
     server.registerTool(
       'delete_asset',
       {
-        title: '删除资产',
-        description:
-          'Move an asset to the trash. The default is a soft delete — the row and the ' +
-          'file stay and the asset can be restored. With permanent the row and the ' +
-          'file are erased.',
+        title: catalogueFor('delete_asset').title,
+        description: catalogueFor('delete_asset').description,
         inputSchema: {
           id: z.string().describe('资产 id'),
           permanent: z.boolean().optional().describe('是否彻底删除，默认否'),

@@ -22,7 +22,8 @@ const express = require('express');
 const { authRequired } = require('../lib/auth');
 const { toMcpToken } = require('../lib/dto');
 const { SUPERADMIN_ROLE } = require('../lib/tenant');
-const { issueMcpToken, listMcpTokens, revokeMcpToken } = require('../lib/mcp-tokens');
+const { issueMcpToken, listMcpTokens, revokeMcpToken, scopesForRole } = require('../lib/mcp-tokens');
+const { toolsForScopes } = require('../lib/mcp-tool-catalogue');
 const { asyncHandler } = require('../lib/http');
 
 /**
@@ -31,6 +32,30 @@ const { asyncHandler } = require('../lib/http');
  */
 function createMcpTokensRouter({ db }) {
   const router = express.Router();
+
+  // The tool catalogue: what a token of this account unlocks.
+  //
+  // The person configuring an AI client has to know which tools the client
+  // will get. The answer is the same one the MCP server itself works from —
+  // the catalogue is the declaration the tools are registered from — so this
+  // list cannot promise a tool that is not there, or hide one that is.
+  //
+  // The list is the account's, not the request's: it says what a token
+  // issued to this account would carry, which is the question the reader is
+  // actually asking. The scopes shown are the ones the account may hold;
+  // a token may ask for less, never for more.
+  router.get(
+    '/mcp/tools',
+    authRequired(db),
+    asyncHandler(async (req, res) => {
+      const scopes = scopesForRole(req.user.role);
+      return res.json({
+        tools: toolsForScopes(scopes),
+        scopes,
+        role: req.user.role,
+      });
+    }),
+  );
 
   router.get(
     '/mcp/tokens',

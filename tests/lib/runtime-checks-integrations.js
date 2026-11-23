@@ -467,6 +467,44 @@ export const integrationChecks = [
   },
 
   {
+    name: 'the tool catalogue tells the reader what the token unlocks',
+    async run(ctx) {
+      // The person configuring an AI client needs to know what the token
+      // gives it. The MCP page explained *how* to configure a client, but
+      // never said *which tools* it would get — so the reader had to ask
+      // the client and hope.
+      //
+      // The catalogue answers for the account that asks: a viewer's token
+      // gets the reads, an editor's gets the writes as well.
+      const catalogue = await ctx.client.apiGet('/mcp/tools');
+      assert.ok(Array.isArray(catalogue.tools), 'the catalogue must carry its tools');
+      assert.ok(catalogue.tools.length > 0, 'the catalogue must not be empty');
+
+      const names = catalogue.tools.map((tool) => tool.name);
+      for (const wanted of ['list_assets', 'get_asset', 'list_categories', 'list_tags']) {
+        assert.ok(
+          names.includes(wanted),
+          `the catalogue must name the read tool "${wanted}" — it has ${names.join(', ')}`,
+        );
+      }
+
+      // Every tool has to say what it is — a name alone tells the reader
+      // nothing about what the client will be able to do.
+      for (const tool of catalogue.tools) {
+        assert.ok(typeof tool.name === 'string' && tool.name, 'a tool must be named');
+        assert.ok(
+          typeof tool.description === 'string' && tool.description.length > 0,
+          `the tool "${tool.name}" must say what it does`,
+        );
+        assert.ok(
+          typeof tool.title === 'string' && tool.title.length > 0,
+          `the tool "${tool.name}" must carry a title`,
+        );
+      }
+    },
+  },
+
+  {
     name: 'the chunked upload assembles the parts in index order',
     async run(ctx) {
       const payload = uniqueBytes('contract-chunked', CHUNK_SIZE + 17);
