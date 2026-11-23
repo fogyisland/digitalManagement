@@ -26,11 +26,11 @@ const express = require('express');
 const { getConfig } = require('../config');
 const { apiKeyRequired } = require('../lib/auth');
 const { toAsset } = require('../lib/dto');
-const { findAssetById, processUpload, attachTags } = require('../lib/assets');
+const { findAssetById, processUpload, replaceTags, resolveCategoryId } = require('../lib/assets');
 const { registerNode } = require('../lib/comfy-nodes');
 const { currentSettings } = require('../lib/platform-settings');
 const { fetchRemoteFile } = require('../lib/net');
-const { safeParse } = require('../lib/util');
+const { safeParse, parseSeed } = require('../lib/util');
 const { asyncHandler } = require('../lib/http');
 const { nanoid } = require('nanoid');
 
@@ -68,10 +68,7 @@ function uploadExtras(body) {
   return {
     source_tool: body.source_tool || null,
     prompt: body.prompt || null,
-    seed:
-      rawSeed !== undefined && rawSeed !== null && rawSeed !== ''
-        ? parseInt(String(rawSeed), 10)
-        : null,
+    seed: parseSeed(rawSeed),
     model_name: body.model_name || null,
     job_id: body.job_id || null,
     metadata: rawMetadata ? safeParse(String(rawMetadata)) : null,
@@ -187,7 +184,13 @@ function createIngestRouter({ db, uploader }) {
         .run(
           title === undefined || title === null ? null : String(title),
           description === undefined || description === null ? null : String(description),
-          category_id === undefined || category_id === null ? null : String(category_id),
+          // The category has to be one of the key's own tenant — the same
+          // check the admin path makes. Writing the id straight from the
+          // body let a key file an asset under a category its tenant cannot
+          // even see.
+          category_id === undefined || category_id === null
+            ? null
+            : await resolveCategoryId(db, req.tenantScope.tenantId, category_id),
           status === undefined || status === null ? null : String(status),
           asset.id,
           req.tenantScope.tenantId,
@@ -196,7 +199,10 @@ function createIngestRouter({ db, uploader }) {
       const names = tags !== undefined ? tags : tag_names;
       if (names !== undefined && names !== null) {
         const csv = Array.isArray(names) ? names.join(',') : String(names);
-        await attachTags(db, req.tenantScope.tenantId, asset.id, csv);
+        // The list replaces the old one — the tags that are no longer named
+        // go, and their `usage_count` moves down with them. Attaching only
+        // would leave every tag the asset had ever been given still on it.
+        await replaceTags(db, req.tenantScope.tenantId, asset.id, csv);
       }
 
       const updated = await findAssetById(db, req.tenantScope, asset.id);

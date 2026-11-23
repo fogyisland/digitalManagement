@@ -22,7 +22,7 @@
  */
 
 import assert from 'node:assert/strict';
-import { expectStatus, rawRequest, sha256, uniqueBytes } from './runtime.js';
+import { expectStatus, queryTestDb, rawRequest, sha256, uniqueBytes } from './runtime.js';
 
 /** The backend's smallest accepted chunk size (256 KiB). */
 const CHUNK_SIZE = 256 * 1024;
@@ -36,6 +36,129 @@ const UNREACHABLE_URL = 'http://127.0.0.1:9/unreachable';
 
 /** @type {RuntimeCheck[]} */
 export const integrationChecks = [
+  {
+    name: 'an ingest metadata push cannot borrow another tenant\'s category',
+    async run(ctx) {
+      // The admin paths check the category against the tenant the asset
+      // belongs to — `resolveCategoryId`. The ingest path wrote the id
+      // straight from the body, so a key could point an asset at a category
+      // its own tenant cannot even see: a dangling reference the other
+      // tenant's delete would not clean up, and a shape the tenant boundary
+      // is supposed to make impossible.
+      const key = await ctx.apiKeysApi.create({
+        name: 'contract-category-key',
+        scopes: ['read', 'write', 'upload'],
+      });
+
+      // A category of another tenant — the seeded tenant's own category is
+      // not enough; the point is a category the key's tenant cannot see.
+      const otherTenant = 'contract-other-tenant';
+      await queryTestDb(
+        ctx.dbName,
+        'INSERT INTO tenants (id, name, slug, status) VALUES (?, ?, ?, ?)',
+        [otherTenant, 'Contract Other Tenant', 'contract-other-tenant', 'active'],
+      );
+      await queryTestDb(
+        ctx.dbName,
+        'INSERT INTO categories (id, tenant_id, name, slug) VALUES (?, ?, ?, ?)',
+        ['contract-foreign-category', otherTenant, 'Foreign Category', 'foreign-category'],
+      );
+
+      // An asset of the key's own tenant, to point at the foreign category.
+      const file = new File([uniqueBytes('contract-category-asset', 256)], 'cat.png', {
+        type: 'image/png',
+      });
+      const form = new FormData();
+      form.append('files', file);
+      const uploaded = await fetch(`${ctx.origin}/api/ingest/v1/assets`, {
+        method: 'POST',
+        headers: { 'x-api-key': key.key },
+        body: form,
+      });
+      assert.equal(uploaded.status, 201, `the ingest must answer 201, got ${uploaded.status}`);
+      const asset = (await uploaded.json()).items[0];
+
+      const response = await fetch(`${ctx.origin}/api/ingest/v1/assets/${asset.id}/metadata`, {
+        method: 'POST',
+        headers: { 'x-api-key': key.key, 'content-type': 'application/json' },
+        body: JSON.stringify({ category_id: 'contract-foreign-category' }),
+      });
+      assert.equal(response.status, 200, `the metadata push must answer 200, got ${response.status}`);
+      const updated = await response.json();
+      assert.notEqual(
+        updated.category_id,
+        'contract-foreign-category',
+        'an asset must not be filed under another tenant\'s category',
+      );
+
+      // And the row itself must not carry the foreign id.
+      const rows = await queryTestDb(
+        ctx.dbName,
+        'SELECT category_id FROM assets WHERE id = ?',
+        [asset.id],
+      );
+      assert.notEqual(
+        rows[0].category_id,
+        'contract-foreign-category',
+        'the row must not point at another tenant\'s category',
+      );
+    },
+  },
+
+  {
+    name: 'an ingest metadata push replaces the tags — the ones that were dropped go away',
+    async run(ctx) {
+      // The same replacement the admin update makes: the list that comes in
+      // is the list the asset carries. Attaching only left every tag the
+      // asset had ever been given still on it.
+      const key = await ctx.apiKeysApi.create({
+        name: 'contract-tag-key',
+        scopes: ['read', 'write', 'upload'],
+      });
+
+      const file = new File([uniqueBytes('contract-ingest-tag-asset', 256)], 'tag.png', {
+        type: 'image/png',
+      });
+      const form = new FormData();
+      form.append('files', file);
+      form.append('tag_names', 'contract-ingest-old');
+      const uploaded = await fetch(`${ctx.origin}/api/ingest/v1/assets`, {
+        method: 'POST',
+        headers: { 'x-api-key': key.key },
+        body: form,
+      });
+      assert.equal(uploaded.status, 201, `the ingest must answer 201, got ${uploaded.status}`);
+      const asset = (await uploaded.json()).items[0];
+      assert.deepEqual(
+        [...asset.tag_names],
+        ['contract-ingest-old'],
+        'the ingest must attach the tags it was given',
+      );
+
+      const response = await fetch(`${ctx.origin}/api/ingest/v1/assets/${asset.id}/metadata`, {
+        method: 'POST',
+        headers: { 'x-api-key': key.key, 'content-type': 'application/json' },
+        body: JSON.stringify({ tags: ['contract-ingest-new'] }),
+      });
+      assert.equal(response.status, 200, `the metadata push must answer 200, got ${response.status}`);
+      const updated = await response.json();
+      assert.deepEqual(
+        [...updated.tag_names],
+        ['contract-ingest-new'],
+        `the push must replace the tags, not pile onto them — got ${updated.tag_names.join(', ')}`,
+      );
+
+      const tags = await ctx.tagsApi.all();
+      const dropped = tags.find((tag) => tag.name === 'contract-ingest-old');
+      assert.ok(dropped, 'the dropped tag must still exist — only the link goes');
+      assert.equal(
+        dropped.usage_count,
+        0,
+        `a tag nobody carries must count nobody — it counts ${dropped.usage_count}`,
+      );
+    },
+  },
+
   {
     name: 'the API key endpoints hand out the raw key once and mask it afterwards',
     async run(ctx) {
