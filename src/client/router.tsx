@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react';
-import { Navigate, createBrowserRouter, Outlet } from 'react-router-dom';
+import { Navigate, createBrowserRouter, Outlet, useLocation } from 'react-router-dom';
 import { Spin } from 'antd';
 import MainLayout from '@/components/layout/MainLayout';
 import { useAuthStore } from '@/stores/authStore';
@@ -22,15 +22,39 @@ const Mcp = lazy(() => import('@/pages/Mcp'));
 const NotFound = lazy(() => import('@/pages/NotFound'));
 const InitWizard = lazy(() => import('@/pages/init/InitWizard'));
 
+/**
+ * The address the reader was trying to reach.
+ *
+ * The login page is already waiting for it — it reads `location.state.from`
+ * and sends the reader back there once they are signed in. A guard that
+ * does not carry it sends everybody to the home page, and the page they
+ * asked for is gone.
+ *
+ * The query string is part of the address: `/library?q=cat` is a different
+ * place from `/library`, and the reader was looking for the first one.
+ *
+ * @param {import('react-router-dom').Location} location
+ * @returns {string}
+ */
+function returnAddress(location: { pathname: string; search: string }): string {
+  return `${location.pathname}${location.search}`;
+}
+
 function Protected() {
   const user = useAuthStore((s) => s.user);
-  if (!user) return <Navigate to="/login" replace />;
+  const location = useLocation();
+  if (!user) {
+    return <Navigate to="/login" replace state={{ from: returnAddress(location) }} />;
+  }
   return <Outlet />;
 }
 
 function AdminOnly() {
   const user = useAuthStore((s) => s.user);
-  if (!user) return <Navigate to="/login" replace />;
+  const location = useLocation();
+  if (!user) {
+    return <Navigate to="/login" replace state={{ from: returnAddress(location) }} />;
+  }
   // A platform administrator is at least an administrator — the backend's
   // `adminRequired` lets them through as well, and a guard that is stricter
   // than the server hides a page they may actually use.
@@ -46,7 +70,10 @@ function AdminOnly() {
  */
 function SuperadminOnly() {
   const user = useAuthStore((s) => s.user);
-  if (!user) return <Navigate to="/login" replace />;
+  const location = useLocation();
+  if (!user) {
+    return <Navigate to="/login" replace state={{ from: returnAddress(location) }} />;
+  }
   if (user.role !== 'superadmin') return <Navigate to="/" replace />;
   return <Outlet />;
 }

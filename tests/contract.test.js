@@ -99,6 +99,11 @@ import { findRecycleBinProblems } from './lib/recycle-bin.js';
 import { RECYCLE_BIN_CASES, findRecycleBinFixtureProblems } from './lib/recycle-bin-fixtures.js';
 import { findJobIdSearchProblems } from './lib/job-id-search.js';
 import { JOB_ID_SEARCH_CASES, findJobIdSearchFixtureProblems } from './lib/job-id-search-fixtures.js';
+import { findRedirectBackProblems } from './lib/redirect-back.js';
+import {
+  REDIRECT_BACK_CASES,
+  findRedirectBackFixtureProblems,
+} from './lib/redirect-back-fixtures.js';
 import { findPagedListProblems } from './lib/paged-list.js';
 import { PAGED_LIST_CASES, findPagedListFixtureProblems } from './lib/paged-list-fixtures.js';
 import { findPersistedPreferenceProblems } from './lib/persisted-preference.js';
@@ -556,6 +561,32 @@ function runStaticLint() {
   console.log(
     'job id search OK — "在 Jobs 中反查" finds the job it was sent ' +
       `(${JOB_ID_SEARCH_CASES.length} fixtures)`,
+  );
+
+  // A guard that sends the reader to the login page has to say where they
+  // came from — otherwise the login page, which is already waiting for that
+  // address, returns them to the home page and the page they wanted is
+  // gone.
+  //
+  // The fixtures pin the rule in both directions first: a rule that stops
+  // reporting anything looks exactly like a rule that is working.
+  const redirectBackFixtureProblems = findRedirectBackFixtureProblems();
+  assert.deepEqual(
+    redirectBackFixtureProblems,
+    [],
+    `the redirect-back rule mis-read a fixture:\n` +
+      redirectBackFixtureProblems.map((v) => `  - ${v}`).join('\n'),
+  );
+  const redirectBackProblems = findRedirectBackProblems({ repoRoot: REPO_ROOT });
+  assert.deepEqual(
+    redirectBackProblems,
+    [],
+    `redirect-back lint failed (a guard must carry the address the reader wanted):\n` +
+      redirectBackProblems.map((v) => `  - ${v}`).join('\n'),
+  );
+  console.log(
+    'redirect back OK — signing in returns the reader to the page they wanted ' +
+      `(${REDIRECT_BACK_CASES.length} fixtures)`,
   );
 
   // A list that says how many rows there are has to let the reader reach
