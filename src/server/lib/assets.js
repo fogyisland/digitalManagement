@@ -25,7 +25,7 @@ const webhookLib = require('./webhook');
 const assetQuery = require('./asset-query');
 const assetTags = require('./asset-tags');
 const { detectAssetType, findAssetById } = assetQuery;
-const { attachTags, detachAllTags, replaceTags } = assetTags;
+const { attachTags, detachAllTags, replaceTags, syncTagUsageCounts } = assetTags;
 
 /**
  * Does this endpoint want to receive `event`?
@@ -299,6 +299,10 @@ async function softDeleteAsset(db, scope, asset) {
       "UPDATE assets SET status = 'deleted', deleted_at = NOW(), updated_at = NOW() WHERE id = ? AND tenant_id = ?",
     )
     .run(asset.id, asset.tenant_id);
+  // The tag counts have to follow the asset out of the library: a trashed
+  // asset is not in the library any more, so the tags it carried must not
+  // keep counting it. The links stay — a restore brings them back.
+  await syncTagUsageCounts(db, asset.tenant_id, asset.id);
   const updated = await findAssetById(db, scope, asset.id);
   await emitAssetEvent(db, 'asset.deleted', updated);
   return updated;
@@ -318,6 +322,8 @@ async function restoreAsset(db, scope, asset) {
       "UPDATE assets SET status = 'ready', deleted_at = NULL, updated_at = NOW() WHERE id = ? AND tenant_id = ?",
     )
     .run(asset.id, asset.tenant_id);
+  // And the tags count it again — it is back in the library.
+  await syncTagUsageCounts(db, asset.tenant_id, asset.id);
   const updated = await findAssetById(db, scope, asset.id);
   await emitAssetEvent(db, 'asset.restored', updated);
   return updated;

@@ -349,6 +349,61 @@ export const assetChecks = [
   },
 
   {
+    name: 'a trashed asset stops counting toward its tags',
+    async run(ctx) {
+      // The tag list shows a usage count ("使用次数"), and the tag list is
+      // ordered by it. A trashed asset is not in the library any more — the
+      // default listing hides it, and the recycle bin is a separate view.
+      // But the soft delete left the tag links alone, so the count kept
+      // counting an asset nobody can see: a tag that only the trashed asset
+      // carried still said "used once", and it sat at the top of the list.
+      //
+      // The count has to follow the asset into the trash and back out again
+      // — a restored asset is in the library again, so it counts again.
+      const created = await ctx.assetsApi.update(ctx.state.asset.id, {
+        tag_names: 'contract-trash-tag',
+      });
+      assert.deepEqual([...created.tag_names], ['contract-trash-tag']);
+
+      const before = await ctx.tagsApi.all();
+      const beforeTag = before.find((tag) => tag.name === 'contract-trash-tag');
+      assert.ok(beforeTag, 'the tag must be in the list');
+      assert.equal(
+        beforeTag.usage_count,
+        1,
+        `the tag must count the asset that carries it — it counts ${beforeTag.usage_count}`,
+      );
+
+      await ctx.assetsApi.remove(ctx.state.asset.id);
+
+      const trashed = await ctx.tagsApi.all();
+      const trashedTag = trashed.find((tag) => tag.name === 'contract-trash-tag');
+      assert.ok(trashedTag, 'the tag must survive the trash — only the link goes');
+      assert.equal(
+        trashedTag.usage_count,
+        0,
+        `a trashed asset must stop counting toward its tags — it counts ${trashedTag.usage_count}`,
+      );
+
+      // And the restore puts it back into the count.
+      await ctx.assetsApi.restore(ctx.state.asset.id);
+      const restored = await ctx.tagsApi.all();
+      const restoredTag = restored.find((tag) => tag.name === 'contract-trash-tag');
+      assert.equal(
+        restoredTag.usage_count,
+        1,
+        `a restored asset must count again — it counts ${restoredTag.usage_count}`,
+      );
+
+      // Leave the asset as the next check expects it: carrying the tag it
+      // had at the start.
+      await ctx.assetsApi.update(ctx.state.asset.id, {
+        tag_names: 'contract-tag,contract-second',
+      });
+    },
+  },
+
+  {
     name: 'DELETE /assets/:id?permanent=true erases the asset for good',
     async run(ctx) {
       const asset = ctx.state.asset;

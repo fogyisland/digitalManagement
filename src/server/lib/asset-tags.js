@@ -155,8 +155,52 @@ async function replaceTags(db, tenantId, assetId, tagNames) {
   return attachTags(db, tenantId, assetId, names);
 }
 
+/**
+ * Recount the usage of the tags one asset carries.
+ *
+ * The count is not "how many links exist" — it is "how many **live** assets
+ * carry the tag". A trashed asset is out of the library: the default listing
+ * hides it, the recycle bin is a separate view, and a tag that only the
+ * trashed asset carried must not sit at the top of the tag list saying it is
+ * used once.
+ *
+ * So the count is recounted from the links, and a link only counts when the
+ * asset on the other end is not deleted. The links themselves stay: a soft
+ * delete promises the asset can be restored, and a restore has to bring its
+ * tags back with it — detaching the links would throw the tags away.
+ *
+ * The count is recounted rather than nudged by one because the trash is a
+ * state, not an event: an asset can reach it and leave it by several roads
+ * (the API, the ingest door, a restore), and a nudge that one of them forgot
+ * to send leaves the number permanently wrong.
+ *
+ * @param {object} db
+ * @param {string} tenantId
+ * @param {string} assetId
+ * @returns {Promise<void>}
+ */
+async function syncTagUsageCounts(db, tenantId, assetId) {
+  const rows = await db
+    .prepare('SELECT tag_id FROM asset_tags WHERE tenant_id = ? AND asset_id = ?')
+    .all(tenantId, assetId);
+  for (const row of rows) {
+    const countRow = await db
+      .prepare(
+        `SELECT COUNT(*) AS c
+           FROM asset_tags at
+           JOIN assets a ON a.id = at.asset_id AND a.tenant_id = at.tenant_id
+          WHERE at.tenant_id = ? AND at.tag_id = ? AND a.status != 'deleted'`,
+      )
+      .get(tenantId, row.tag_id);
+    await db
+      .prepare('UPDATE tags SET usage_count = ? WHERE tenant_id = ? AND id = ?')
+      .run(Number(countRow.c) || 0, tenantId, row.tag_id);
+  }
+}
+
 module.exports = {
   attachTags,
   detachAllTags,
   replaceTags,
+  syncTagUsageCounts,
 };
