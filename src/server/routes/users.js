@@ -100,7 +100,17 @@ function createUsersRouter({ db }) {
         detail: `password must be at least ${MIN_PASSWORD_LENGTH} characters`,
       });
     }
-    const safeRole = ROLES.includes(role) ? role : 'viewer';
+    // A role that is not one of the three is a mistake, and a mistake the
+    // caller needs to hear about. It used to become a viewer: the request
+    // answered 201, the caller believed it had created an editor, and the
+    // account could not write anything. The update path already refused an
+    // unsupported role — the two doors have to answer the same way.
+    if (role !== undefined && role !== null && !ROLES.includes(String(role))) {
+      return res.status(400).json({ detail: `Unsupported role: ${role}` });
+    }
+    // No role asked for: the least privilege, which is what a new account
+    // gets until somebody says otherwise.
+    const safeRole = role === undefined || role === null ? 'viewer' : String(role);
     const id = nanoid();
     // A write lands in one concrete tenant — see `resolveWriteTenant`. For
     // everybody else that is the tenant their credential speaks for; a

@@ -1267,6 +1267,36 @@ async function phaseTenantIsolation() {
       201,
       'a username taken in another tenant must still be free in this one',
     );
+    // A role that is not one of the three must be refused, not quietly
+    // turned into a viewer. The create path used to answer 201 with
+    // `role: "viewer"`, so the caller believed it had created an editor
+    // and the account could not write anything. The update path already
+    // refused it — the two doors have to agree.
+    assert.strictEqual(
+      (
+        await call(aliceToken, 'POST', '/api/v1/users', {
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username: 'carol', password: 'Carol@123456', role: 'administrator' }),
+        })
+      ).status,
+      400,
+      'an unsupported role must be refused, not turned into a viewer',
+    );
+    assert.strictEqual(
+      (
+        await call(aliceToken, 'GET', '/api/v1/users?keyword=carol&page_size=200')
+      ).status,
+      200,
+      'the refused user must not have been created',
+    );
+    const carolRows = JSON.parse(
+      (await call(aliceToken, 'GET', '/api/v1/users?keyword=carol&page_size=200')).raw,
+    );
+    assert.deepStrictEqual(
+      carolRows.items.map((row) => row.username),
+      [],
+      'a user created with an unsupported role must not exist',
+    );
     assert.strictEqual(
       (
         await call(aliceToken, 'PUT', '/api/v1/users/u-b', {
