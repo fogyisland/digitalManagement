@@ -552,6 +552,8 @@ export interface ApiKey {
   /** 掩码后的密钥，仅供展示。 */
   key_masked: string
   scopes: ApiKeyScope[]
+  /** 这个 Key 是干什么用的——「渲染农场用的」「CI 流水线用的」。 */
+  description: string | null
   is_active: boolean
   last_used_at: string | null
   expires_at: string | null
@@ -569,6 +571,7 @@ export interface ApiKeyCreated {
   key: string
   key_prefix: string
   scopes: ApiKeyScope[]
+  description: string | null
   expires_at: string | null
   warning: string
 }
@@ -577,6 +580,7 @@ export interface ApiKeyCreated {
 export interface ApiKeyUpdatePayload {
   name?: string
   scopes?: ApiKeyScope[]
+  description?: string | null
   expires_at?: string | null
   is_active?: boolean
 }

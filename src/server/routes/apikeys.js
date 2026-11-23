@@ -5,12 +5,16 @@
  *
  * Contract (mirrored by `frontend/src/api/apikeys.ts`):
  *   GET    /api-keys     -> ApiKey[]
- *   POST   /api-keys     {name, scopes[], expires_at?} -> ApiKeyCreated
- *   PUT    /api-keys/:id {name?, scopes[]?, expires_at?, is_active?} -> ApiKey
+ *   POST   /api-keys     {name, scopes[], expires_at?, description?} -> ApiKeyCreated
+ *   PUT    /api-keys/:id {name?, scopes[]?, expires_at?, is_active?, description?} -> ApiKey
  *   DELETE /api-keys/:id -> 204   (soft disable — the row is kept for audit)
  *
  * `scopes` is stored as a CSV string in the database and exposed as an
  * array on the wire, so the frontend never has to split it.
+ *
+ * `description` says what the key is for — "the render farm's" and "the CI
+ * pipeline's" tell two keys apart long after the raw key is gone. The
+ * column and the route handling are the reason it survives.
  */
 
 const express = require('express');
@@ -61,12 +65,12 @@ function createApiKeysRouter({ db }) {
       const rows = isAllTenants(scope)
         ? await db
             .prepare(
-              'SELECT id, name, key_prefix, scopes, is_active, last_used_at, expires_at, created_at FROM api_keys ORDER BY created_at DESC',
+              'SELECT id, name, key_prefix, scopes, description, is_active, last_used_at, expires_at, created_at FROM api_keys ORDER BY created_at DESC',
             )
             .all()
         : await db
             .prepare(
-              'SELECT id, name, key_prefix, scopes, is_active, last_used_at, expires_at, created_at FROM api_keys WHERE tenant_id = ? ORDER BY created_at DESC',
+              'SELECT id, name, key_prefix, scopes, description, is_active, last_used_at, expires_at, created_at FROM api_keys WHERE tenant_id = ? ORDER BY created_at DESC',
             )
             .all(scope.tenantId);
       return res.json(rows.map(toApiKey));
@@ -105,7 +109,7 @@ function createApiKeysRouter({ db }) {
       const tenantId = await resolveWriteTenant(db, req.tenantScope);
       await db
         .prepare(
-          'INSERT INTO api_keys (id, tenant_id, name, key_prefix, key_hash, scopes, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+          'INSERT INTO api_keys (id, tenant_id, name, key_prefix, key_hash, scopes, description, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
         )
         .run(
           id,
@@ -114,6 +118,7 @@ function createApiKeysRouter({ db }) {
           prefix,
           hash,
           effectiveScopes.join(','),
+          description ? String(description) : null,
           expiresAt,
         );
 
@@ -130,6 +135,7 @@ function createApiKeysRouter({ db }) {
         key: raw,
         key_prefix: prefix,
         scopes: effectiveScopes,
+        description: description ? String(description) : null,
         expires_at: expiresAt,
         warning: 'Save this key now. It will not be shown again.',
       });
@@ -148,7 +154,7 @@ function createApiKeysRouter({ db }) {
         .prepare('SELECT * FROM api_keys WHERE id = ? AND tenant_id = ?')
         .get(req.params.id, tenantId);
       if (!key) return res.status(404).json({ detail: 'Not found' });
-      const { name, scopes, expires_at, is_active } = req.body || {};
+      const { name, scopes, expires_at, is_active, description } = req.body || {};
 
       let nextScopes = key.scopes;
       if (scopes !== undefined && scopes !== null) {
@@ -172,11 +178,16 @@ function createApiKeysRouter({ db }) {
 
       await db
         .prepare(
-          'UPDATE api_keys SET name = ?, scopes = ?, expires_at = ?, is_active = ? WHERE id = ? AND tenant_id = ?',
+          'UPDATE api_keys SET name = ?, scopes = ?, description = ?, expires_at = ?, is_active = ? WHERE id = ? AND tenant_id = ?',
         )
         .run(
           name === undefined || name === null ? key.name : String(name),
           nextScopes,
+          description === undefined
+            ? key.description ?? null
+            : description
+              ? String(description)
+              : null,
           nextExpiresAt,
           is_active === undefined || is_active === null ? key.is_active : is_active ? 1 : 0,
           key.id,

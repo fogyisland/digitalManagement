@@ -68,6 +68,9 @@ const USERS_COLUMN_DEFS = ['display_name VARCHAR(191)', 'last_login_at DATETIME'
 /** Columns added to `tags` after the initial release. */
 const TAGS_COLUMN_DEFS = ['description TEXT'];
 
+/** Columns added to `api_keys` after the initial release. */
+const API_KEYS_COLUMN_DEFS = ['description TEXT'];
+
 /** Columns added to `webhook_endpoints` after the initial release. */
 const WEBHOOK_ENDPOINTS_COLUMN_DEFS = ['events TEXT'];
 
@@ -232,6 +235,7 @@ const BASE_SCHEMA_SQL = [
   key_prefix VARCHAR(32) NOT NULL,
   key_hash VARCHAR(191) NOT NULL,
   scopes VARCHAR(255) NOT NULL DEFAULT 'read,upload',
+  description TEXT,
   is_active TINYINT(1) NOT NULL DEFAULT 1,
   last_used_at DATETIME,
   expires_at DATETIME,
@@ -444,6 +448,7 @@ async function initSchema(db) {
     await ensureColumns(db, 'assets', ASSETS_COLUMN_DEFS);
     await ensureColumns(db, 'users', USERS_COLUMN_DEFS);
     await ensureColumns(db, 'tags', TAGS_COLUMN_DEFS);
+    await ensureColumns(db, 'api_keys', API_KEYS_COLUMN_DEFS);
     await ensureColumns(db, 'webhook_endpoints', WEBHOOK_ENDPOINTS_COLUMN_DEFS);
   }
   await ensureIndexes(db);
@@ -459,6 +464,7 @@ module.exports = {
   ASSETS_COLUMN_DEFS,
   USERS_COLUMN_DEFS,
   TAGS_COLUMN_DEFS,
+  API_KEYS_COLUMN_DEFS,
   WEBHOOK_ENDPOINTS_COLUMN_DEFS,
   TENANTS_TABLE_SQL,
   TENANT_SCOPED_TABLES,

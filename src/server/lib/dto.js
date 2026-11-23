@@ -170,6 +170,8 @@ function toApiKey(row) {
       .split(',')
       .map((scope) => scope.trim())
       .filter((scope) => scope.length > 0),
+    // What the key is for — the human note that tells two keys apart.
+    description: row.description ?? null,
     is_active: !!row.is_active,
     last_used_at: row.last_used_at ?? null,
     expires_at: row.expires_at ?? null,

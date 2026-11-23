@@ -976,6 +976,7 @@ paths:
               properties:
                 name: { type: string }
                 scopes: { type: array, items: { type: string } }
+                description: { type: string, nullable: true, description: 这个 Key 是干什么用的 }
                 expires_at: { type: string, format: date-time }
       responses:
         '201':
@@ -990,7 +991,7 @@ paths:
     put:
       tags: [账号与密钥]
       summary: 改 API Key
-      description: 能改的是名字、权限范围和有效期。明文改不了。
+      description: 能改的是名字、权限范围、说明和有效期。明文改不了。
       security: [{ bearerAuth: [] }]
       parameters:
         - $ref: '#/components/parameters/Id'
@@ -1004,6 +1005,7 @@ paths:
                 name: { type: string }
                 scopes: { type: array, items: { type: string } }
                 is_active: { type: boolean }
+                description: { type: string, nullable: true, description: 这个 Key 是干什么用的 }
                 expires_at: { type: string, format: date-time }
       responses:
         '200':
@@ -2370,6 +2372,7 @@ components:
         scopes:
           type: array
           items: { type: string }
+        description: { type: string, nullable: true }
         is_active: { type: boolean }
         last_used_at: { type: string, nullable: true }
         expires_at: { type: string, nullable: true }

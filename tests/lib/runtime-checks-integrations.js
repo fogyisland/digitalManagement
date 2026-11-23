@@ -282,20 +282,46 @@ export const integrationChecks = [
   {
     name: 'the API key endpoints hand out the raw key once and mask it afterwards',
     async run(ctx) {
-      const created = await ctx.apiKeysApi.create({ name: 'contract-key', scopes: ['read', 'upload'] });
+      const created = await ctx.apiKeysApi.create({
+        name: 'contract-key',
+        scopes: ['read', 'upload'],
+        description: 'the render farm\'s key',
+      });
       assert.equal(created.name, 'contract-key');
       assert.ok(String(created.key).startsWith('dam_'), 'the raw key must carry the dam_ prefix');
       assert.equal(created.key_prefix, String(created.key).slice(0, 12));
       assert.deepEqual(created.scopes, ['read', 'upload']);
       assert.equal(created.key_masked, undefined, 'the create response must not carry a masked key');
+      // A key is a credential somebody has to recognise later — "the render
+      // farm's" and "the CI pipeline's" say which one to revoke. The route
+      // destructured a description and dropped it: the table had no column
+      // for it and the insert never named it.
+      assert.equal(
+        created.description,
+        'the render farm\'s key',
+        'an API key must keep the description it was created with',
+      );
 
       const listed = (await ctx.apiKeysApi.list()).find((key) => key.id === created.id);
       assert.ok(listed, 'the new key must show up in the list');
       assert.equal(listed.key_masked, `${created.key_prefix}************************`);
       assert.equal(listed.is_active, true);
+      assert.equal(
+        listed.description,
+        'the render farm\'s key',
+        'the list must carry the description too',
+      );
 
-      const updated = await ctx.apiKeysApi.update(created.id, { name: 'contract-key-renamed' });
+      const updated = await ctx.apiKeysApi.update(created.id, {
+        name: 'contract-key-renamed',
+        description: 'changed by the contract guard',
+      });
       assert.equal(updated.name, 'contract-key-renamed');
+      assert.equal(
+        updated.description,
+        'changed by the contract guard',
+        'an API key must keep the description it was changed to',
+      );
 
       // A second key, used only to prove that DELETE disables a key — the
       // first one stays active for the delivery check below.

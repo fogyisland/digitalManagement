@@ -67,6 +67,8 @@ const SCOPE_OPTIONS: ReadonlyArray<{ value: ApiKeyScope; label: string }> =
 interface ApiKeyFormValues {
   name: string;
   scopes: ApiKeyScope[];
+  /** 这个 Key 是干什么用的——「渲染农场用的」「CI 流水线用的」。 */
+  description?: string;
 }
 
 interface IntegrationsApiKeysProps {
@@ -114,6 +116,7 @@ export default function IntegrationsApiKeys(props: IntegrationsApiKeysProps): JS
     editForm.setFieldsValue({
       name: key.name,
       scopes: key.scopes ?? [],
+      description: key.description ?? '',
     });
     setEditOpen(true);
   };
@@ -128,6 +131,7 @@ export default function IntegrationsApiKeys(props: IntegrationsApiKeysProps): JS
       const payload = await apiKeysApi.create({
         name: values.name.trim(),
         scopes: values.scopes,
+        description: (values.description ?? '').trim(),
       });
       setCreatedPayload(payload);
       onCreateClose();
@@ -143,6 +147,7 @@ export default function IntegrationsApiKeys(props: IntegrationsApiKeysProps): JS
       await apiKeysApi.update(editing.id, {
         name: values.name.trim(),
         scopes: values.scopes,
+        description: (values.description ?? '').trim(),
       });
       message.success('已保存');
       closeEdit();
@@ -222,6 +227,18 @@ export default function IntegrationsApiKeys(props: IntegrationsApiKeysProps): JS
           <Input placeholder="例如：AI 内容生成系统" autoFocus />
         </Form.Item>
         <Form.Item
+          name="description"
+          label="说明"
+          extra="写清楚这个 Key 是谁在用——「渲染农场」「CI 流水线」。"
+        >
+          <Input.TextArea
+            rows={2}
+            maxLength={500}
+            showCount
+            placeholder="例如：给渲染农场投递素材用"
+          />
+        </Form.Item>
+        <Form.Item
           name="scopes"
           label="权限范围"
           rules={[{ required: true, type: 'array', min: 1, message: '至少选择一项权限' }]}
@@ -250,6 +267,13 @@ export default function IntegrationsApiKeys(props: IntegrationsApiKeysProps): JS
           rules={[{ required: true, message: '请输入 API Key 名称' }]}
         >
           <Input autoFocus />
+        </Form.Item>
+        <Form.Item
+          name="description"
+          label="说明"
+          extra="写清楚这个 Key 是谁在用——「渲染农场」「CI 流水线」。"
+        >
+          <Input.TextArea rows={2} maxLength={500} showCount />
         </Form.Item>
         <Form.Item
           name="scopes"

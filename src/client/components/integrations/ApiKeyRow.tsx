@@ -119,6 +119,20 @@ export default function ApiKeyRow({
             />
           </Hint>
         </div>
+        {apiKey.description ? (
+          <span
+            style={{
+              color: tokens.color.textMuted,
+              fontSize: tokens.fontSize.sm,
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+            }}
+            title={apiKey.description}
+          >
+            {apiKey.description}
+          </span>
+        ) : null}
         <div
           style={{
             display: 'flex',

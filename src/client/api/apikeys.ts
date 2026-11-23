@@ -22,8 +22,8 @@ export const API_KEY_SCOPE_LABELS: Record<ApiKeyScope, string> = {
  *
  * Contract (mirrored by `backend/src/routes/apikeys.js`):
  *   GET    /api-keys     -> ApiKey[]
- *   POST   /api-keys     {name, scopes[], expires_at?} -> ApiKeyCreated
- *   PUT    /api-keys/:id {name?, scopes[]?, expires_at?, is_active?} -> ApiKey
+ *   POST   /api-keys     {name, scopes[], expires_at?, description?} -> ApiKeyCreated
+ *   PUT    /api-keys/:id {name?, scopes[]?, expires_at?, is_active?, description?} -> ApiKey
  *   DELETE /api-keys/:id -> 204   (soft disable — the row is kept for audit)
  *
  * The backend accepts scopes as an array *or* a CSV string and always
@@ -39,8 +39,12 @@ export const apiKeysApi = {
    * The plain-text key is returned exactly once — the response field is
    * `key`, not `api_key`.
    */
-  create: (payload: { name: string; scopes?: ApiKeyScope[]; expires_at?: string | null }) =>
-    apiPost<ApiKeyCreated>('/api-keys', payload),
+  create: (payload: {
+    name: string
+    scopes?: ApiKeyScope[]
+    expires_at?: string | null
+    description?: string | null
+  }) => apiPost<ApiKeyCreated>('/api-keys', payload),
 
   /** `PUT /api-keys/:id` — `is_active: true` re-enables a revoked key. */
   update: (id: string, payload: ApiKeyUpdatePayload) =>
