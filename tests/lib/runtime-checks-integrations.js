@@ -318,6 +318,36 @@ export const integrationChecks = [
   },
 
   {
+    name: 'the placeholder registration keeps a seed that was sent as a string',
+    async run(ctx) {
+      // The ComfyUI node sends the seed as a string — `str(int(seed))` — so
+      // the placeholder route has to read a string as the number it spells.
+      // It used to guard the seed with `Number.isFinite`, which does not
+      // coerce: `Number.isFinite("12345")` is false, so the seed was
+      // dropped and the asset could not be reproduced.
+      const jobId = 'contract-placeholder-seed-job';
+      const created = await ctx.client.apiPost('/assets/from-comfyui/' + jobId, {
+        title: 'Contract Placeholder Seed',
+        prompt: 'a quiet harbour at dawn',
+        seed: '987654',
+      });
+      assert.equal(created.status, 'processing', 'a placeholder is still waiting for its output');
+      assert.equal(
+        created.seed,
+        987654,
+        'a seed sent as a string must be stored as the number it spells',
+      );
+
+      // And the same seed as a number must land in the same place.
+      const numeric = await ctx.client.apiPost('/assets/from-comfyui/contract-placeholder-seed-job-2', {
+        title: 'Contract Placeholder Seed Number',
+        seed: 987654,
+      });
+      assert.equal(numeric.seed, 987654, 'a numeric seed must be stored as it is');
+    },
+  },
+
+  {
     name: 'a node announces itself, and the platform answers with the address it lives at',
     async run(ctx) {
       const uploaderKey = await ctx.apiKeysApi.create({

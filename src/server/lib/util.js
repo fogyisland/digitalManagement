@@ -66,6 +66,49 @@ function parseNonNegativeInt(value, fallback, max) {
 }
 
 /**
+ * Read a generator seed out of whatever the caller sent.
+ *
+ * The seed is the number that reproduces a picture, so it has to survive
+ * every way a client can spell it. It arrives as a JSON number from the
+ * frontend, as a string from a multipart form field, and as a string from
+ * the ComfyUI node — which sends `str(int(seed))`.
+ *
+ * `Number.isFinite` is the wrong tool here: it does **not** coerce, so
+ * `Number.isFinite("12345")` is `false` and a seed sent as a string was
+ * silently dropped. That is a number this helper reads instead.
+ *
+ * A seed that spells no number is no seed — `null`, not a zero and not a
+ * guess.
+ *
+ * @param {unknown} value
+ * @returns {number|null}
+ */
+function parseSeed(value) {
+  if (value === undefined || value === null) return null;
+  if (typeof value === 'boolean') return null;
+
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? value : null;
+  }
+
+  if (typeof value !== 'string') return null;
+
+  const text = value.trim();
+  if (text === '') return null;
+
+  // An integer spelling is the common case, and `parseInt` reads it exactly.
+  if (/^[+-]?\d+$/.test(text)) {
+    const parsed = Number.parseInt(text, 10);
+    return Number.isSafeInteger(parsed) ? parsed : null;
+  }
+
+  // Anything else that spells a number is read as a number — but only if it
+  // really is one, so `"12abc"` is junk rather than 12.
+  const parsed = Number(text);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+/**
  * Interpret a query-string boolean. `true`, `1`, `yes` and `on` are true.
  *
  * @param {unknown} value
@@ -115,5 +158,6 @@ module.exports = {
   parsePositiveInt,
   parseNonNegativeInt,
   parseBoolean,
+  parseSeed,
   toMysqlDateTime,
 };

@@ -48,7 +48,7 @@ const {
   processUpload,
 } = require('../lib/assets');
 const { fetchRemoteFile } = require('../lib/net');
-const { safeParse, parseBoolean, slugify } = require('../lib/util');
+const { safeParse, parseBoolean, parseSeed, slugify } = require('../lib/util');
 const { asyncHandler } = require('../lib/http');
 
 /**
@@ -66,8 +66,7 @@ function uploadExtras(body) {
   return {
     source_tool: body.source_tool || null,
     prompt: body.prompt || null,
-    seed:
-      rawSeed !== undefined && rawSeed !== null && rawSeed !== '' ? parseInt(rawSeed, 10) : null,
+    seed: parseSeed(rawSeed),
     model_name: body.model_name || null,
     job_id: body.job_id || null,
     metadata: rawMetadata ? safeParse(rawMetadata) : null,
@@ -438,7 +437,7 @@ async function createPlaceholderAsset(db, input) {
     job_id: input.jobId,
     title: input.title,
     prompt: input.prompt,
-    seed: input.seed ?? null,
+    seed: parseSeed(input.seed),
     model_name: input.model_name,
     metadata: input.metadata ?? null,
     registered_at: new Date().toISOString(),
@@ -470,7 +469,7 @@ async function createPlaceholderAsset(db, input) {
     'processing',
     'comfyui',
     input.prompt,
-    Number.isFinite(input.seed) ? input.seed : null,
+    parseSeed(input.seed),
     input.model_name,
     input.jobId,
     input.metadata ? JSON.stringify(input.metadata) : null,
