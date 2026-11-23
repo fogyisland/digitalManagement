@@ -2573,6 +2573,54 @@ async function phaseStorageScope() {
       `a tampered signature must not be accepted, got ${tamperedRes.status}`,
     );
 
+    // --- 8) a revoked token must not read the files -------------------------
+    // Logging out ends the session. The admin API honours that: `authRequired`
+    // checks the revocation table and refuses the token. The storage route
+    // used to verify the JWT on its own, without that check — so a token the
+    // user had already thrown away kept reading the tenant's files until it
+    // expired on its own.
+    //
+    // The token is used **without** a signature: the signed URL is a separate
+    // credential with its own lifetime, and this case is about the bearer
+    // token.
+    const revokedToken = await tokenFor('alice', 'Alice@123456');
+    const revokedAsset = await uploadFor(revokedToken, 'alice-revoked');
+
+    const beforeLogout = await get(revokedAsset.original_url.split('?')[0], {
+      Authorization: `Bearer ${revokedToken}`,
+    });
+    assert.strictEqual(
+      beforeLogout.status,
+      200,
+      `the token must read its own file before the logout, got ${beforeLogout.status}`,
+    );
+
+    const logout = await request({
+      hostname: '127.0.0.1',
+      port,
+      path: '/api/v1/auth/logout',
+      method: 'POST',
+      headers: { Authorization: `Bearer ${revokedToken}` },
+    });
+    assert.strictEqual(
+      logout.status,
+      204,
+      `the logout expected 204, got ${logout.status}: ${logout.raw}`,
+    );
+
+    const afterLogout = await get(revokedAsset.original_url.split('?')[0], {
+      Authorization: `Bearer ${revokedToken}`,
+    });
+    assert.notStrictEqual(
+      afterLogout.status,
+      200,
+      `a revoked token must not read the file, got ${afterLogout.status}`,
+    );
+    assert.ok(
+      !String(afterLogout.raw).includes('PNG'),
+      "the revoked token's response must not carry the file bytes",
+    );
+
     console.log('storage files are scoped to their tenant OK');
   } finally {
     await close(server);

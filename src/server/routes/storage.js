@@ -222,12 +222,19 @@ function createStorageRouter({ db }) {
  * This reads the same token and produces the same scope, or `null` when the
  * request carries no usable token.
  *
+ * The revocation check is the part that must not be skipped. `authRequired`
+ * refuses a token whose `jti` is in the revocation table, so a logout ends
+ * the session on the admin API; a token that read files without that check
+ * would outlive the logout and keep serving the tenant's bytes until it
+ * expired on its own. A credential the owner cannot take back is not a
+ * credential.
+ *
  * @param {import('express').Request} req
  * @param {object} db
  * @returns {Promise<{tenantId: string, isSuperadmin: boolean}|null>}
  */
 async function resolveTokenScope(req, db) {
-  const { bearerToken } = require('../lib/auth');
+  const { bearerToken, isRevoked } = require('../lib/auth');
   const jwt = require('jsonwebtoken');
   const { getConfig: config } = require('../config');
   const { resolveTenantFromUser, tenantScope } = require('../lib/tenant');
@@ -241,6 +248,7 @@ async function resolveTokenScope(req, db) {
     return null;
   }
   if (!payload || !payload.tid) return null;
+  if (await isRevoked(db, payload.jti)) return null;
   const user = await db
     .prepare('SELECT id, username, role, is_active, tenant_id FROM users WHERE id = ? AND tenant_id = ?')
     .get(payload.sub, payload.tid);
