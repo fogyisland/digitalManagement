@@ -45,31 +45,12 @@ const { allowedOrigins, refreshSettings } = require('./lib/platform-settings');
 const { mountDocs } = require('./lib/openapi');
 const { asyncHandler } = require('./lib/http');
 const { errorBody } = require('./lib/error-response');
+const { securityHeaders } = require('./lib/security-headers');
 const { startSweep } = require('./lib/sweeps');
 const { replayPendingManifestWrites, writeManifestIndex } = require('./lib/manifest');
+const { adminRouters, standaloneRouters } = require('./lib/router-assembly');
 
-const createAuthRouter = require('./routes/auth');
-const createAuditRouter = require('./routes/audit');
-const createSettingsRouter = require('./routes/settings');
-const createUsersRouter = require('./routes/users');
-const createTenantsRouter = require('./routes/tenants');
-const createPlatformRouter = require('./routes/platform');
-const createMcpTokensRouter = require('./routes/mcp-tokens');
-const createMcpRouter = require('./routes/mcp');
-const createTagsRouter = require('./routes/tags');
-const createCategoriesRouter = require('./routes/categories');
-const createAssetsRouter = require('./routes/assets');
-const createUploadRouter = require('./routes/upload');
-const createApiKeysRouter = require('./routes/apikeys');
-const createWebhooksRouter = require('./routes/webhooks');
-const createStatsRouter = require('./routes/stats');
-const createJobsRouter = require('./routes/jobs');
-const createComfyNodesRouter = require('./routes/comfy-nodes');
 const createInitRouter = require('./routes/init');
-const createIngestRouter = require('./routes/ingest');
-const createPublicRouter = require('./routes/public');
-const createStorageRouter = require('./routes/storage');
-const createManifestRouter = require('./routes/manifest');
 
 const config = getConfig();
 
@@ -206,6 +187,16 @@ app.use(
 app.use(express.json({ limit: '2mb' }));
 app.use(express.urlencoded({ extended: true }));
 
+// The framework's own advertisement is the one thing every deployment gives
+// away without being asked.
+app.disable('x-powered-by');
+
+// The browser is told what it may believe: the type of a response, whether
+// a page may be framed, and where a script may come from. The instance
+// serves user-uploaded files back from its own origin, so this is the rule
+// that keeps a stored SVG's `<script>` from running here.
+app.use(securityHeaders());
+
 // Request log
 app.use((req, _res, next) => {
   console.log(`[${new Date().toISOString()}] ${req.method} ${req.url}`);
@@ -267,56 +258,32 @@ app.use(
   }),
 );
 
-app.use(
-  '/api/v1',
-  createAuthRouter({ db }),
-  // The audit trail of the tenant this request speaks for. It sits beside the
-  // admin API because it is the tenant's own record of what its people
-  // changed — the platform layer has its own, one layer up.
-  createAuditRouter({ db }),
-  // The address this instance is reached at. Everybody may read it — the
-  // interface shows it — but only the platform administrator may change it.
-  createSettingsRouter({ db }),
-  createUsersRouter({ db }),
-  // The tenant registry. Only a platform administrator may read it — it is
-  // the list they pick from when they choose which tenant to act in, and
-  // they are the ones who decide how many tenants there are.
-  createTenantsRouter({ db }),
-  // The platform layer: what the platform holds, who holds an account on it,
-  // and what the platform layer did. One layer above the tenants.
-  createPlatformRouter({ db }),
-  // The MCP tokens: one per account per client.
-  createMcpTokensRouter({ db }),
-  createTagsRouter({ db }),
-  createCategoriesRouter({ db }),
-  createAssetsRouter({ db, uploader }),
-  createUploadRouter({ db }),
-  createApiKeysRouter({ db }),
-  createWebhooksRouter({ db }),
-  createStatsRouter({ db }),
-  createJobsRouter({ db }),
-  // The ComfyUI installations that push assets into this tenant. They
-  // register themselves through the ingest door; this is the read side.
-  createComfyNodesRouter({ db }),
-  // The manifest index is the library's own listing. It used to be a static
-  // file under the storage root, which enumerated every tenant's assets to
-  // anybody; it is served here, to an authenticated caller, scoped to their
-  // tenant.
-  createManifestRouter({ db }),
-);
+app.use('/api/v1', ...adminRouters({ db, uploader }));
 
-// --- Public delivery API ----------------------------------------------------
-app.use('/api/public/v1', createPublicRouter({ db, uploader }));
+// --- The doors outside the admin API -----------------------------------------
+// Each carries its own kind of credential, which is why none of them shares
+// the admin API's session tokens. The prefixes are written out rather than
+// looped over: a reader of this file can see every door the instance opens,
+// and the contract guard can check the table against the code without
+// guessing what a loop did.
+const standalone = standaloneRouters({ db, uploader });
 
-// --- Ingest API (external systems, API key) ---------------------------------
-app.use('/api/ingest/v1', createIngestRouter({ db, uploader }));
-
-// --- MCP (AI clients) -------------------------------------------------------
-// The MCP endpoint lives outside `/api/v1`: it carries its own credential — a
-// per-account MCP token — and speaks its own protocol, so it neither uses nor
-// interferes with the admin API's session tokens. An MCP client is configured
-// with a URL, and that URL is the one it expects to find.
-app.use('/mcp', createMcpRouter({ db }));
+// The public delivery API — API key.
+app.use('/api/public/v1', standalone.public);
+// The ingest API — external systems, API key.
+app.use('/api/ingest/v1', standalone.ingest);
+// The MCP endpoint lives outside `/api/v1`: it carries its own credential —
+// a per-account MCP token — and speaks its own protocol, so it neither uses
+// nor interferes with the admin API's session tokens. An MCP client is
+// configured with a URL, and that URL is the one it expects to find.
+app.use('/mcp', standalone.mcp);
+// The files are served through a route that checks a signature or a token,
+// not through a static mount: a static mount over the storage directory
+// would publish every tenant's originals to anybody who could name the file.
+// This is a file route, not an API route — the frontend puts the URL
+// straight into an `<img src>`, which cannot carry an `Authorization`
+// header, so the URL cannot live under `/api`.
+app.use('/storage', standalone.storage);
 
 // --- The documentation --------------------------------------------------------
 // The instance documents itself: `/docs` (Swagger UI), `/redoc` (ReDoc) and
@@ -326,15 +293,6 @@ mountDocs(app);
 
 // --- 404 for unknown API ----------------------------------------------------
 app.use('/api', (_req, res) => res.status(404).json({ detail: 'Not found' }));
-
-// --- The stored files --------------------------------------------------------
-// The files are served through a route that checks a signature or a token,
-// not through a static mount: a static mount over the storage directory
-// would publish every tenant's originals to anybody who could name the file.
-// This is a file route, not an API route — the frontend puts the URL
-// straight into an `<img src>`, which cannot carry an `Authorization`
-// header, so the URL cannot live under `/api`.
-app.use('/storage', createStorageRouter({ db }));
 
 // --- Static: frontend build (if exists) -------------------------------------
 const FRONTEND_DIST = path.join(config.rootDir, 'dist');

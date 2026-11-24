@@ -28,6 +28,10 @@ const SUITES = [
   // a name that answers with a public address the first time and the
   // loopback the second must not get in.
   'ssrf-guard.test.js',
+  // The route scanner reads the source to rebuild the route table. If it
+  // stops seeing the mounted routes, the front↔back contract guard
+  // degrades into a no-op — silently. This suite compares the two.
+  'route-table.test.js',
   // A tenant's counts cost one query and only count what the interface
   // shows — the registry walks the tenants, so a per-tenant query each is
   // the difference between a console that opens and one that does not.

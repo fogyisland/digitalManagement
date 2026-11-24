@@ -25,6 +25,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { createRequire } from 'node:module';
 import {
   maskSource,
   readBalancedRange,
@@ -313,9 +314,105 @@ export function parseServerUiRoutes({ serverFile, serverDir, mounts = [] }) {
 }
 
 /**
+ * The assembly table: the one place that says which router lives under which
+ * prefix.
+ *
+ * The backend keeps that list as data in `src/server/lib/router-assembly.js`
+ * and mounts from it. This module reads the same list, so the guard and the
+ * runtime cannot drift apart — and the two are compared against each other
+ * as well, so a table that says something the code does not do is reported
+ * rather than believed.
+ *
+ * @param {string} assemblyFile
+ * @returns {{mounts: Array<{prefix: string, factories: string[]}>, error: string|null}}
+ */
+export function parseAssemblyTable(assemblyFile) {
+  if (!fs.existsSync(assemblyFile)) {
+    return {
+      mounts: [],
+      error: `the assembly table ${assemblyFile} does not exist`,
+    };
+  }
+  let module_;
+  try {
+    // `createRequire` loads a CommonJS module from an ES module.
+    module_ = createRequire(import.meta.url)(assemblyFile);
+  } catch (error) {
+    return {
+      mounts: [],
+      error: `the assembly table could not be loaded: ${error.message}`,
+    };
+  }
+  const table = module_.MOUNTS;
+  const roots = module_.ROOT_MOUNTS;
+  if (!Array.isArray(table)) {
+    return {
+      mounts: [],
+      error: 'the assembly table does not export MOUNTS as an array',
+    };
+  }
+  const mounts = [];
+  for (const entry of table) {
+    if (!entry || typeof entry.prefix !== 'string' || !Array.isArray(entry.factories)) {
+      return {
+        mounts: [],
+        error: 'an entry of the assembly table is not a {prefix, factories} pair',
+      };
+    }
+    mounts.push({ prefix: entry.prefix, factories: entry.factories });
+  }
+  // The routers the composition root builds itself are named here too, so the
+  // guard knows their routes exist even though the root mounts them.
+  if (Array.isArray(roots)) {
+    for (const entry of roots) {
+      if (!entry || typeof entry.prefix !== 'string' || typeof entry.factory !== 'string') {
+        return {
+          mounts: [],
+          error: 'an entry of ROOT_MOUNTS is not a {prefix, factory} pair',
+        };
+      }
+      mounts.push({ prefix: entry.prefix, factories: [entry.factory] });
+    }
+  }
+  return { mounts, error: null };
+}
+
+/**
+ * Every prefix an `app.use(...)` call in a file mounts something under.
+ *
+ * The prefix is the first argument when it is a string literal. A call that
+ * mounts without one — `app.use(middleware)` — has no prefix and is not
+ * counted.
+ *
+ * @param {string} filePath
+ * @returns {Set<string>} the prefixes, without a trailing slash
+ */
+export function parseMountPrefixes(filePath) {
+  const source = fs.readFileSync(filePath, 'utf8');
+  const masked = maskSource(source);
+  const prefixes = new Set();
+  const re = /\bapp\s*\.\s*use\s*\(/g;
+  let match;
+  while ((match = re.exec(masked)) !== null) {
+    const parenIndex = findCallOpenParen(masked, match.index + match[0].length - 1);
+    if (parenIndex === null) continue;
+    const range = readBalancedRange(masked, parenIndex);
+    if (range === null) continue;
+    const args = splitTopLevelArgs(masked.slice(range.start, range.end));
+    if (args.length === 0) continue;
+    const first = args[0].text;
+    const lead = first.length - first.trimStart().length;
+    const literal = readLiteralAt(source, range.start + lead);
+    if (literal === null) continue;
+    prefixes.add(literal.raw.replace(/\/+$/, ''));
+  }
+  return prefixes;
+}
+
+/**
  * Build the full backend route table.
  *
- * @param {{serverFile: string, routesDir: string, repoRoot: string}} input
+ * @param {{serverFile: string, routesDir: string, repoRoot: string, assemblyFile?: string}} input
  * @returns {{
  *   routes: Array<{method: string, path: string, rawPath: string, namespace: string,
  *                  fullPath: string, file: string, line: number}>,
@@ -325,14 +422,54 @@ export function parseServerUiRoutes({ serverFile, serverDir, mounts = [] }) {
  *   uiRoutes: Array<{path: string, line: number}>,
  * }}
  */
-export function parseBackendRoutes({ serverFile, routesDir, repoRoot }) {
+export function parseBackendRoutes({ serverFile, routesDir, repoRoot, assemblyFile }) {
   const problems = [];
   const serverSource = fs.readFileSync(serverFile, 'utf8');
   const serverMasked = maskSource(serverSource);
   const serverLabel = path.relative(repoRoot, serverFile).replace(/\\/g, '/');
 
   const factories = parseRouterFactories(serverMasked, serverSource);
-  const mounts = parseRouterMounts(serverMasked, serverSource, factories);
+  const sourceMounts = parseRouterMounts(serverMasked, serverSource, factories);
+
+  // --- The assembly table is the authority --------------------------------
+  //
+  // The table says which router lives under which prefix. The source scan
+  // says where the mount call is written. Both are read; the routes come
+  // from the table, and a disagreement between the two is reported.
+  const tablePath = assemblyFile || path.join(path.dirname(serverFile), 'lib', 'router-assembly.js');
+  const table = parseAssemblyTable(tablePath);
+  if (table.error !== null) {
+    problems.push(table.error);
+  }
+
+  const mounts = table.mounts.map((entry) => ({
+    prefix: entry.prefix,
+    factories: entry.factories,
+    line: 0,
+  }));
+
+  // --- The table and the code must agree ----------------------------------
+  //
+  // The table decides where a route lives; the code says where the mount
+  // call is written. The two have to agree on the **prefix**: a table entry
+  // whose prefix is never mounted is a router nobody can reach, and a mount
+  // whose prefix is not in the table is a router the guard does not check.
+  //
+  // The mount may be written in either file — `server.js` mounts the admin
+  // API and the wizard, the assembly module mounts the doors that live
+  // outside `/api/v1` — so both are read.
+  const codePrefixes = new Set([
+    ...parseMountPrefixes(serverFile),
+    ...(fs.existsSync(tablePath) ? parseMountPrefixes(tablePath) : []),
+  ]);
+  for (const mount of mounts) {
+    if (!codePrefixes.has(mount.prefix)) {
+      problems.push(
+        `the assembly table mounts "${mount.prefix}" but no app.use() mounts ` +
+          'that prefix — the table and the code disagree',
+      );
+    }
+  }
 
   const routeFiles = fs
     .readdirSync(routesDir)
@@ -372,21 +509,17 @@ export function parseBackendRoutes({ serverFile, routesDir, repoRoot }) {
       }
     }
     for (const factoryName of mount.factories) {
-      const file = factories.get(factoryName);
-      if (file === undefined) {
-        problems.push(
-          `${serverLabel}:${mount.line} mounts "${factoryName}()" but server.js never requires it from ./routes/`,
-        );
-        continue;
-      }
-      const absolute = path.join(routesDir, `${file}.js`);
+      // The table names the route file, not a JavaScript identifier: the
+      // table is read from outside the module that declared the factories.
+      const absolute = path.join(routesDir, `${factoryName}.js`);
       if (!fs.existsSync(absolute)) {
         problems.push(
-          `${serverLabel}:${mount.line} mounts "${factoryName}()" → ./routes/${file}.js, which does not exist`,
+          `the assembly table mounts "${factoryName}" → ` +
+            `src/server/routes/${factoryName}.js, which does not exist`,
         );
         continue;
       }
-      mountedFiles.add(file);
+      mountedFiles.add(factoryName);
       const fileLabel = path.relative(repoRoot, absolute).replace(/\\/g, '/');
       for (const route of parseRouterRoutes(absolute)) {
         routes.push({
@@ -404,7 +537,7 @@ export function parseBackendRoutes({ serverFile, routesDir, repoRoot }) {
     if (!mountedFiles.has(file)) {
       problems.push(
         `src/server/routes/${file}.js is never mounted — ` +
-          'add it to an app.use() in server.js or delete it',
+          'add it to the assembly table or delete it',
       );
     }
   }
