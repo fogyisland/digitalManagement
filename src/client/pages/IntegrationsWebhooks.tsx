@@ -41,7 +41,7 @@ import {
 } from '@ant-design/icons';
 import { WEBHOOK_EVENTS, WEBHOOK_EVENT_LABELS, webhooksApi } from '@/api/webhooks';
 import WebhookRow from '@/components/integrations/WebhookRow';
-import { useTenantWrite } from '@/hooks/useTenantWrite';
+import { useRoleWrite } from '@/hooks/useRoleWrite';
 import {
   FormModal,
   Hint,
@@ -97,8 +97,9 @@ export default function IntegrationsWebhooks(props: IntegrationsWebhooksProps): 
   } = props;
   const { message } = App.useApp();
 
-  // 平台管理员没选租户时，Webhook 没有落点——后端会拒（`TENANT_REQUIRED`）。
-  const { canWrite, hint } = useTenantWrite();
+  // 写入要过两道门：角色够不够格（写要 editor 及以上），以及平台管理员
+  // 没选租户时写入没有落点——后端会拒（`TENANT_REQUIRED`）。
+  const { canWrite, canDelete, hint, deleteHint } = useRoleWrite();
 
   const [createdPayload, setCreatedPayload] = useState<WebhookCreated | null>(null);
   const [togglingId, setTogglingId] = useState<string | null>(null);
@@ -427,6 +428,8 @@ export default function IntegrationsWebhooks(props: IntegrationsWebhooksProps): 
                   removing={removingId === ep.id}
                   canWrite={canWrite}
                   hint={hint}
+                  canDelete={canDelete}
+                  deleteHint={deleteHint}
                   onEdit={openEdit}
                   onToggleActive={(endpoint, next) => void onToggleActive(endpoint, next)}
                   onRemove={(endpoint) => void onRemove(endpoint)}

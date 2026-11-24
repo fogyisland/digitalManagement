@@ -16,6 +16,10 @@ export interface WebhookRowProps {
   canWrite: boolean;
   /** 不能写的时候，怎么才能写。 */
   hint: string | null;
+  /** 现在能不能停用——停用是租户管理员的事。 */
+  canDelete: boolean;
+  /** 不能停用的时候，怎么才能停用。 */
+  deleteHint: string | null;
   onEdit: (endpoint: WebhookEndpoint) => void;
   onToggleActive: (endpoint: WebhookEndpoint, nextActive: boolean) => void;
   onRemove: (endpoint: WebhookEndpoint) => void;
@@ -33,6 +37,8 @@ export default function WebhookRow({
   removing,
   canWrite,
   hint,
+  canDelete,
+  deleteHint,
   onEdit,
   onToggleActive,
   onRemove,
@@ -156,7 +162,7 @@ export default function WebhookRow({
         </Hint>
         {/* 停用按钮住在 Popconfirm 里面，而 Popconfirm 要一个 DOM 节点挂
             载——所以提示包的是外面那层 span，而不是插在两者中间。 */}
-        <Hint title={canWrite ? null : hint}>
+        <Hint title={canDelete ? null : deleteHint}>
           <Popconfirm
             title="确认停用？"
             description="停用后该端点将不再收到事件，历史记录会保留。"
@@ -170,7 +176,7 @@ export default function WebhookRow({
               danger
               icon={<DeleteOutlined />}
               loading={removing}
-              disabled={!canWrite}
+              disabled={!canDelete}
               aria-label={`停用 ${endpoint.name}`}
             />
           </Popconfirm>

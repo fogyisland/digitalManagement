@@ -84,9 +84,13 @@ function renderCategoryTitle(
     canWrite: boolean;
     /** 不能写的时候，怎么才能写。 */
     hint: string | null;
+    /** 现在能不能删——删分类是租户管理员的事。 */
+    canDelete: boolean;
+    /** 不能删的时候，怎么才能删。 */
+    deleteHint: string | null;
   },
 ): JSX.Element {
-  const { canWrite, hint } = callbacks;
+  const { canWrite, hint, canDelete, deleteHint } = callbacks;
   return (
     <Space size={6} wrap style={{ width: '100%', justifyContent: 'space-between' }}>
       <Space size={6} style={{ minWidth: 0 }}>
@@ -134,7 +138,7 @@ function renderCategoryTitle(
         </Hint>
         {/* 删除按钮住在 Popconfirm 里面，而 Popconfirm 要一个 DOM 节点挂
             载——所以提示包的是外面那层 span，而不是插在两者中间。 */}
-        <Hint title={canWrite ? null : hint}>
+        <Hint title={canDelete ? null : deleteHint}>
           <Popconfirm
             title="删除该分类？"
             description="子分类将提升一级，资产将变为未分类。"
@@ -147,7 +151,7 @@ function renderCategoryTitle(
               size="small"
               type="text"
               danger
-              disabled={!canWrite}
+              disabled={!canDelete}
               icon={<DeleteOutlined />}
               aria-label={`删除 ${cat.name}`}
             />
@@ -172,10 +176,15 @@ interface OrganizeCategoriesProps {
   canWrite: boolean;
   /** 不能写的时候，怎么才能写。 */
   hint: string | null;
+  /** 现在能不能删——删分类是租户管理员的事。 */
+  canDelete: boolean;
+  /** 不能删的时候，怎么才能删。 */
+  deleteHint: string | null;
 }
 
 export default function OrganizeCategories(props: OrganizeCategoriesProps): JSX.Element {
-  const { categories, loading, error, onReload, onCreate, onEdit, canWrite, hint } = props;
+  const { categories, loading, error, onReload, onCreate, onEdit, canWrite, hint, canDelete, deleteHint } =
+    props;
   const { message } = App.useApp();
 
   const list = useMemo(() => categories ?? [], [categories]);
@@ -206,14 +215,14 @@ export default function OrganizeCategories(props: OrganizeCategoriesProps): JSX.
         const decorated: DataNode = {
           ...n,
           title: cat
-            ? renderCategoryTitle(cat, { onCreate, onEdit, onDelete, canWrite, hint })
+            ? renderCategoryTitle(cat, { onCreate, onEdit, onDelete, canWrite, hint, canDelete, deleteHint })
             : n.title,
           children: decoratedChildren,
         };
         return decorated;
       });
     return decorate(baseNodes);
-  }, [list, onCreate, onEdit, onDelete, canWrite, hint]);
+  }, [list, onCreate, onEdit, onDelete, canWrite, hint, canDelete, deleteHint]);
 
   // `useApi` flips `loading` inside an effect, so the very first frame has
   // neither data nor an error. Treat that as "still loading" instead of

@@ -17,7 +17,7 @@ import { Button, Typography } from 'antd';
 import { PlusOutlined } from '@ant-design/icons';
 import { useApi } from '@/api/hooks';
 import { Hint, PageHeader, Panel, resolveDataStatus } from '@/components/ui';
-import { useTenantWrite } from '@/hooks/useTenantWrite';
+import { useRoleWrite } from '@/hooks/useRoleWrite';
 import type { Category, Tag } from '@/types';
 import { tokens } from '@/theme/tokens';
 import CategoryModal from './CategoryModal';
@@ -38,9 +38,10 @@ export default function Organize(): JSX.Element {
   const categoriesState = useApi<Category[]>('/categories');
   const tagsState = useApi<Tag[]>('/tags');
 
-  // 平台管理员没选租户时，写入没有落点——后端会拒（`TENANT_REQUIRED`）。
-  // 与其把一个注定失败的按钮摆在那儿，不如把它按住，并说清楚要怎么做。
-  const { canWrite, hint } = useTenantWrite();
+  // 写入要过两道门：角色够不够格（写要 editor 及以上），以及平台管理员
+  // 没选租户时写入没有落点——后端会拒（`TENANT_REQUIRED`）。与其把一个
+  // 注定失败的按钮摆在那儿，不如把它按住，并说清楚要怎么做。
+  const { canWrite, canDelete, hint, deleteHint } = useRoleWrite();
 
   const categories = categoriesState.data;
   const tags = tagsState.data;
@@ -141,7 +142,9 @@ export default function Organize(): JSX.Element {
             onCreate={openCreate}
             onEdit={openEdit}
             canWrite={canWrite}
+            canDelete={canDelete}
             hint={hint}
+            deleteHint={deleteHint}
           />
         </Panel>
 
@@ -156,7 +159,9 @@ export default function Organize(): JSX.Element {
             error={tagsState.error}
             onReload={reloadTags}
             canWrite={canWrite}
+            canDelete={canDelete}
             hint={hint}
+            deleteHint={deleteHint}
           />
         </Panel>
       </div>

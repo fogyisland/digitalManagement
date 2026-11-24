@@ -38,7 +38,7 @@ import type {
   McpTokenListResponse,
   McpToolCatalogue,
 } from '@/types';
-import { FormModal, PageHeader, Panel, Pill, StateBlock } from '@/components/ui';
+import { FormModal, Hint, PageHeader, Panel, Pill, StateBlock } from '@/components/ui';
 import { tokens } from '@/theme/tokens';
 import { formatDate } from '@/utils/format';
 import { describeError } from '@/utils/errors';
@@ -73,6 +73,10 @@ const SCOPE_LABELS: Record<McpScope, string> = {
 export default function Mcp(): JSX.Element {
   const { message } = App.useApp();
   const currentUser = useAuthStore((s) => s.user);
+  // Signing a credential is a write; revoking one throws it away. The
+  // backend grades them the same way (see `role-gate.js`).
+  const canWrite = useAuthStore((s) => s.canWrite());
+  const canDelete = useAuthStore((s) => s.canDelete());
 
   // The tools a token of this account unlocks.
   //
@@ -210,9 +214,16 @@ export default function Mcp(): JSX.Element {
         title="MCP 接入"
         subtitle="让 AI 客户端用这个账户的身份读写资产库"
         extra={
-          <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreateOpen(true)}>
-            新建令牌
-          </Button>
+          <Hint title={canWrite ? null : '新建令牌需要 editor 及以上的角色'}>
+            <Button
+              type="primary"
+              icon={<PlusOutlined />}
+              onClick={() => setCreateOpen(true)}
+              disabled={!canWrite}
+            >
+              新建令牌
+            </Button>
+          </Hint>
         }
       />
 
@@ -369,14 +380,14 @@ export default function Mcp(): JSX.Element {
                     okText="吊销"
                     cancelText="取消"
                     onConfirm={() => void onRevoke(token.id)}
-                    disabled={!token.is_active}
+                    disabled={!token.is_active || !canDelete}
                   >
                     <Button
                       size="small"
                       type="text"
                       danger
                       icon={<DeleteOutlined />}
-                      disabled={!token.is_active}
+                      disabled={!token.is_active || !canDelete}
                       aria-label={`吊销令牌 ${token.name}`}
                     />
                   </Popconfirm>

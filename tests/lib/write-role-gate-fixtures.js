@@ -45,6 +45,16 @@ export const WRITE_ROLE_GATE_CASES = [
     expected: [],
     why: 'the gate is behind a local variable, and the rule follows it there',
   },
+  {
+    name: 'unlisted',
+    expected: ['is a write route that is in no list'],
+    why: 'a write route the inventory forgot is a write route nobody checks',
+  },
+  {
+    name: 'unlisted-but-gated',
+    expected: [],
+    why: 'a write route that carries a role gate is gated wherever it lives',
+  },
 ];
 
 /**
@@ -114,6 +124,56 @@ function createRouter({ db }) {
 }
 `;
   }
+  if (name === 'unlisted') {
+    return `
+const { authRequired } = require('../lib/auth');
+const { writeRequired, deleteRequired } = require('../lib/role-gate');
+
+function createRouter({ db }) {
+  const router = express.Router();
+  router.post('/tags', writeRequired(db), asyncHandler(async (req, res) => {
+    return res.status(201).json({});
+  }));
+  router.put('/tags/:id', writeRequired(db), asyncHandler(async (req, res) => {
+    return res.json({});
+  }));
+  router.delete('/tags/:id', deleteRequired(db), asyncHandler(async (req, res) => {
+    return res.status(204).end();
+  }));
+  // A write route nobody wrote down. The inventory does not know it, so
+  // nothing checks it — unless the rule asks the other way round.
+  router.post('/tags/bulk-archive', authRequired(db), asyncHandler(async (req, res) => {
+    return res.json({});
+  }));
+  return router;
+}
+`;
+  }
+  if (name === 'unlisted-but-gated') {
+    return `
+const { authRequired } = require('../lib/auth');
+const { writeRequired, deleteRequired } = require('../lib/role-gate');
+
+function createRouter({ db }) {
+  const router = express.Router();
+  router.post('/tags', writeRequired(db), asyncHandler(async (req, res) => {
+    return res.status(201).json({});
+  }));
+  router.put('/tags/:id', writeRequired(db), asyncHandler(async (req, res) => {
+    return res.json({});
+  }));
+  router.delete('/tags/:id', deleteRequired(db), asyncHandler(async (req, res) => {
+    return res.status(204).end();
+  }));
+  // Not in the inventory — but it carries the gate itself, so it is gated
+  // wherever it lives. The inventory is bookkeeping, not the gate.
+  router.post('/tags/bulk-archive', writeRequired(db), asyncHandler(async (req, res) => {
+    return res.json({});
+  }));
+  return router;
+}
+`;
+  }
   return `
 const { authRequired } = require('../lib/auth');
 const { writeRequired, deleteRequired } = require('../lib/role-gate');
@@ -165,10 +225,22 @@ export function findWriteRoleGateFixtureProblems() {
   // repository by the rule's own run.
   const tagRoutes = WRITE_ROUTE_INVENTORY.filter((entry) => entry.path.startsWith('/tags'));
 
+  // The exemption tables describe the real repository. The fixture tree has
+  // only `tags.js`, so those entries would all read as stale. The fixture
+  // has no exemption of its own — every route it declares is either in the
+  // inventory or deliberately outside it.
+  const noExemptions = [];
+  const noOtherwiseGated = [];
+
   for (const testCase of WRITE_ROLE_GATE_CASES) {
     const root = buildFixture(testCase.name);
     try {
-      const found = findWriteRoleGateProblems({ repoRoot: root, inventory: tagRoutes });
+      const found = findWriteRoleGateProblems({
+        repoRoot: root,
+        inventory: tagRoutes,
+        exemptions: noExemptions,
+        otherwiseGated: noOtherwiseGated,
+      });
 
       if (found.length !== testCase.expected.length) {
         problems.push(

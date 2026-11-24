@@ -21,6 +21,10 @@ export interface ApiKeyRowProps {
   canWrite: boolean;
   /** 不能写的时候，怎么才能写。 */
   hint: string | null;
+  /** 现在能不能撤销——撤销是租户管理员的事。 */
+  canDelete: boolean;
+  /** 不能撤销的时候，怎么才能撤销。 */
+  deleteHint: string | null;
   onEdit: (key: ApiKey) => void;
   onCopy: (text: string, label: string) => void;
   onToggleActive: (key: ApiKey, nextActive: boolean) => void;
@@ -53,6 +57,8 @@ export default function ApiKeyRow({
   revoking,
   canWrite,
   hint,
+  canDelete,
+  deleteHint,
   onEdit,
   onCopy,
   onToggleActive,
@@ -216,7 +222,7 @@ export default function ApiKeyRow({
         </Hint>
         {/* 撤销按钮住在 Popconfirm 里面，而 Popconfirm 要一个 DOM 节点挂
             载——所以提示包的是外面那层 span，而不是插在两者中间。 */}
-        <Hint title={canWrite ? null : hint}>
+        <Hint title={canDelete ? null : deleteHint}>
           <Popconfirm
             title="确认撤销？"
             description="撤销后该 Key 将立即失效。"
@@ -231,7 +237,7 @@ export default function ApiKeyRow({
               danger
               icon={<DeleteOutlined />}
               loading={revoking}
-              disabled={!canWrite}
+              disabled={!canDelete}
               aria-label={`撤销 ${apiKey.name}`}
             />
           </Popconfirm>

@@ -83,6 +83,9 @@ export default function AssetDetail(): JSX.Element {
   const navigate = useNavigate();
   const { message } = App.useApp();
   const canWrite = useAuthStore((s) => s.canWrite());
+  // Throwing an asset away is the tenant administrator's work — the same
+  // answer the backend gives (see `role-gate.js`).
+  const canDelete = useAuthStore((s) => s.canDelete());
   const [editOpen, setEditOpen] = useState<boolean>(false);
   const [downloading, setDownloading] = useState<boolean>(false);
   const [downloadingWorkflow, setDownloadingWorkflow] = useState<boolean>(false);
@@ -300,7 +303,7 @@ export default function AssetDetail(): JSX.Element {
                   编辑
                 </Button>
               )}
-              {canWrite && (
+              {canDelete && (
                 <Button danger onClick={() => void onDelete()}>
                   删除
                 </Button>

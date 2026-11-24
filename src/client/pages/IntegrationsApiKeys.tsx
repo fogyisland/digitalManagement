@@ -39,7 +39,7 @@ import {
 } from '@ant-design/icons';
 import { API_KEY_SCOPES, API_KEY_SCOPE_LABELS, apiKeysApi } from '@/api/apikeys';
 import ApiKeyRow from '@/components/integrations/ApiKeyRow';
-import { useTenantWrite } from '@/hooks/useTenantWrite';
+import { useRoleWrite } from '@/hooks/useRoleWrite';
 import {
   FormModal,
   Hint,
@@ -89,8 +89,10 @@ export default function IntegrationsApiKeys(props: IntegrationsApiKeysProps): JS
   const { apiKeys, status, error, onReload, createOpen, onCreateRequest, onCreateClose } = props;
   const { message } = App.useApp();
 
-  // 平台管理员没选租户时，密钥没有落点——后端会拒（`TENANT_REQUIRED`）。
-  const { canWrite, hint } = useTenantWrite();
+  // 写入要过两道门：角色够不够格（写要 editor 及以上），以及平台管理员
+  // 没选租户时密钥没有落点——后端会拒（`TENANT_REQUIRED`）。撤销密钥是
+  // 租户管理员的事。
+  const { canWrite, canDelete, hint, deleteHint } = useRoleWrite();
 
   const [createdPayload, setCreatedPayload] = useState<ApiKeyCreated | null>(null);
   const [revokingId, setRevokingId] = useState<string | null>(null);
@@ -416,6 +418,8 @@ export default function IntegrationsApiKeys(props: IntegrationsApiKeysProps): JS
                   revoking={revokingId === k.id}
                   canWrite={canWrite}
                   hint={hint}
+                  canDelete={canDelete}
+                  deleteHint={deleteHint}
                   onEdit={openEdit}
                   onCopy={(text, label) => void onCopy(text, label)}
                   onToggleActive={(key, next) => void onToggleActive(key, next)}

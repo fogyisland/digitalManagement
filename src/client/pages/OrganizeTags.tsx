@@ -146,10 +146,14 @@ interface OrganizeTagsProps {
   canWrite: boolean;
   /** 不能写的时候，怎么才能写。 */
   hint: string | null;
+  /** 现在能不能删——删标签是租户管理员的事。 */
+  canDelete: boolean;
+  /** 不能删的时候，怎么才能删。 */
+  deleteHint: string | null;
 }
 
 export default function OrganizeTags(props: OrganizeTagsProps): JSX.Element {
-  const { tags, loading, error, onReload, canWrite, hint } = props;
+  const { tags, loading, error, onReload, canWrite, hint, canDelete, deleteHint } = props;
   const { message } = App.useApp();
   const [modalOpen, setModalOpen] = useState<boolean>(false);
   const [editing, setEditing] = useState<Tag | null>(null);
@@ -271,7 +275,7 @@ export default function OrganizeTags(props: OrganizeTagsProps): JSX.Element {
                   {/* 删除按钮住在 Popconfirm 里面，而 Popconfirm 要一个 DOM
                       节点挂载——所以提示包的是外面那层 span，而不是插在两者
                       中间。 */}
-                  <Hint title={canWrite ? null : hint}>
+                  <Hint title={canDelete ? null : deleteHint}>
                     <Popconfirm
                       title="确认删除该标签？"
                       description="资产本身保留，仅解除标签绑定。"
@@ -284,7 +288,7 @@ export default function OrganizeTags(props: OrganizeTagsProps): JSX.Element {
                         size="small"
                         type="text"
                         danger
-                        disabled={!canWrite}
+                        disabled={!canDelete}
                         loading={deletingId === tag.id}
                         icon={<DeleteOutlined />}
                         aria-label={`删除标签 ${tag.name}`}

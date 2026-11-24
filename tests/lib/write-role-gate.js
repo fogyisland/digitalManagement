@@ -119,6 +119,83 @@ export const LEVEL_MIDDLEWARE = {
 export const ROLE_GATE_MIDDLEWARES = ['writeRequired', 'deleteRequired'];
 
 /**
+ * 会改状态的方法。
+ */
+const WRITE_METHODS = new Set(['POST', 'PUT', 'DELETE', 'PATCH']);
+
+/**
+ * 不在这份清单里的写路由，各自已经有的理由。
+ *
+ * 这一份是**豁免表**，不是清单 —— 清单说「哪些路由归我查」，豁免表说
+ * 「哪些写路由不归我查，为什么」。
+ *
+ * 少了这张表，清单就会漏：新加一条写路由而忘了写进清单，规则一声不响，
+ * 那条路由就永远没人查。现在规则反过来问「你是不是清单外的写路由」，
+ * 新路由必须来这里说明自己为什么不归它管。
+ *
+ * 每一项说：方法、路径、为什么豁免。
+ */
+export const WRITE_ROUTE_EXEMPTIONS = [
+  {
+    method: 'POST',
+    path: '/assets/:id/download',
+    reason: '它只返回一个下载链接，不改任何东西 —— POST 只是取链接的方式',
+  },
+];
+
+/**
+ * 已经有自己的门禁、不需要角色门禁的写路由。
+ *
+ * 它们各自回答的是另一个问题：租户管理员、平台管理员、API Key。规则不
+ * 重复检查它们 —— 但它们**必须**出现在这里，否则「清单外的写路由」这条
+ * 检查会把它们报出来。
+ *
+ * `gate` 写的是它自己的那道门。规则不核对这道门真的在（那由各自的门禁
+ * 自己管），它只回答「这条路由不归角色门禁管」。
+ */
+export const OTHERLY_GATED_WRITE_ROUTES = [
+  // The tenant administrator's own door.
+  { method: 'POST', path: '/users', gate: 'adminRequired' },
+  { method: 'PUT', path: '/users/:id', gate: 'adminRequired' },
+  { method: 'DELETE', path: '/users/:id', gate: 'adminRequired' },
+  { method: 'POST', path: '/users/:id/reset-password', gate: 'adminRequired' },
+
+  // The platform administrator's own door.
+  { method: 'POST', path: '/tenants', gate: 'superadminRequired' },
+  { method: 'PUT', path: '/tenants/:id', gate: 'superadminRequired' },
+  { method: 'DELETE', path: '/tenants/:id', gate: 'superadminRequired' },
+  { method: 'PUT', path: '/platform/accounts/:id', gate: 'superadminRequired' },
+  { method: 'PUT', path: '/platform/settings', gate: 'superadminRequired' },
+
+  // The credentials door — a viewer may sign in, refresh, sign out and
+  // change its own password. It is the account's own business.
+  { method: 'POST', path: '/auth/login', gate: '公开（凭据）' },
+  { method: 'POST', path: '/auth/platform-login', gate: '公开（凭据）' },
+  { method: 'POST', path: '/auth/refresh', gate: '公开（凭据）' },
+  { method: 'POST', path: '/auth/logout', gate: 'authRequired' },
+  { method: 'POST', path: '/auth/change-password', gate: 'authRequired' },
+
+  // The install wizard — the init token is the door.
+  { method: 'POST', path: '/database', gate: 'init token' },
+  { method: 'POST', path: '/admin', gate: 'init token' },
+  { method: 'POST', path: '/seed', gate: 'init token' },
+
+  // The API Key doors — a key is not an account, so a role says nothing
+  // about it. Its scope is the whole answer.
+  { method: 'POST', path: '/assets', gate: 'apiKeyRequired' },
+  { method: 'POST', path: '/assets/:id/metadata', gate: 'apiKeyRequired' },
+  { method: 'POST', path: '/nodes/register', gate: 'apiKeyRequired' },
+  { method: 'POST', path: '/comfyui/:job_id', gate: 'apiKeyRequired' },
+  { method: 'POST', path: '/events', gate: 'apiKeyRequired' },
+  { method: 'POST', path: '/delivery/upload', gate: 'apiKeyRequired' },
+
+  // The MCP transport's own door — what it may do is the token's scopes.
+  { method: 'POST', path: '/', gate: 'MCP 令牌' },
+  { method: 'DELETE', path: '/', gate: 'MCP 令牌' },
+];
+
+
+/**
  * 解析一个源文件。
  *
  * @param {string} file
@@ -211,10 +288,16 @@ function collectRoutes(parsed) {
 /**
  * 这个文件里的问题，以及它声明了哪些清单里的路由。
  *
- * @param {{repoRoot: string, file: string, inventory: Array<{method: string, path: string, level: string}>}} input
+ * @param {{repoRoot: string, file: string, inventory: Array<{method: string, path: string, level: string}>, exemptions?: Array<{method: string, path: string}>, otherwiseGated?: Array<{method: string, path: string}>}} input
  * @returns {{problems: string[], declared: Set<string>}}
  */
-function inspectFile({ repoRoot, file, inventory }) {
+function inspectFile({
+  repoRoot,
+  file,
+  inventory,
+  exemptions = WRITE_ROUTE_EXEMPTIONS,
+  otherwiseGated = OTHERLY_GATED_WRITE_ROUTES,
+}) {
   const problems = [];
   const declared = new Set();
   const relative = path.relative(repoRoot, file).split(path.sep).join('/');
@@ -251,6 +334,45 @@ function inspectFile({ repoRoot, file, inventory }) {
     }
   }
 
+  // A write route that is in no list at all.
+  //
+  // Without this, the inventory is a one-way door: a route that is in it is
+  // checked, and a route that is NOT in it is invisible. Adding
+  // `POST /tags/bulk-archive` and forgetting the inventory would leave it
+  // unchecked and the suite green — the exact hole this rule exists to close.
+  //
+  // So the rule now asks the other way round: is this write route accounted
+  // for? A route that already carries a role gate is accounted for wherever
+  // it lives; one that does not must be either in the inventory or in the
+  // exemption table, with a reason.
+  const known = new Set([
+    ...inventory.map((entry) => `${entry.method} ${entry.path}`),
+    ...exemptions.map((entry) => `${entry.method} ${entry.path}`),
+    ...otherwiseGated.map((entry) => `${entry.method} ${entry.path}`),
+  ]);
+
+  for (const route of routes) {
+    if (!WRITE_METHODS.has(route.method)) continue;
+
+    const key = `${route.method} ${route.path}`;
+    if (known.has(key)) continue;
+
+    // A route that carries a role gate is gated wherever it is — the
+    // inventory is a bookkeeping aid, not the gate itself.
+    if (ROLE_GATE_MIDDLEWARES.includes(route.middleware ?? '')) continue;
+
+    const exemption = exemptions.find(
+      (entry) => entry.method === route.method && entry.path === route.path,
+    );
+    problems.push(
+      `${relative} — \`${key}\` is a write route that is in no list: ` +
+        `it carries \`${route.middleware ?? 'no gate'}\`, so nothing asks what the role may do. ` +
+        `Add it to the write-route inventory (with the level it should carry), or — if it does not ` +
+        `change anything, or it has a door of its own — say why in the exemption table.` +
+        (exemption ? ` (exempted as: ${exemption.reason})` : ''),
+    );
+  }
+
   return { problems, declared };
 }
 
@@ -260,7 +382,12 @@ function inspectFile({ repoRoot, file, inventory }) {
  * @param {{repoRoot: string, inventory?: Array<{method: string, path: string, level: string}>}} input
  * @returns {string[]}
  */
-export function findWriteRoleGateProblems({ repoRoot, inventory = WRITE_ROUTE_INVENTORY }) {
+export function findWriteRoleGateProblems({
+  repoRoot,
+  inventory = WRITE_ROUTE_INVENTORY,
+  exemptions = WRITE_ROUTE_EXEMPTIONS,
+  otherwiseGated = OTHERLY_GATED_WRITE_ROUTES,
+}) {
   const problems = [];
   const routesDir = path.join(repoRoot, 'src', 'server', 'routes');
 
@@ -280,6 +407,8 @@ export function findWriteRoleGateProblems({ repoRoot, inventory = WRITE_ROUTE_IN
       repoRoot,
       file: path.join(routesDir, name),
       inventory,
+      exemptions,
+      otherwiseGated,
     });
     problems.push(...found);
     for (const key of declared) seen.add(key);
@@ -293,6 +422,26 @@ export function findWriteRoleGateProblems({ repoRoot, inventory = WRITE_ROUTE_IN
       problems.push(
         `the inventory lists \`${key}\` but no route source declares it — ` +
           `the write route moved or was renamed, and the inventory has to follow`,
+      );
+    }
+  }
+
+  // And the other way round: a route the exemption table names but no
+  // source declares. The exemption is a promise about a route that exists;
+  // a stale one means the table has drifted from the code.
+  const declaredSomewhere = new Set();
+  for (const name of files) {
+    const parsed = parseFile(path.join(routesDir, name));
+    for (const route of collectRoutes(parsed)) {
+      declaredSomewhere.add(`${route.method} ${route.path}`);
+    }
+  }
+  for (const entry of [...exemptions, ...otherwiseGated]) {
+    const key = `${entry.method} ${entry.path}`;
+    if (!declaredSomewhere.has(key)) {
+      problems.push(
+        `the exemption table lists \`${key}\` but no route source declares it — ` +
+          `the route moved or was renamed, and the table has to follow`,
       );
     }
   }
