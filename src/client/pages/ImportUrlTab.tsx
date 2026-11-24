@@ -23,6 +23,7 @@ import { useNavigate } from 'react-router-dom';
 import { importUrlByUrl } from '@/api/assets';
 import { useTenantWrite } from '@/hooks/useTenantWrite';
 import { Hint, Panel } from '@/components/ui';
+import { ACCEPTED_TYPES_TEXT } from '@/constants/uploadTypes';
 import { tokens } from '@/theme/tokens';
 import { describeError } from '@/utils/errors';
 
@@ -78,6 +79,9 @@ export default function ImportUrlTab(): JSX.Element {
       <Text style={{ color: tokens.color.textMuted, fontSize: 12 }}>
         给定一个外部 URL，提交后服务端会拉取并写入资产记录；同一 hash 已存在时会复用原记录。
       </Text>
+      <Text style={{ color: tokens.color.textMuted, fontSize: 12 }}>
+        URL 的文件名决定类型——它得以受支持的扩展名结尾。
+      </Text>
 
       <Panel>
         <Form<FormValues>
@@ -102,6 +106,9 @@ export default function ImportUrlTab(): JSX.Element {
             />
           </Form.Item>
 
+          <Text style={{ color: tokens.color.textMuted, fontSize: 12 }}>
+            {ACCEPTED_TYPES_TEXT}
+          </Text>
           <Space size="middle" style={{ width: '100%' }} wrap>
             <Form.Item name="title" label="标题" style={{ flex: 1, minWidth: 220 }}>
               <Input placeholder="选填；留空将使用文件名" maxLength={255} allowClear />

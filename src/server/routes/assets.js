@@ -132,30 +132,50 @@ function createAssetsRouter({ db, uploader }) {
       const status = e && e.status ? e.status : 502;
       return res.status(status).json({ detail: e.message });
     }
-    const result = await processUpload({
-      db,
-      storageDir: getConfig().storageDir,
-      file: {
-        buffer: downloaded.buffer,
-        originalname: downloaded.originalname,
-        mimetype: downloaded.mimetype,
-        size: downloaded.buffer.length,
-      },
-      ownerId: req.user.id,
-      source: 'import-url',
-      extra: {
-        ...uploadExtras(body),
-        source_tool: body.source_tool || 'import-url',
-      },
-      tenantId: await resolveWriteTenant(db, req.tenantScope),
-    });
-    await auditAction(db, req, {
-      action: 'asset.created',
-      resourceType: 'asset',
-      resourceId: result.asset.id,
-      details: { title: result.asset.title, source: 'import-url', url: body.url },
-    });
-    return res.status(201).json(toAsset(result.asset));
+    // The library stores what it is given and serves it back from this
+    // origin, so there is a list of what may be stored at all. The name
+    // comes from the URL path, and a URL is under the caller's control —
+    // so a URL ending in `.html` is refused here.
+    //
+    // The refusal has to say *which* file was refused, and where it came
+    // from: "the type .html is not accepted" on its own leaves the reader
+    // with nothing to act on.
+    try {
+      const result = await processUpload({
+        db,
+        storageDir: getConfig().storageDir,
+        file: {
+          buffer: downloaded.buffer,
+          originalname: downloaded.originalname,
+          mimetype: downloaded.mimetype,
+          size: downloaded.buffer.length,
+        },
+        ownerId: req.user.id,
+        source: 'import-url',
+        extra: {
+          ...uploadExtras(body),
+          source_tool: body.source_tool || 'import-url',
+        },
+        tenantId: await resolveWriteTenant(db, req.tenantScope),
+      });
+      await auditAction(db, req, {
+        action: 'asset.created',
+        resourceType: 'asset',
+        resourceId: result.asset.id,
+        details: { title: result.asset.title, source: 'import-url', url: body.url },
+      });
+      return res.status(201).json(toAsset(result.asset));
+    } catch (e) {
+      if (e && e.status === 400) {
+        return res.status(400).json({
+          detail:
+            `${e.message} ` +
+            `(fetched from ${body.url}; the file name decides the type, so the URL has to end in ` +
+            'the extension of a supported type)',
+        });
+      }
+      throw e;
+    }
   }));
 
   router.post('/assets/from-comfyui/:job_id', writeRequired(db), asyncHandler(async (req, res) => {

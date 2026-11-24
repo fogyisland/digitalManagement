@@ -60,6 +60,12 @@ import {
 import { useNavigate } from 'react-router-dom';
 import { type UploadAssetMeta } from '@/api/assets';
 import { Hint, Panel } from '@/components/ui';
+import {
+  ACCEPT_ATTRIBUTE,
+  ACCEPTED_TYPES_SUMMARY,
+  ACCEPTED_TYPES_TEXT,
+  isAcceptableFile,
+} from '@/constants/uploadTypes';
 import { useTenantWrite } from '@/hooks/useTenantWrite';
 import { useUpload } from '@/hooks/useChunkedUpload';
 import { tokens } from '@/theme/tokens';
@@ -123,10 +129,19 @@ export default function ImportUploadTab(): JSX.Element {
   // far along it is.
   const { progress, upload } = useUpload();
 
-  const accept = (f: File): boolean => {
-    if (!f.type) return true; // allow when browser is unsure
-    return f.type.startsWith('image/') || f.type.startsWith('video/');
-  };
+  /**
+   * 这个文件库收不收？
+   *
+   * 按**扩展名**判断，不按浏览器说的内容类型——那是浏览器对文件的看法，
+   * 不是文件的性质：它可能认不出（`f.type` 为空），也可能认错。而后端
+   * 认的是扩展名，界面也得认扩展名，否则同一个文件在两处得到两个答案。
+   *
+   * 以前这里判的是 `f.type.startsWith('image/') || f.type.startsWith('video/')`
+   * ——比后端的清单宽，而宽出来的那一格恰好是 SVG：它是 XML，浏览器把它
+   * 当文档解析，它能带 `<script>`。界面放它过，后端拒它，于是用户挑了
+   * 一个 SVG，点上传，收到一句 400。
+   */
+  const accept = (f: File): boolean => isAcceptableFile(f);
 
   const onPick = useCallback((files: File[]) => {
     if (files.length === 0) return;
@@ -134,7 +149,7 @@ export default function ImportUploadTab(): JSX.Element {
     const accepted = files.filter(accept);
     const first = accepted[0];
     if (!first) {
-      message.warning('仅支持 image/* 与 video/* 文件');
+      message.warning(`这个文件库不收这个格式。${ACCEPTED_TYPES_TEXT}`);
       return;
     }
     // Anything the user picked that we cannot take was dropped silently
@@ -142,7 +157,7 @@ export default function ImportUploadTab(): JSX.Element {
     const ignored = files.length - accepted.length;
     const droppedExtras = accepted.length - 1;
     if (ignored > 0) {
-      message.warning(`已忽略 ${ignored} 个不支持的文件（仅支持 image/* 与 video/*）`);
+      message.warning(`已忽略 ${ignored} 个不支持的文件。${ACCEPTED_TYPES_TEXT}`);
     } else if (droppedExtras > 0) {
       message.warning(`当前仅支持单文件上传，已忽略另外 ${droppedExtras} 个文件`);
     }
@@ -241,7 +256,7 @@ export default function ImportUploadTab(): JSX.Element {
           上传文件
         </Title>
         <Text style={{ color: tokens.color.textMuted, fontSize: 12 }}>
-          支持 image/* 与 video/*，单文件上传；附加字段会一并写入数据库。
+          支持 {ACCEPTED_TYPES_SUMMARY}，单文件上传；附加字段会一并写入数据库。
         </Text>
 
         <div
@@ -278,7 +293,7 @@ export default function ImportUploadTab(): JSX.Element {
           <input
             ref={inputRef}
             type="file"
-            accept="image/*,video/*"
+            accept={ACCEPT_ATTRIBUTE}
             style={{ display: 'none' }}
             onChange={(e) => {
               const list = e.target.files;
@@ -299,7 +314,7 @@ export default function ImportUploadTab(): JSX.Element {
             拖拽文件到此处，或点击选择
           </p>
           <p style={{ color: tokens.color.textMuted, fontSize: 12, margin: 0 }}>
-            支持 PNG / JPG / WebP / MP4 / WebM，单文件上限随服务端配置
+            {ACCEPTED_TYPES_TEXT}，单文件上限随服务端配置
           </p>
         </div>
 

@@ -28,6 +28,14 @@ const SUITES = [
   // a name that answers with a public address the first time and the
   // loopback the second must not get in.
   'ssrf-guard.test.js',
+  // The browser is told what it may believe about a response. The instance
+  // serves user-uploaded files back from its own origin, so the headers are
+  // what keeps a stored SVG's `<script>` from running here.
+  'security-headers.test.js',
+  // The library stores what it is given and serves it back from this
+  // origin. A file the browser parses as a document is a page the uploader
+  // wrote, so there is a list of what may be stored at all.
+  'upload-types.test.js',
   // The route scanner reads the source to rebuild the route table. If it
   // stops seeing the mounted routes, the front↔back contract guard
   // degrades into a no-op — silently. This suite compares the two.

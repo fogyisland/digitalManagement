@@ -1687,11 +1687,15 @@ async function phaseUploadBudgets() {
     const token = await mintAdminToken(dbName);
 
     // One file under the request budget: fine.
+    //
+    // The name carries an extension the library accepts — the check is about
+    // the **budget**, not about the file type, and a type the library
+    // refuses would answer 400 before the budget was ever considered.
     const small = Buffer.alloc(600 * 1024, 0x43);
     const single = await uploadFile(port, token, {
-      filename: 'one.bin',
+      filename: 'one.png',
       buffer: small,
-      contentType: 'application/octet-stream',
+      contentType: 'image/png',
     });
     assert.strictEqual(
       single.status,
@@ -1701,8 +1705,8 @@ async function phaseUploadBudgets() {
 
     // Two files that are each fine are too much together.
     const both = await uploadFiles(port, token, [
-      { filename: 'a.bin', buffer: small },
-      { filename: 'b.bin', buffer: small },
+      { filename: 'a.png', buffer: small },
+      { filename: 'b.png', buffer: small },
     ]);
     assert.strictEqual(
       both.status,
@@ -2365,9 +2369,9 @@ async function phaseLifecycle() {
       method: 'POST',
       headers: freshAuth({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({
-        filename: 'chunked.bin',
+        filename: 'chunked.png',
         file_size: payload.length,
-        mime_type: 'application/octet-stream',
+        mime_type: 'image/png',
         chunk_size: chunkSize,
       }),
     });
@@ -2417,7 +2421,7 @@ async function phaseLifecycle() {
     assert.strictEqual(completeRes.status, 201, `upload/complete expected 201, got ${completeRes.status}: ${completeRes.raw}`);
     const chunkedAsset = JSON.parse(completeRes.raw);
     assert.strictEqual(chunkedAsset.file_size, payload.length, `expected file_size=${payload.length}, got ${chunkedAsset.file_size}`);
-    assert.strictEqual(chunkedAsset.original_name, 'chunked.bin', 'the completed asset must keep the original filename');
+    assert.strictEqual(chunkedAsset.original_name, 'chunked.png', 'the completed asset must keep the original filename');
     assert.strictEqual(chunkedAsset.source, 'chunked-upload', 'the completed asset must record its source');
 
     console.log('auth + users + deletion states + chunked upload OK');

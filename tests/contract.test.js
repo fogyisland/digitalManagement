@@ -141,6 +141,11 @@ import {
   PERSISTED_PREFERENCE_CASES,
   findPersistedPreferenceFixtureProblems,
 } from './lib/persisted-preference-fixtures.js';
+import { findUploadTypeParityProblems } from './lib/upload-type-parity.js';
+import {
+  UPLOAD_TYPE_PARITY_CASES,
+  findUploadTypeParityFixtureProblems,
+} from './lib/upload-type-parity-fixtures.js';
 import { findDeadComponentProblems } from './lib/dead-component.js';
 import {
   DEAD_COMPONENT_CASES,
@@ -779,6 +784,38 @@ function runStaticLint() {
   console.log(
     'tenant names OK — the platform pages show a tenant by name, and say when the name could not ' +
       `be read (${TENANT_NAME_CASES.length} fixtures)`,
+  );
+
+  // The library stores what it is given and serves it back from this
+  // origin, so there is a list of what may be stored at all. The interface
+  // carries a copy of that list — the file picker's `accept`, the filter on
+  // a dropped file, the sentence in the panel.
+  //
+  // The two copies have to say the same thing. They used not to: the
+  // interface judged a file by the browser's content type (`f.type`), the
+  // library judges it by the extension, and `image/svg+xml` passed the
+  // interface and was refused by the library. So the picker offered a file
+  // the upload could not deliver.
+  //
+  // The fixtures pin the rule in both directions first: a rule that stops
+  // reporting anything looks exactly like a rule that is working.
+  const uploadTypeParityFixtureProblems = findUploadTypeParityFixtureProblems();
+  assert.deepEqual(
+    uploadTypeParityFixtureProblems,
+    [],
+    `the upload-type-parity rule mis-read a fixture:\n` +
+      uploadTypeParityFixtureProblems.map((v) => `  - ${v}`).join('\n'),
+  );
+  const uploadTypeParityProblems = findUploadTypeParityProblems({ repoRoot: REPO_ROOT });
+  assert.deepEqual(
+    uploadTypeParityProblems,
+    [],
+    `upload-type-parity lint failed (the interface and the library have to accept the same files):\n` +
+      uploadTypeParityProblems.map((v) => `  - ${v}`).join('\n'),
+  );
+  console.log(
+    'upload types OK — the interface and the library accept the same files, and the picker judges ' +
+      `by extension (${UPLOAD_TYPE_PARITY_CASES.length} fixtures)`,
   );
 
   // A list that says how many rows there are has to let the reader reach

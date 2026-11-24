@@ -26,6 +26,11 @@ const assetQuery = require('./asset-query');
 const assetTags = require('./asset-tags');
 const { detectAssetType, findAssetById } = assetQuery;
 const { attachTags, detachAllTags, replaceTags, syncTagUsageCounts, syncTagUsageCountsWithout } = assetTags;
+const {
+  extensionOf,
+  contentTypeForUpload,
+  assertAllowedUploadType,
+} = require('./upload-types');
 
 /**
  * Does this endpoint want to receive `event`?
@@ -116,6 +121,28 @@ function hashFile(filePath) {
 async function processUpload({ db, storageDir, file, ownerId, source, extra, tenantId }) {
   const effectiveTenantId = tenantId || DEFAULT_TENANT_ID;
   const scope = { tenantId: effectiveTenantId, isSuperadmin: false };
+
+  // --- the type gate ----------------------------------------------------
+  //
+  // Every door that receives a file ends up here — the admin upload, the
+  // URL import, the ComfyUI hand-back, the ingest door, the public
+  // delivery door, MCP and the chunked upload. Nine call sites, one
+  // function. So this is where the check belongs: a door added later is
+  // covered without anyone remembering to cover it.
+  //
+  // The check comes **before** anything is written. A refused file must not
+  // leave bytes on disk, a row in the table, or a thumbnail in the
+  // thumbnails folder.
+  //
+  // The decision is the **extension**, not the content type the caller
+  // declared: a declaration is a claim, and a caller who is willing to
+  // claim `image/png` for an HTML file is exactly the caller this has to
+  // stop. The content type that gets stored is the one the list names, so
+  // the row and the bytes always agree.
+  const extension = extensionOf(file.originalname);
+  assertAllowedUploadType(extension, file.originalname);
+  const mimeType = contentTypeForUpload(extension);
+
   const sourcePath = file.path || null;
   const hash = sourcePath
     ? await hashFile(sourcePath)
@@ -138,8 +165,12 @@ async function processUpload({ db, storageDir, file, ownerId, source, extra, ten
   }
 
   const id = nanoid();
-  const ext = path.extname(file.originalname) || '';
-  const storageName = `${id}${ext}`;
+  // The stored name carries the extension the list named — not the one the
+  // caller's file name happened to have. The two are the same here (the
+  // gate refused anything else), but the stored name is what the storage
+  // route reads back to decide the content type, so it is written from the
+  // list rather than from the request.
+  const storageName = `${id}${extension}`;
   const storagePath = path.join('originals', storageName);
   const destination = path.join(storageDir, storagePath);
   if (sourcePath) {
@@ -155,7 +186,7 @@ async function processUpload({ db, storageDir, file, ownerId, source, extra, ten
   let thumbnailPath = null;
   try {
     const sharp = require('sharp');
-    if (file.mimetype.startsWith('image/')) {
+    if (mimeType.startsWith('image/')) {
       // Sharp reads a path or a buffer; the path form keeps the pixels out
       // of this process's memory.
       const pixels = sourcePath || file.buffer;
@@ -178,7 +209,7 @@ async function processUpload({ db, storageDir, file, ownerId, source, extra, ten
     console.warn('[thumb] failed (non-fatal):', e.message);
   }
 
-  const assetType = detectAssetType(file.mimetype);
+  const assetType = detectAssetType(mimeType);
   const {
     source_tool = null,
     prompt = null,
@@ -218,7 +249,7 @@ async function processUpload({ db, storageDir, file, ownerId, source, extra, ten
     description,
     storageName,
     file.originalname,
-    file.mimetype,
+    mimeType,
     file.size,
     hash,
     assetType,

@@ -355,10 +355,19 @@ export const integrationChecks = [
       assert.equal(forbidden.status, 403, 'a key without the upload scope must be rejected');
       assert.match(String(forbidden.body.detail), /Missing scope/);
 
+      // The file has to be a type the library accepts — the check is about
+      // the **scope**, not about the file type, and a `.bin` is not a type
+      // this library takes.
+      //
+      // The bytes are unique on purpose: the library recognises a file it
+      // has already seen by its hash, and a repeated upload answers with
+      // the **earlier** asset rather than a new one. Two checks that push
+      // the same bytes would therefore see the first check's asset, not
+      // their own.
       const bytes = uniqueBytes('contract-delivery', 256);
       const form = new FormData();
-      form.append('files', new File([bytes], 'contract-delivery.bin', {
-        type: 'application/octet-stream',
+      form.append('files', new File([bytes], 'contract-delivery.png', {
+        type: 'image/png',
       }));
       form.append('title', 'contract-delivery');
       const upload = await fetch(`${ctx.origin}/api/public/v1/delivery/upload`, {
@@ -509,9 +518,9 @@ export const integrationChecks = [
     async run(ctx) {
       const payload = uniqueBytes('contract-chunked', CHUNK_SIZE + 17);
       const session = await ctx.assetsApi.initUpload({
-        filename: 'contract-chunked.bin',
+        filename: 'contract-chunked.png',
         file_size: payload.length,
-        mime_type: 'application/octet-stream',
+        mime_type: 'image/png',
         chunk_size: CHUNK_SIZE,
         title: 'contract-chunked',
       });
@@ -537,7 +546,7 @@ export const integrationChecks = [
       const asset = await ctx.assetsApi.completeUpload({ session_id: session.session_id });
       assert.equal(asset.file_hash, sha256(payload), 'the assembled file must hash to the source');
       assert.equal(asset.file_size, payload.length);
-      assert.equal(asset.original_name, 'contract-chunked.bin');
+      assert.equal(asset.original_name, 'contract-chunked.png');
       assert.equal(asset.title, 'contract-chunked');
       assert.equal(asset.source, 'chunked-upload');
     },
@@ -562,9 +571,9 @@ export const integrationChecks = [
       // that closes the upload.
       const payload = uniqueBytes('contract-chunked-meta', CHUNK_SIZE + 3);
       const session = await ctx.assetsApi.initUpload({
-        filename: 'contract-chunked-meta.bin',
+        filename: 'contract-chunked-meta.png',
         file_size: payload.length,
-        mime_type: 'application/octet-stream',
+        mime_type: 'image/png',
         chunk_size: CHUNK_SIZE,
       });
       assert.equal(session.total_chunks, 2);
@@ -616,8 +625,8 @@ export const integrationChecks = [
       // functions against the real backend, so a mistake in the slicing or
       // in the walk shows up here and not in a browser.
       const payload = uniqueBytes('contract-interface-chunked', CHUNK_SIZE * 2 + 11);
-      const file = new File([payload], 'contract-interface-chunked.bin', {
-        type: 'application/octet-stream',
+      const file = new File([payload], 'contract-interface-chunked.png', {
+        type: 'image/png',
       });
 
       // The threshold decides the road: below it one request, above it the
@@ -758,8 +767,8 @@ export const integrationChecks = [
 
       const bytes = uniqueBytes('contract-ingest', 512);
       const form = new FormData();
-      form.append('files', new File([bytes], 'contract-ingest.bin', {
-        type: 'application/octet-stream',
+      form.append('files', new File([bytes], 'contract-ingest.png', {
+        type: 'image/png',
       }));
       form.append('title', 'contract-ingest');
       const accepted = await fetch(`${ctx.origin}/api/ingest/v1/assets`, {
@@ -782,8 +791,8 @@ export const integrationChecks = [
 
       // The same file again is a duplicate within the tenant, not a new asset.
       const formAgain = new FormData();
-      formAgain.append('files', new File([bytes], 'contract-ingest.bin', {
-        type: 'application/octet-stream',
+      formAgain.append('files', new File([bytes], 'contract-ingest.png', {
+        type: 'image/png',
       }));
       const duplicate = await fetch(`${ctx.origin}/api/ingest/v1/assets`, {
         method: 'POST',
@@ -795,8 +804,8 @@ export const integrationChecks = [
 
       // A key without `upload` cannot push an asset.
       const formDenied = new FormData();
-      formDenied.append('files', new File([uniqueBytes('contract-ingest-denied', 64)], 'x.bin', {
-        type: 'application/octet-stream',
+      formDenied.append('files', new File([uniqueBytes('contract-ingest-denied', 64)], 'x.png', {
+        type: 'image/png',
       }));
       const denied = await fetch(`${ctx.origin}/api/ingest/v1/assets`, {
         method: 'POST',
