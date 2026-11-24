@@ -24,6 +24,10 @@ const SUITES = [
   'storage-path.test.js',
   'error-response.test.js',
   'net-size-limit.test.js',
+  // The SSRF guard has to *pin* the address it checked, not just check it:
+  // a name that answers with a public address the first time and the
+  // loopback the second must not get in.
+  'ssrf-guard.test.js',
   // A tenant's counts cost one query and only count what the interface
   // shows — the registry walks the tenants, so a per-tenant query each is
   // the difference between a console that opens and one that does not.

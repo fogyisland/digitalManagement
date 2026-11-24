@@ -8,11 +8,21 @@
  * public address. Every redirect hop is re-validated, because a public URL
  * can redirect to `http://169.254.169.254/` just as easily as it can
  * redirect to a CDN.
+ *
+ * And "pinned" is the operative word: the address the guard checked has to
+ * be **the address the socket connects to**. Checking an address and then
+ * letting the resolver answer again is a check and a hope — the DNS server
+ * the attacker controls answers the first query with a public address and
+ * the second with the loopback, and the server walks straight into it.
+ * So the resolution is done once, and the socket is pinned to it.
  */
 
 const dns = require('dns').promises;
+const http = require('http');
+const https = require('https');
 const net = require('net');
 const path = require('path');
+const { Readable } = require('stream');
 
 const MAX_REDIRECTS = 3;
 const FETCH_TIMEOUT_MS = 30000;
@@ -53,6 +63,13 @@ function isPrivateIPv6(address) {
     const mapped = normalized.slice(7);
     return net.isIPv4(mapped) ? isPrivateIPv4(mapped) : true;
   }
+  // The translation prefixes. They carry an IPv4 address inside an IPv6 one,
+  // and the gateway on the other end turns it back into IPv4 — so
+  // `64:ff9b::7f00:1` arrives at `127.0.0.1` and `2002:7f00:1::` arrives at
+  // `127.0.0.1` too. Neither is globally routable; both end up inside the
+  // local network, which is the one thing this guard exists to prevent.
+  if (normalized.startsWith('64:ff9b:')) return true; // NAT64 well-known prefix
+  if (normalized.startsWith('2002:')) return true; // 6to4
   return false;
 }
 
@@ -113,10 +130,13 @@ function isPrivateHost(hostname) {
  * talked into reaching something only it can see.
  *
  * @param {string} hostname
+ * @param {(hostname: string) => Promise<Array<{address: string, family: number}>>} [resolve]
+ *   the resolver to use. The default is the system one; the tests hand in
+ *   their own so the check and the connection can be watched apart.
  * @returns {Promise<Array<{address: string, family: number}>>}
  * @throws {Error & {status: number}}
  */
-async function resolvePublicAddresses(hostname) {
+async function resolvePublicAddresses(hostname, resolve) {
   const host = bareHost(hostname);
   // An address literal does not need a resolver — and some of them (the
   // IPv6 ones) a resolver cannot even be asked about.
@@ -126,13 +146,14 @@ async function resolvePublicAddresses(hostname) {
     }
     return [{ address: host, family: net.isIPv4(host) ? 4 : 6 }];
   }
+  const lookup = resolve || ((name) => dns.lookup(name, { all: true }));
   let addresses;
   try {
-    addresses = await dns.lookup(host, { all: true });
+    addresses = await lookup(host);
   } catch (e) {
     throw Object.assign(new Error(`Host could not be resolved: ${host}`), { status: 400 });
   }
-  if (!addresses.length) {
+  if (!addresses || !addresses.length) {
     throw Object.assign(new Error(`Host could not be resolved: ${host}`), { status: 400 });
   }
   for (const entry of addresses) {
@@ -149,11 +170,17 @@ async function resolvePublicAddresses(hostname) {
 /**
  * Validate a URL and resolve it to public IP addresses.
  *
+ * The addresses come back **with** the URL, because the connection has to be
+ * pinned to them: a guard that checks an address and then lets the socket
+ * resolve the name a second time has not checked anything — the resolver
+ * simply answers differently the second time.
+ *
  * @param {string} rawUrl
- * @returns {Promise<URL>}
+ * @param {(hostname: string) => Promise<Array<{address: string, family: number}>>} [resolve]
+ * @returns {Promise<{url: URL, addresses: Array<{address: string, family: number}>}>}
  * @throws {Error & {status: number}}
  */
-async function assertPublicUrl(rawUrl) {
+async function assertPublicUrl(rawUrl, resolve) {
   let parsed;
   try {
     parsed = new URL(String(rawUrl));
@@ -163,8 +190,8 @@ async function assertPublicUrl(rawUrl) {
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
     throw Object.assign(new Error('url must be http(s)'), { status: 400 });
   }
-  await resolvePublicAddresses(parsed.hostname);
-  return parsed;
+  const addresses = await resolvePublicAddresses(parsed.hostname, resolve);
+  return { url: parsed, addresses };
 }
 
 /**
@@ -236,27 +263,162 @@ async function readBoundedBody(response, maxBytes, controller) {
 }
 
 /**
+ * A resolver that answers only with an address that was already checked.
+ *
+ * The socket is pinned to the address the guard approved, so a name that
+ * answers with a public address the first time and a private one the second
+ * cannot get in: the socket never asks the resolver again.
+ *
+ * @param {Array<{address: string, family: number}>} addresses
+ * @returns {(hostname: string, options: any, callback: Function) => void}
+ */
+function pinnedLookup(addresses) {
+  return (hostname, options, callback) => {
+    if (options && options.all) return callback(null, addresses);
+    const entry = addresses[0];
+    return callback(null, entry.address, entry.family);
+  };
+}
+
+/**
+ * Wrap a Node response in the shape the body reader expects.
+ *
+ * The reader was written against the `fetch` response (a `headers.get` and a
+ * `body.getReader`), and it is a good shape: the size check happens while
+ * the body arrives. The connection underneath is Node's own `http`/`https`
+ * — because that is the one that can be pinned to an address — so this is
+ * where the two meet.
+ *
+ * @param {import('http').IncomingMessage} message
+ * @returns {{status: number, ok: boolean, headers: {get: (name: string) => string|null}, body: ReadableStream|null, arrayBuffer: () => Promise<ArrayBuffer>}}
+ */
+function asFetchResponse(message) {
+  const status = message.statusCode || 0;
+  const headers = {
+    get(name) {
+      const value = message.headers[String(name).toLowerCase()];
+      if (value === undefined) return null;
+      return Array.isArray(value) ? value.join(', ') : String(value);
+    },
+  };
+  const body = new ReadableStream({
+    start(controller) {
+      message.on('data', (chunk) => controller.enqueue(new Uint8Array(chunk)));
+      message.on('end', () => {
+        try {
+          controller.close();
+        } catch {
+          // The stream was already closed — nothing left to close.
+        }
+      });
+      message.on('error', (error) => {
+        try {
+          controller.error(error);
+        } catch {
+          // The stream was already errored — nothing left to report to.
+        }
+      });
+    },
+    cancel() {
+      message.destroy();
+    },
+  });
+  return {
+    status,
+    ok: status >= 200 && status < 300,
+    headers,
+    body,
+    arrayBuffer: async () => {
+      const chunks = [];
+      for await (const chunk of message) chunks.push(Buffer.from(chunk));
+      const joined = Buffer.concat(chunks);
+      return joined.buffer.slice(joined.byteOffset, joined.byteOffset + joined.byteLength);
+    },
+  };
+}
+
+/**
+ * Open a connection to `url`, pinned to `addresses`.
+ *
+ * The pinning is the whole point: the socket is told to use the address the
+ * guard checked, so the resolver is never asked a second time and a name
+ * that changes its answer between the check and the connection cannot get
+ * in.
+ *
+ * @param {URL} url
+ * @param {Array<{address: string, family: number}>} addresses
+ * @param {{path: string, headers: object, timeoutMs: number}} options
+ * @returns {Promise<import('http').IncomingMessage>}
+ */
+function openPinnedRequest(url, addresses, options) {
+  const isHttps = url.protocol === 'https:';
+  const lib = isHttps ? https : http;
+  const port = url.port ? parseInt(url.port, 10) : isHttps ? 443 : 80;
+
+  return new Promise((resolve, reject) => {
+    const request = lib.request(
+      {
+        method: 'GET',
+        hostname: bareHost(url.hostname),
+        port,
+        path: options.path,
+        headers: options.headers,
+        timeout: options.timeoutMs,
+        // The pin. `lookup` replaces the resolver for this socket, so the
+        // address that was checked is the address that is connected.
+        lookup: pinnedLookup(addresses),
+      },
+      (response) => resolve(response),
+    );
+    request.on('error', reject);
+    request.on('timeout', () => {
+      request.destroy(new Error(`remote fetch timed out after ${options.timeoutMs}ms`));
+    });
+    request.end();
+  });
+}
+
+/**
  * Download a remote file, validating every redirect hop against the SSRF
  * rules above.
  *
  * @param {string} rawUrl
  * @param {number} maxBytes
+ * @param {{connect?: Function, resolve?: Function}} [options]
+ *   `connect` replaces the connection layer and `resolve` replaces the
+ *   resolver — the tests hand in their own so the check and the connection
+ *   can be watched apart. In production neither is given: the connection is
+ *   pinned to the address the guard checked.
  * @returns {Promise<{buffer: Buffer, mimetype: string, originalname: string}>}
  */
-async function fetchRemoteFile(rawUrl, maxBytes) {
+async function fetchRemoteFile(rawUrl, maxBytes, options = {}) {
+  const resolve = options.resolve;
+  const connect = options.connect;
   let current = String(rawUrl);
   for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
-    const parsed = await assertPublicUrl(current);
+    const { url: parsed, addresses } = await assertPublicUrl(current, resolve);
     // The controller owns this request's lifetime, so the body reader can
     // stop the whole transfer when the file outgrows the limit.
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
     let response;
     try {
-      response = await fetch(parsed.toString(), {
-        redirect: 'manual',
-        signal: controller.signal,
-      });
+      const requestPath = `${parsed.pathname || '/'}${parsed.search || ''}`;
+      const raw = connect
+        ? await connect({
+            url: parsed,
+            host: bareHost(parsed.hostname),
+            port: parsed.port ? parseInt(parsed.port, 10) : parsed.protocol === 'https:' ? 443 : 80,
+            path: requestPath,
+            addresses,
+            headers: { accept: '*/*' },
+          })
+        : await openPinnedRequest(parsed, addresses, {
+            path: requestPath,
+            headers: { accept: '*/*' },
+            timeoutMs: FETCH_TIMEOUT_MS,
+          });
+      response = asFetchResponse(raw);
     } catch (error) {
       clearTimeout(timeout);
       throw error;
@@ -268,7 +430,7 @@ async function fetchRemoteFile(rawUrl, maxBytes) {
       current = new URL(location, parsed).toString();
       continue;
     }
-    if (!response.ok) {
+    if (response.status < 200 || response.status >= 300) {
       clearTimeout(timeout);
       throw Object.assign(new Error(`Upstream responded ${response.status}`), { status: 502 });
     }
@@ -305,4 +467,5 @@ module.exports = {
   assertPublicUrl,
   fetchRemoteFile,
   readBoundedBody,
+  pinnedLookup,
 };
