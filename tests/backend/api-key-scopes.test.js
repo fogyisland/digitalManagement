@@ -432,6 +432,45 @@ async function main() {
       console.log('the default scopes are clamped as well');
     }
 
+    // --- the clamp itself, asked directly -------------------------------
+    //
+    // The HTTP cases above can no longer reach the viewer's clamp: the
+    // write routes carry the role gate, so a viewer is refused at the door
+    // before its scopes are ever consulted. That is the right behaviour —
+    // but it leaves the clamp's own answer for a viewer untested, and an
+    // untested clamp is one somebody may quietly break.
+    //
+    // So the clamp is asked here, directly, with the role that can no
+    // longer reach it.
+    const { clampScopes } = require('../../src/server/lib/api-key-scopes');
+
+    const viewerScopes = clampScopes(['read', 'upload', 'write', 'delete', '*'], 'viewer');
+    assert.deepStrictEqual(
+      viewerScopes,
+      ['read'],
+      `a viewer's clamp must leave it reading and nothing else — it came back with ${JSON.stringify(viewerScopes)}`,
+    );
+    console.log("the viewer clamp is read only");
+
+    // Asking for nothing at all still answers with what the role may have,
+    // rather than with an empty list.
+    const viewerDefault = clampScopes([], 'viewer');
+    assert.deepStrictEqual(
+      viewerDefault,
+      ['read'],
+      `a viewer asking for nothing must get read — it came back with ${JSON.stringify(viewerDefault)}`,
+    );
+
+    // And an unknown role is treated as the least privileged one, so a
+    // mistake in a role name cannot widen a key.
+    const unknownRole = clampScopes(['read', 'delete'], 'not-a-role');
+    assert.deepStrictEqual(
+      unknownRole,
+      ['read'],
+      `an unknown role must be treated as a viewer — it came back with ${JSON.stringify(unknownRole)}`,
+    );
+    console.log('the clamp treats an unknown role as the least privileged one');
+
     console.log('api key scopes OK — a key is never stronger than the account that made it');
   } finally {
     if (child) {

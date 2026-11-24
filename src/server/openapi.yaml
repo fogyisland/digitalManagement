@@ -1469,7 +1469,7 @@ paths:
     put:
       tags: [资产]
       summary: 传一个分片
-      description: 分片可以乱序到达，服务器按序号拼。
+      description: 分片可以乱序到达，服务器按序号拼。 需要 **editor 及以上**的角色。
       security: [{ bearerAuth: [] }]
       parameters:
         - name: upload_id
@@ -1504,7 +1504,7 @@ paths:
     post:
       tags: [资产]
       summary: 分片传完了
-      description: 拼好、落库、生成缩略图——然后它就是一个普通资产了。
+      description: 拼好、落库、生成缩略图——然后它就是一个普通资产了。 需要 **editor 及以上**的角色。
       security: [{ bearerAuth: [] }]
       requestBody:
         required: true
