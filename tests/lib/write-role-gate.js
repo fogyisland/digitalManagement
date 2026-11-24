@@ -213,6 +213,10 @@ function parseFile(file) {
  * 就是 `adminRequired`。不追这一层，规则就分不清「挂了门禁」和「碰巧提到
  * 了门禁的名字」。
  *
+ * 只追一跳：再往后（`const b = a;`）就得跟着变量的来源走，而那条链会越
+ * 走越远。追一跳已经够用——真实代码里的别名都是一层的——而追不动的情形
+ * 会被当成「没有门禁」，规则照报不误。
+ *
  * @param {import('typescript').SourceFile} parsed
  * @returns {Map<string, string>} the variable name → the middleware it holds
  */
@@ -227,6 +231,36 @@ function collectLocalMiddlewares(parsed) {
   };
   visit(parsed);
   return locals;
+}
+
+/**
+ * 这个文件里，门禁的名字是不是被本地的东西挡住了。
+ *
+ * 规则认的是「路由上挂的那个名字」——`writeRequired` 就是那扇门。但要是
+ * 文件自己在别处声明了一个也叫 `writeRequired` 的东西，那么路由上挂的
+ * 那个就是**这个本地的**，不是那扇门：
+ *
+ *     const writeRequired = (x) => x;          // 挡住门禁的名字
+ *     router.post('/tags', writeRequired(db), …);   // 实际什么都没拦
+ *
+ * 这种情形规则必须报出来——它不是「规则读不懂代码」，而是代码真的把那扇
+ * 门换掉了。规则宁可吵，也不能在这里放过。
+ *
+ * @param {import('typescript').SourceFile} parsed
+ * @returns {Set<string>} the gate names this file shadows
+ */
+function collectShadowedGates(parsed) {
+  const shadowed = new Set();
+  const visit = (node) => {
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name)) {
+      if (ROLE_GATE_MIDDLEWARES.includes(node.name.text)) {
+        shadowed.add(node.name.text);
+      }
+    }
+    node.forEachChild(visit);
+  };
+  visit(parsed);
+  return shadowed;
 }
 
 /**
@@ -246,10 +280,11 @@ function middlewareName(node) {
  * 这个文件里，每一条路由挂了什么中间件。
  *
  * @param {import('typescript').SourceFile} parsed
- * @returns {Array<{method: string, path: string, middleware: string | null}>}
+ * @returns {Array<{method: string, path: string, middleware: string | null, shadowed: string[]}>}
  */
 function collectRoutes(parsed) {
   const locals = collectLocalMiddlewares(parsed);
+  const shadowed = collectShadowedGates(parsed);
   const routes = [];
 
   const visit = (node) => {
@@ -276,7 +311,12 @@ function collectRoutes(parsed) {
           middleware = locals.get(middlewareArg.text) ?? null;
         }
       }
-      if (routePath) routes.push({ method, path: routePath, middleware });
+      // The gate names this file shadows — the ones a route might be using
+      // in place of the real gate.
+      const usedShadowed = [...shadowed].filter(
+        (name) => name === middleware || locals.get(name) === name,
+      );
+      if (routePath) routes.push({ method, path: routePath, middleware, shadowed: usedShadowed });
     }
     node.forEachChild(visit);
   };
@@ -325,11 +365,20 @@ function inspectFile({
     // The gate is either there or it is not. A middleware that is not one of
     // the role gates — `authRequired`, `asyncHandler` — is the same as no
     // gate at all: it does not ask what the role may do.
-    const hasGate = ROLE_GATE_MIDDLEWARES.includes(route.middleware ?? '');
+    //
+    // And a gate the file shadows is not the gate: the route is calling a
+    // local thing that happens to have the same name.
+    const shadowed = route.shadowed ?? [];
+    const hasGate =
+      ROLE_GATE_MIDDLEWARES.includes(route.middleware ?? '') && shadowed.length === 0;
     if (!hasGate || route.middleware !== expected) {
       problems.push(
         `${relative} — \`${entry.method} ${entry.path}\` carries \`${route.middleware ?? 'no gate'}\`, ` +
-          `but a write route at the \`${entry.level}\` level must carry \`${expected}\``,
+          `but a write route at the \`${entry.level}\` level must carry \`${expected}\`` +
+          (shadowed.length > 0
+            ? ` — and this file declares its own \`${shadowed.join('`, `')}\`, so the name on the ` +
+              `route is that local thing, not the gate`
+            : ''),
       );
     }
   }
@@ -358,8 +407,16 @@ function inspectFile({
     if (known.has(key)) continue;
 
     // A route that carries a role gate is gated wherever it is — the
-    // inventory is a bookkeeping aid, not the gate itself.
-    if (ROLE_GATE_MIDDLEWARES.includes(route.middleware ?? '')) continue;
+    // inventory is bookkeeping, not the gate itself. Unless the file
+    // shadows that name, in which case the name on the route is a local
+    // thing and the route is not gated at all.
+    const shadowed = route.shadowed ?? [];
+    if (
+      ROLE_GATE_MIDDLEWARES.includes(route.middleware ?? '') &&
+      shadowed.length === 0
+    ) {
+      continue;
+    }
 
     const exemption = exemptions.find(
       (entry) => entry.method === route.method && entry.path === route.path,
@@ -369,6 +426,10 @@ function inspectFile({
         `it carries \`${route.middleware ?? 'no gate'}\`, so nothing asks what the role may do. ` +
         `Add it to the write-route inventory (with the level it should carry), or — if it does not ` +
         `change anything, or it has a door of its own — say why in the exemption table.` +
+        (shadowed.length > 0
+          ? ` This file declares its own \`${shadowed.join('`, `')}\`, so the name on the route is ` +
+            `that local thing, not the gate.`
+          : '') +
         (exemption ? ` (exempted as: ${exemption.reason})` : ''),
     );
   }

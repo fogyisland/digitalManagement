@@ -55,6 +55,11 @@ export const WRITE_ROLE_GATE_CASES = [
     expected: [],
     why: 'a write route that carries a role gate is gated wherever it lives',
   },
+  {
+    name: 'shadowed',
+    expected: ['declares its own `writeRequired`', 'declares its own `writeRequired`'],
+    why: 'a local that borrows the gate name is not the gate, and the route is not gated',
+  },
 ];
 
 /**
@@ -169,6 +174,29 @@ function createRouter({ db }) {
   // wherever it lives. The inventory is bookkeeping, not the gate.
   router.post('/tags/bulk-archive', writeRequired(db), asyncHandler(async (req, res) => {
     return res.json({});
+  }));
+  return router;
+}
+`;
+  }
+  if (name === 'shadowed') {
+    return `
+const { authRequired } = require('../lib/auth');
+const { writeRequired, deleteRequired } = require('../lib/role-gate');
+
+function createRouter({ db }) {
+  const router = express.Router();
+  // A local that borrows the gate's name. The route below calls THIS, not
+  // the gate — so nothing asks what the role may do.
+  const writeRequired = (middleware) => middleware;
+  router.post('/tags', writeRequired(db), asyncHandler(async (req, res) => {
+    return res.status(201).json({});
+  }));
+  router.put('/tags/:id', writeRequired(db), asyncHandler(async (req, res) => {
+    return res.json({});
+  }));
+  router.delete('/tags/:id', deleteRequired(db), asyncHandler(async (req, res) => {
+    return res.status(204).end();
   }));
   return router;
 }
