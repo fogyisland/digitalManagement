@@ -21,6 +21,7 @@ const express = require('express');
 const crypto = require('crypto');
 const { nanoid } = require('nanoid');
 const { authRequired } = require('../lib/auth');
+const { writeRequired, deleteRequired } = require('../lib/role-gate');
 const { toApiKey } = require('../lib/dto');
 const { isAllTenants, resolveWriteTenant } = require('../lib/tenant');
 const { auditAction } = require('../lib/audit');
@@ -58,7 +59,7 @@ function createApiKeysRouter({ db }) {
 
   router.post(
     '/api-keys',
-    authRequired(db),
+    writeRequired(db),
     asyncHandler(async (req, res) => {
       const { name, scopes, expires_at, description } = req.body || {};
       if (!name) return res.status(400).json({ detail: 'name required' });
@@ -129,7 +130,7 @@ function createApiKeysRouter({ db }) {
 
   router.put(
     '/api-keys/:id',
-    authRequired(db),
+    writeRequired(db),
     asyncHandler(async (req, res) => {
     // A write lands in one concrete tenant — see `resolveWriteTenant`. A
     // platform administrator who has not named one is refused with a 400 that
@@ -194,7 +195,7 @@ function createApiKeysRouter({ db }) {
 
   router.delete(
     '/api-keys/:id',
-    authRequired(db),
+    deleteRequired(db),
     asyncHandler(async (req, res) => {
     // A write lands in one concrete tenant — see `resolveWriteTenant`. A
     // platform administrator who has not named one is refused with a 400 that

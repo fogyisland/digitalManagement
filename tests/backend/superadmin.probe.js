@@ -298,7 +298,7 @@ async function main() {
       ]);
       await db.query(
         'INSERT INTO users (id, tenant_id, username, email, password_hash, role) VALUES (?, ?, ?, ?, ?, ?)',
-        [`u-${tenant}`, tenant, `owner-${tenant}`, `${tenant}@dam.local`, password, 'owner'],
+        [`u-${tenant}`, tenant, `owner-${tenant}`, `${tenant}@dam.local`, password, 'admin'],
       );
       await db.query('INSERT INTO categories (id, tenant_id, name, slug) VALUES (?, ?, ?, ?)', [
         `cat-${tenant}`,

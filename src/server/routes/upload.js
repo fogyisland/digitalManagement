@@ -26,6 +26,7 @@ const { pipeline } = require('stream/promises');
 const { nanoid } = require('nanoid');
 const { getConfig } = require('../config');
 const { authRequired, parseDateTime } = require('../lib/auth');
+const { writeRequired } = require('../lib/role-gate');
 const { resolveWriteTenant, SUPERADMIN_ROLE } = require('../lib/tenant');
 const { toAsset } = require('../lib/dto');
 const { processUpload } = require('../lib/assets');
@@ -120,7 +121,7 @@ function createUploadRouter({ db }) {
   // The chunked protocol has its own door, with its own memory ceiling.
   const chunkUploader = createChunkUploader(MAX_CHUNK_SIZE);
 
-  router.post('/upload/init', authRequired(db), asyncHandler(async (req, res) => {
+  router.post('/upload/init', writeRequired(db), asyncHandler(async (req, res) => {
     const body = req.body || {};
     const filename = String(body.filename || '').trim();
     const fileSize = parsePositiveInt(body.file_size, 0, Number.MAX_SAFE_INTEGER);
@@ -188,7 +189,7 @@ function createUploadRouter({ db }) {
 
   router.put(
     '/upload/chunk/:session_id',
-    authRequired(db),
+    writeRequired(db),
     // A chunk is bounded by the largest chunk size the server hands out at
     // all — not by the whole-file limit. The file limit is for a file; a
     // chunk is a fraction of one, and a chunk of two gigabytes is a request
@@ -251,7 +252,7 @@ function createUploadRouter({ db }) {
     }),
   );
 
-  router.post('/upload/complete', authRequired(db), asyncHandler(async (req, res) => {
+  router.post('/upload/complete', writeRequired(db), asyncHandler(async (req, res) => {
     const body = req.body || {};
     const sessionId = String(body.session_id || '').trim();
     if (!sessionId) return res.status(400).json({ detail: 'session_id required' });

@@ -37,6 +37,7 @@ const express = require('express');
 const crypto = require('crypto');
 const { nanoid } = require('nanoid');
 const { authRequired } = require('../lib/auth');
+const { writeRequired, deleteRequired } = require('../lib/role-gate');
 const { toWebhook } = require('../lib/dto');
 const { WEBHOOK_EVENTS } = require('../lib/webhook');
 const { isAllTenants, resolveWriteTenant } = require('../lib/tenant');
@@ -127,7 +128,7 @@ function createWebhooksRouter({ db }) {
     return res.json(rows.map(toWebhook));
   }));
 
-  router.post('/webhooks', authRequired(db), asyncHandler(async (req, res) => {
+  router.post('/webhooks', writeRequired(db), asyncHandler(async (req, res) => {
     const { name, url, events } = req.body || {};
     if (!name || !url) {
       return res.status(400).json({ code: 'BAD_INPUT', message: 'name/url required', request_id: nanoid() });
@@ -178,7 +179,7 @@ function createWebhooksRouter({ db }) {
     });
   }));
 
-  router.put('/webhooks/:id', authRequired(db), asyncHandler(async (req, res) => {
+  router.put('/webhooks/:id', writeRequired(db), asyncHandler(async (req, res) => {
     // A write lands in one concrete tenant — see `resolveWriteTenant`. A
     // platform administrator who has not named one is refused with a 400 that
     // says so, instead of a 404 that reads like a missing row.
@@ -248,7 +249,7 @@ function createWebhooksRouter({ db }) {
     return res.json(toWebhook(row));
   }));
 
-  router.delete('/webhooks/:id', authRequired(db), asyncHandler(async (req, res) => {
+  router.delete('/webhooks/:id', deleteRequired(db), asyncHandler(async (req, res) => {
     // A write lands in one concrete tenant — see `resolveWriteTenant`. A
     // platform administrator who has not named one is refused with a 400 that
     // says so, instead of a 404 that reads like a missing row.

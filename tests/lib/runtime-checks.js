@@ -13,6 +13,7 @@
  *   - `runtime-checks-platform.js`     — the layer above the tenants
  *   - `runtime-checks-tenant.js`       — writing has to land in a tenant, and
  *                                        the interface has to say so
+ *   - `runtime-checks-roles.js`        — who may write, and who may delete
  *   - `runtime-checks-assets.js`       — the asset lifecycle, including the
  *                                        three deletion states
  *   - `runtime-checks-settings.js`     — the address the instance answers at,
@@ -46,6 +47,7 @@ import { identityChecks } from './runtime-checks-identity.js';
 import { initChecks } from './runtime-checks-init.js';
 import { integrationChecks } from './runtime-checks-integrations.js';
 import { platformChecks } from './runtime-checks-platform.js';
+import { roleChecks } from './runtime-checks-roles.js';
 import { sessionChecks } from './runtime-checks-session.js';
 import { settingsChecks } from './runtime-checks-settings.js';
 import { tenantChecks } from './runtime-checks-tenants.js';
@@ -95,6 +97,10 @@ import { timeChecks } from './runtime-checks-time.js';
  * The tenant-write checks sit right after the platform ones: they need that
  * platform administrator, and they end by handing the session back to the
  * seeded administrator, the way every group of checks does.
+ *
+ * The role checks come next, for the same reason: they need the seeded
+ * administrator to create their accounts, and they drive their own tokens
+ * rather than the shared session, so they leave it as they found it.
  */
 export const runtimeChecks = [
   ...timeChecks,
@@ -102,6 +108,7 @@ export const runtimeChecks = [
   ...tenantChecks,
   ...platformChecks,
   ...tenantWriteChecks,
+  ...roleChecks,
   ...assetChecks,
   ...settingsChecks,
   ...integrationChecks,

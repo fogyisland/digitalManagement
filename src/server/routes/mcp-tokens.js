@@ -20,6 +20,7 @@
 
 const express = require('express');
 const { authRequired } = require('../lib/auth');
+const { writeRequired, deleteRequired } = require('../lib/role-gate');
 const { toMcpToken } = require('../lib/dto');
 const { SUPERADMIN_ROLE } = require('../lib/tenant');
 const { issueMcpToken, listMcpTokens, revokeMcpToken, scopesForRole } = require('../lib/mcp-tokens');
@@ -71,7 +72,7 @@ function createMcpTokensRouter({ db }) {
 
   router.post(
     '/mcp/tokens',
-    authRequired(db),
+    writeRequired(db),
     asyncHandler(async (req, res) => {
       const { name, scopes } = req.body || {};
       const created = await issueMcpToken(db, req.user, { name, scopes });
@@ -85,7 +86,7 @@ function createMcpTokensRouter({ db }) {
 
   router.delete(
     '/mcp/tokens/:id',
-    authRequired(db),
+    deleteRequired(db),
     asyncHandler(async (req, res) => {
       const revoked = await revokeMcpToken(db, req.params.id, {
         // The scope decides how far the revocation reaches, and the role

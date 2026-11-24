@@ -11,12 +11,17 @@ import { tokens } from '@/theme/tokens';
 import { formatBytes } from '@/utils/format';
 import { assetPreviewUrl } from '@/utils/assetUrls';
 import { assetTypeLabel, statusBadgeColor, statusLabel } from './labels';
+import Hint from '@/components/ui/Hint';
 
 const { Text } = Typography;
 
 export interface LibraryCardProps {
   asset: Asset;
   isSelected: boolean;
+  /** Whether the account may write — the metadata edit button follows it. */
+  canWrite: boolean;
+  /** Whether the account may delete — the trash's buttons follow it. */
+  canDelete: boolean;
   onToggle: (id: string) => void;
   onOpen: (id: string) => void;
   onDownload: (asset: Asset) => void;
@@ -58,6 +63,8 @@ export interface LibraryCardProps {
 export default function LibraryCard({
   asset,
   isSelected,
+  canWrite,
+  canDelete,
   onToggle,
   onOpen,
   onDownload,
@@ -230,24 +237,34 @@ export default function LibraryCard({
             />
           </Tooltip>
           {onPurge && (
-            <Tooltip title="彻底删除">
+            <Hint title={canDelete ? null : '彻底删除需要租户管理员权限'}>
               <Button
                 size="small"
                 danger
                 icon={<DeleteOutlined />}
+                disabled={!canDelete}
                 aria-label={`彻底删除 ${title}`}
                 onClick={(e) => {
                   e.stopPropagation();
                   onPurge(asset);
                 }}
               />
-            </Tooltip>
+            </Hint>
           )}
-          <Tooltip title={onRestore ? '恢复' : '删除'}>
+          <Hint
+            title={
+              canDelete
+                ? null
+                : onRestore
+                  ? '恢复需要租户管理员权限'
+                  : '删除需要租户管理员权限'
+            }
+          >
             <Button
               size="small"
               danger={!onRestore}
               icon={onRestore ? <UndoOutlined /> : <DeleteOutlined />}
+              disabled={!canDelete}
               aria-label={onRestore ? `恢复 ${title}` : `删除 ${title}`}
               onClick={(e) => {
                 e.stopPropagation();
@@ -258,7 +275,7 @@ export default function LibraryCard({
                 }
               }}
             />
-          </Tooltip>
+          </Hint>
         </div>
       </div>
 

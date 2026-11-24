@@ -18,6 +18,7 @@
 const express = require('express');
 const { nanoid } = require('nanoid');
 const { authRequired } = require('../lib/auth');
+const { writeRequired, deleteRequired } = require('../lib/role-gate');
 const { toTag } = require('../lib/dto');
 const { slugify } = require('../lib/util');
 const { isAllTenants, resolveWriteTenant } = require('../lib/tenant');
@@ -43,7 +44,7 @@ function createTagsRouter({ db }) {
     return res.json(rows.map(toTag));
   }));
 
-  router.post('/tags', authRequired(db), asyncHandler(async (req, res) => {
+  router.post('/tags', writeRequired(db), asyncHandler(async (req, res) => {
     const { name, color, description } = req.body || {};
     if (!name) return res.status(400).json({ detail: 'name required' });
     const id = nanoid();
@@ -80,7 +81,7 @@ function createTagsRouter({ db }) {
     return res.status(201).json(toTag(row));
   }));
 
-  router.put('/tags/:id', authRequired(db), asyncHandler(async (req, res) => {
+  router.put('/tags/:id', writeRequired(db), asyncHandler(async (req, res) => {
     // A write lands in one concrete tenant — see `resolveWriteTenant`. A
     // platform administrator who has not named one is refused with a 400 that
     // says so, instead of a 404 that reads like a missing row.
@@ -121,7 +122,7 @@ function createTagsRouter({ db }) {
     return res.json(toTag(row));
   }));
 
-  router.delete('/tags/:id', authRequired(db), asyncHandler(async (req, res) => {
+  router.delete('/tags/:id', deleteRequired(db), asyncHandler(async (req, res) => {
     // A write lands in one concrete tenant — see `resolveWriteTenant`. A
     // platform administrator who has not named one is refused with a 400 that
     // says so, instead of a 404 that reads like a missing row.

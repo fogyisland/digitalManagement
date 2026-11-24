@@ -312,6 +312,16 @@ async function main() {
     /**
      * Log in and issue an MCP token for the account.
      *
+     * The HTTP door (`POST /api/v1/mcp/tokens`) carries the editor-level
+     * role gate now, so a **viewer cannot reach it** — which is right: a
+     * viewer may not sign a credential for itself. The viewer's token is
+     * therefore minted straight against the database, because what this
+     * probe is about is the *MCP layer's* behaviour: the tool set a token
+     * carries follows the role that issued it, whatever door issued it.
+     *
+     * The editor and the administrator go through the HTTP door, so this
+     * also pins that the gate lets the roles that may hold a credential.
+     *
      * @param {string} username
      * @returns {Promise<string>} the clear token
      */
@@ -322,6 +332,34 @@ async function main() {
         body: JSON.stringify({ username, password: 'Probe@123456' }),
       });
       assert.equal(login.status, 200, `${username} must be able to log in`);
+
+      if (username === 'mcp-viewer') {
+        const { createDb, createPool } = require('../../src/server/lib/db');
+        const { issueMcpToken } = require('../../src/server/lib/mcp-tokens');
+        const pool = createPool({
+          dbHost: DB_HOST,
+          dbPort: DB_PORT,
+          dbUser: DB_USER,
+          dbPassword: DB_PASSWORD,
+          dbName: SCHEMA,
+        });
+        const connection = createDb(pool);
+        try {
+          const rows = await connection.query(
+            'SELECT id, tenant_id, username, role FROM users WHERE username = ?',
+            [username],
+          );
+          const user = rows[0];
+          const created = await issueMcpToken(connection, user, {
+            name: `${username} 的 MCP 接入`,
+          });
+          assert.ok(created.token, 'the issued token must be shown once');
+          return created.token;
+        } finally {
+          await pool.end();
+        }
+      }
+
       const created = await call('/api/v1/mcp/tokens', {
         method: 'POST',
         headers: { ...json, authorization: `Bearer ${login.body.access_token}` },

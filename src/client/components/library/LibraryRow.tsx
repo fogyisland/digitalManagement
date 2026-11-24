@@ -11,12 +11,17 @@ import { tokens } from '@/theme/tokens';
 import { formatBytes } from '@/utils/format';
 import { assetPreviewUrl } from '@/utils/assetUrls';
 import { assetTypeLabel } from './labels';
+import Hint from '@/components/ui/Hint';
 
 const { Text } = Typography;
 
 export interface LibraryRowProps {
   asset: Asset;
   isSelected: boolean;
+  /** Whether the account may write — the metadata edit button follows it. */
+  canWrite: boolean;
+  /** Whether the account may delete — the trash's buttons follow it. */
+  canDelete: boolean;
   onToggle: (id: string) => void;
   onOpen: (id: string) => void;
   onDownload: (asset: Asset) => void;
@@ -49,6 +54,8 @@ export interface LibraryRowProps {
 export default function LibraryRow({
   asset,
   isSelected,
+  canWrite,
+  canDelete,
   onToggle,
   onOpen,
   onDownload,
@@ -153,31 +160,45 @@ export default function LibraryRow({
           }}
         />
         {onPurge && (
+          <Hint title={canDelete ? null : '彻底删除需要租户管理员权限'}>
+            <Button
+              size="small"
+              danger
+              icon={<DeleteOutlined />}
+              disabled={!canDelete}
+              aria-label={`彻底删除 ${title}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                onPurge(asset);
+              }}
+            />
+          </Hint>
+        )}
+        <Hint
+          title={
+            canDelete
+              ? null
+              : onRestore
+                ? '恢复需要租户管理员权限'
+                : '删除需要租户管理员权限'
+          }
+        >
           <Button
             size="small"
-            danger
-            icon={<DeleteOutlined />}
-            aria-label={`彻底删除 ${title}`}
+            danger={!onRestore}
+            icon={onRestore ? <UndoOutlined /> : <DeleteOutlined />}
+            disabled={!canDelete}
+            aria-label={onRestore ? `恢复 ${title}` : `删除 ${title}`}
             onClick={(e) => {
               e.stopPropagation();
-              onPurge(asset);
+              if (onRestore) {
+                onRestore(asset);
+              } else {
+                onDelete(asset);
+              }
             }}
           />
-        )}
-        <Button
-          size="small"
-          danger={!onRestore}
-          icon={onRestore ? <UndoOutlined /> : <DeleteOutlined />}
-          aria-label={onRestore ? `恢复 ${title}` : `删除 ${title}`}
-          onClick={(e) => {
-            e.stopPropagation();
-            if (onRestore) {
-              onRestore(asset);
-            } else {
-              onDelete(asset);
-            }
-          }}
-        />
+        </Hint>
       </Space>
     </div>
   );

@@ -30,6 +30,18 @@
  *   - a maker that asks for nothing gets the defaults, clamped;
  *   - the clamp is a clamp, not a refusal — a request that survives it
  *     comes back with the scopes it is actually allowed to have.
+ *
+ * ## What changed when the write routes grew role gates
+ *
+ * `POST /api/v1/api-keys` now carries the editor-level gate, so a `viewer`
+ * cannot reach the door at all — it gets a 403 before the clamp is even
+ * consulted. The clamp did not become unnecessary: an **editor** may reach
+ * the door and may still ask for `delete`, which its role does not allow. So
+ * the cases that used to use the viewer as their maker now use the editor,
+ * and the viewer gets its own case: refused at the door.
+ *
+ * Two doors, one answer: a viewer cannot mint a key *and* cannot widen one,
+ * because it cannot reach either door.
  */
 
 const assert = require('node:assert/strict');
@@ -261,50 +273,69 @@ async function main() {
     const editorToken = await login('editor', 'Probe@123456');
     const adminToken = await login('admin', 'Probe@123456');
 
-    // --- 1) a viewer may not mint a key that deletes ----------------------
+    // --- 1) a viewer may not reach the door at all ----------------------
+    //
+    // The write routes carry role gates now, and minting a key is a write.
+    // The viewer is refused before the clamp is consulted — and the clamp
+    // still stands behind it for whoever *can* reach the door.
     {
       const minted = await mintKey(viewerToken, ['read', 'delete']);
       assert.strictEqual(
         minted.status,
-        201,
-        `a viewer's key request must still be answered, got ${minted.status}: ${JSON.stringify(minted.body)}`,
+        403,
+        `a viewer must not reach the key door, got ${minted.status}: ${JSON.stringify(minted.body)}`,
       );
-      const stored = await storedScopes(minted.body.id);
-      assert.ok(
-        !stored.includes('delete'),
-        `a viewer must not mint a key that deletes — the stored scopes were ${JSON.stringify(stored)}`,
-      );
-      assert.ok(
-        stored.includes('read'),
-        `the scopes the viewer is allowed must survive the clamp — the stored scopes were ${JSON.stringify(stored)}`,
-      );
-      console.log('a viewer cannot mint a key that deletes');
+      console.log('a viewer cannot reach the key door');
     }
 
-    // --- 2) a viewer asking only for `delete` gets the allowed ones -------
+    // --- 2) an editor may mint, but not one that deletes -----------------
     //
-    // The clamp is not a refusal: the request is answered, with the scopes
-    // the maker may actually have. A viewer may read, so it gets `read`.
+    // The editor is the maker here: it *can* reach the door, so the clamp
+    // is the thing that has to hold the line.
     {
-      const minted = await mintKey(viewerToken, ['delete']);
+      const minted = await mintKey(editorToken, ['read', 'delete']);
       assert.strictEqual(
         minted.status,
         201,
-        `a viewer's key request must still be answered, got ${minted.status}: ${JSON.stringify(minted.body)}`,
+        `an editor's key request must still be answered, got ${minted.status}: ${JSON.stringify(minted.body)}`,
       );
       const stored = await storedScopes(minted.body.id);
       assert.ok(
         !stored.includes('delete'),
-        `a viewer must not mint a key that deletes — the stored scopes were ${JSON.stringify(stored)}`,
+        `an editor must not mint a key that deletes — the stored scopes were ${JSON.stringify(stored)}`,
       );
       assert.ok(
         stored.includes('read'),
-        `the clamp must leave the viewer the scopes it does have — the stored scopes were ${JSON.stringify(stored)}`,
+        `the scopes the editor is allowed must survive the clamp — the stored scopes were ${JSON.stringify(stored)}`,
       );
-      console.log('a viewer asking only for delete falls back to what it may have');
+      console.log('an editor cannot mint a key that deletes');
     }
 
-    // --- 3) an editor may write but not delete ----------------------------
+    // --- 3) an editor asking only for `delete` gets the allowed ones -----
+    //
+    // The clamp is not a refusal: the request is answered, with the scopes
+    // the maker may actually have. An editor may read and write, so it
+    // gets those.
+    {
+      const minted = await mintKey(editorToken, ['delete']);
+      assert.strictEqual(
+        minted.status,
+        201,
+        `an editor's key request must still be answered, got ${minted.status}: ${JSON.stringify(minted.body)}`,
+      );
+      const stored = await storedScopes(minted.body.id);
+      assert.ok(
+        !stored.includes('delete'),
+        `an editor must not mint a key that deletes — the stored scopes were ${JSON.stringify(stored)}`,
+      );
+      assert.ok(
+        stored.includes('read'),
+        `the clamp must leave the editor the scopes it does have — the stored scopes were ${JSON.stringify(stored)}`,
+      );
+      console.log('an editor asking only for delete falls back to what it may have');
+    }
+
+    // --- 4) an editor may write but not delete ----------------------------
     {
       const minted = await mintKey(editorToken, ['read', 'upload', 'write', 'delete']);
       assert.strictEqual(
@@ -326,7 +357,7 @@ async function main() {
       console.log('an editor may write but not delete');
     }
 
-    // --- 4) an administrator may delete ------------------------------------
+    // --- 5) an administrator may delete ------------------------------------
     {
       const minted = await mintKey(adminToken, ['read', 'upload', 'write', 'delete']);
       assert.strictEqual(
@@ -344,19 +375,19 @@ async function main() {
       console.log('an administrator may delete');
     }
 
-    // --- 5) changing a key may not widen it either ------------------------
+    // --- 6) changing a key may not widen it either ------------------------
     //
     // The clamp on create is half the rule. `PUT /api-keys/:id` writes the
-    // scopes the caller asks for, verbatim — so a viewer could mint a
+    // scopes the caller asks for, verbatim — so an editor could mint a
     // harmless key and then widen it.
     {
-      const minted = await mintKey(viewerToken, ['read']);
-      assert.strictEqual(minted.status, 201, 'the viewer must be able to mint a read-only key');
+      const minted = await mintKey(editorToken, ['read']);
+      assert.strictEqual(minted.status, 201, 'the editor must be able to mint a read-only key');
       const response = await call(`/api/v1/api-keys/${minted.body.id}`, {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${viewerToken}`,
+          Authorization: `Bearer ${editorToken}`,
         },
         body: JSON.stringify({ scopes: ['read', 'delete'] }),
       });
@@ -368,27 +399,27 @@ async function main() {
       const stored = await storedScopes(minted.body.id);
       assert.ok(
         !stored.includes('delete'),
-        `a viewer must not widen a key to delete — the stored scopes were ${JSON.stringify(stored)}`,
+        `an editor must not widen a key to delete — the stored scopes were ${JSON.stringify(stored)}`,
       );
       console.log('a key may not be widened past its maker');
     }
 
-    // --- 6) the wildcard is the administrator's alone ----------------------
+    // --- 7) the wildcard is the administrator's alone ----------------------
     {
-      const minted = await mintKey(viewerToken, ['*']);
-      assert.strictEqual(minted.status, 201, 'the viewer must still be answered');
+      const minted = await mintKey(editorToken, ['*']);
+      assert.strictEqual(minted.status, 201, 'the editor must still be answered');
       const stored = await storedScopes(minted.body.id);
       assert.ok(
         !stored.includes('*'),
-        `a viewer must not mint the wildcard key — the stored scopes were ${JSON.stringify(stored)}`,
+        `an editor must not mint the wildcard key — the stored scopes were ${JSON.stringify(stored)}`,
       );
-      console.log('the wildcard scope does not belong to a viewer');
+      console.log('the wildcard scope does not belong to an editor');
     }
 
-    // --- 7) a key with no scopes asked for gets the allowed defaults ------
+    // --- 8) a key with no scopes asked for gets the allowed defaults ------
     {
-      const minted = await mintKey(viewerToken, []);
-      assert.strictEqual(minted.status, 201, 'the viewer must still be answered');
+      const minted = await mintKey(editorToken, []);
+      assert.strictEqual(minted.status, 201, 'the editor must still be answered');
       const stored = await storedScopes(minted.body.id);
       assert.ok(
         !stored.includes('delete'),

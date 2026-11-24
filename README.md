@@ -246,6 +246,8 @@ npm run dev:server   # 后端热重启 :8000
 
 ### 管理 API（JWT 鉴权）
 
+写接口按角色分两级：**写要 editor 及以上，删要 admin 及以上**。`viewer` 读得到一切，但一件也改不动、删不掉——服务端会直接回 403，界面上的按钮也是灰的。这套分级和 MCP 那扇门、MCP 令牌、API Key 的 scope 是同一套说法，两扇门的答案一样。
+
 | Method | Path | 描述 |
 |--------|------|------|
 | POST | `/api/v1/auth/login` | 租户登录，返回 access + refresh token（可带 `tenant` 指定租户） |
@@ -275,38 +277,38 @@ npm run dev:server   # 后端热重启 :8000
 | PUT | `/api/v1/platform/settings` | 修改平台设置（仅平台管理员；只改请求里带的字段，保存即生效） |
 | GET | `/api/v1/settings` | 实例的访问域名（任何登录账号可读） |
 | GET | `/api/v1/mcp/tokens` | MCP 令牌列表（自己的；管理员看本租户全部） |
-| POST | `/api/v1/mcp/tokens` | 签发 MCP 令牌（明文只返回一次） |
-| DELETE | `/api/v1/mcp/tokens/:id` | 吊销 MCP 令牌 |
+| POST | `/api/v1/mcp/tokens` | 签发 MCP 令牌（明文只返回一次）（需 editor 及以上） |
+| DELETE | `/api/v1/mcp/tokens/:id` | 吊销 MCP 令牌（需 admin 及以上） |
 | GET | `/api/v1/assets` | 资产列表（筛选、搜索、分页） |
-| POST | `/api/v1/assets/upload` | 上传（multipart，字段名 `files`，最多 20 个） |
-| POST | `/api/v1/assets/import-url` | 从外部 URL 导入（拒绝内网地址） |
-| POST | `/api/v1/assets/from-comfyui/:job_id` | 登记 ComfyUI 任务产物 |
+| POST | `/api/v1/assets/upload` | 上传（multipart，字段名 `files`，最多 20 个）（需 editor 及以上） |
+| POST | `/api/v1/assets/import-url` | 从外部 URL 导入（拒绝内网地址）（需 editor 及以上） |
+| POST | `/api/v1/assets/from-comfyui/:job_id` | 登记 ComfyUI 任务产物（需 editor 及以上） |
 | GET | `/api/v1/assets/:id` | 资产详情 |
 | GET | `/api/v1/assets/:id/manifest` | 资产清单（原始尺寸、时长、来源） |
-| PUT | `/api/v1/assets/:id` | 更新资产（标题、分类、标签等） |
-| DELETE | `/api/v1/assets/:id` | 删除（`?permanent=true` 为永久删除） |
-| POST | `/api/v1/assets/:id/restore` | 从回收站复原 |
+| PUT | `/api/v1/assets/:id` | 更新资产（标题、分类、标签等）（需 editor 及以上） |
+| DELETE | `/api/v1/assets/:id` | 删除（`?permanent=true` 为永久删除）（需 admin 及以上） |
+| POST | `/api/v1/assets/:id/restore` | 从回收站复原（需 admin 及以上） |
 | POST | `/api/v1/assets/:id/download` | 下载原文件 |
 | GET | `/api/v1/assets/:id/workflow` | 下载资产的 ComfyUI 工作流（JSON 文件） |
-| POST | `/api/v1/upload/init` | 初始化分片上传 |
-| PUT | `/api/v1/upload/chunk/:session_id` | 上传分片（字段名 `chunk`，query `chunk_index`） |
-| POST | `/api/v1/upload/complete` | 合并分片并生成资产 |
+| POST | `/api/v1/upload/init` | 初始化分片上传（需 editor 及以上） |
+| PUT | `/api/v1/upload/chunk/:session_id` | 上传分片（字段名 `chunk`，query `chunk_index`）（需 editor 及以上） |
+| POST | `/api/v1/upload/complete` | 合并分片并生成资产（需 editor 及以上） |
 | GET | `/api/v1/categories` | 分类列表 |
-| POST | `/api/v1/categories` | 新建分类 |
-| PUT | `/api/v1/categories/:id` | 更新分类 |
-| DELETE | `/api/v1/categories/:id` | 删除分类 |
+| POST | `/api/v1/categories` | 新建分类（需 editor 及以上） |
+| PUT | `/api/v1/categories/:id` | 更新分类（需 editor 及以上） |
+| DELETE | `/api/v1/categories/:id` | 删除分类（需 admin 及以上） |
 | GET | `/api/v1/tags` | 标签列表 |
-| POST | `/api/v1/tags` | 新建标签 |
-| PUT | `/api/v1/tags/:id` | 更新标签 |
-| DELETE | `/api/v1/tags/:id` | 删除标签 |
+| POST | `/api/v1/tags` | 新建标签（需 editor 及以上） |
+| PUT | `/api/v1/tags/:id` | 更新标签（需 editor 及以上） |
+| DELETE | `/api/v1/tags/:id` | 删除标签（需 admin 及以上） |
 | GET | `/api/v1/api-keys` | API Key 列表（掩码显示） |
-| POST | `/api/v1/api-keys` | 创建 API Key（明文只返回一次） |
-| PUT | `/api/v1/api-keys/:id` | 更新 API Key |
-| DELETE | `/api/v1/api-keys/:id` | 停用 API Key |
+| POST | `/api/v1/api-keys` | 创建 API Key（明文只返回一次）（需 editor 及以上） |
+| PUT | `/api/v1/api-keys/:id` | 更新 API Key（需 editor 及以上） |
+| DELETE | `/api/v1/api-keys/:id` | 停用 API Key（需 admin 及以上） |
 | GET | `/api/v1/webhooks` | Webhook 列表 |
-| POST | `/api/v1/webhooks` | 创建 Webhook |
-| PUT | `/api/v1/webhooks/:id` | 更新 Webhook |
-| DELETE | `/api/v1/webhooks/:id` | 停用 Webhook |
+| POST | `/api/v1/webhooks` | 创建 Webhook（需 editor 及以上） |
+| PUT | `/api/v1/webhooks/:id` | 更新 Webhook（需 editor 及以上） |
+| DELETE | `/api/v1/webhooks/:id` | 停用 Webhook（需 admin 及以上） |
 | GET | `/api/v1/stats` | 统计汇总 |
 | GET | `/api/v1/stats/dashboard` | 仪表盘统计 |
 | GET | `/api/v1/jobs/by-comfyui/:job_id` | 按 ComfyUI 任务号查资产 |

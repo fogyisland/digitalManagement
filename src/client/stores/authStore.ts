@@ -12,6 +12,7 @@ interface AuthState {
   logout: () => void
   hasRole: (...roles: string[]) => boolean
   canWrite: () => boolean
+  canDelete: () => boolean
 }
 
 /**
@@ -75,6 +76,21 @@ export const useAuthStore = create<AuthState>()(
         const u = get().user
         // A platform administrator writes too — inside the tenant they picked.
         return !!u && (u.role === 'admin' || u.role === 'editor' || u.role === 'superadmin')
+      },
+      /**
+       * Whether the account may throw things away.
+       *
+       * The trash is the tenant administrator's — moving an asset into it,
+       * emptying it and bringing an asset back out are all admin work. An
+       * editor writes, but does not delete: the MCP door says the same, so
+       * the two doors answer alike.
+       *
+       * The backend enforces this too (`role-gate.js`); this is the button
+       * that says so before the request is made.
+       */
+      canDelete: () => {
+        const u = get().user
+        return !!u && (u.role === 'admin' || u.role === 'superadmin')
       },
     }),
     {

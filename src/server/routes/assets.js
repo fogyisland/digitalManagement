@@ -35,6 +35,7 @@ const crypto = require('crypto');
 const { nanoid } = require('nanoid');
 const { getConfig } = require('../config');
 const { authRequired } = require('../lib/auth');
+const { writeRequired, deleteRequired } = require('../lib/role-gate');
 const { resolveWriteTenant } = require('../lib/tenant');
 const { auditAction } = require('../lib/audit');
 const { toAsset, storageUrl } = require('../lib/dto');
@@ -81,7 +82,7 @@ function createAssetsRouter({ db, uploader }) {
 
   router.post(
     '/assets/upload',
-    authRequired(db),
+    writeRequired(db),
     uploader.array('files', 20),
     asyncHandler(async (req, res) => {
       if (!req.files || !req.files.length) {
@@ -121,7 +122,7 @@ function createAssetsRouter({ db, uploader }) {
     }),
   );
 
-  router.post('/assets/import-url', authRequired(db), asyncHandler(async (req, res) => {
+  router.post('/assets/import-url', writeRequired(db), asyncHandler(async (req, res) => {
     const body = req.body || {};
     if (!body.url) return res.status(400).json({ detail: 'url required' });
     let downloaded;
@@ -157,7 +158,7 @@ function createAssetsRouter({ db, uploader }) {
     return res.status(201).json(toAsset(result.asset));
   }));
 
-  router.post('/assets/from-comfyui/:job_id', authRequired(db), asyncHandler(async (req, res) => {
+  router.post('/assets/from-comfyui/:job_id', writeRequired(db), asyncHandler(async (req, res) => {
     const jobId = String(req.params.job_id || '').trim();
     if (!jobId) return res.status(400).json({ detail: 'job_id required' });
     const body = req.body || {};
@@ -286,7 +287,7 @@ function createAssetsRouter({ db, uploader }) {
     });
   }));
 
-  router.put('/assets/:id', authRequired(db), asyncHandler(async (req, res) => {
+  router.put('/assets/:id', writeRequired(db), asyncHandler(async (req, res) => {
     const asset = await findAssetById(db, req.tenantScope, req.params.id);
     if (!asset) return res.status(404).json({ detail: 'Not found' });
     // The change itself lives in the library, so this route and the MCP tool
@@ -301,7 +302,7 @@ function createAssetsRouter({ db, uploader }) {
     return res.json(toAsset(updated));
   }));
 
-  router.delete('/assets/:id', authRequired(db), asyncHandler(async (req, res) => {
+  router.delete('/assets/:id', deleteRequired(db), asyncHandler(async (req, res) => {
     const asset = await findAssetById(db, req.tenantScope, req.params.id);
     if (!asset) return res.status(404).json({ detail: 'Not found' });
     if (parseBoolean(req.query.permanent)) {
@@ -318,7 +319,7 @@ function createAssetsRouter({ db, uploader }) {
     return res.status(204).end();
   }));
 
-  router.post('/assets/:id/restore', authRequired(db), asyncHandler(async (req, res) => {
+  router.post('/assets/:id/restore', deleteRequired(db), asyncHandler(async (req, res) => {
     const asset = await findAssetById(db, req.tenantScope, req.params.id);
     if (!asset) return res.status(404).json({ detail: 'Not found' });
     if (asset.status !== 'deleted') {

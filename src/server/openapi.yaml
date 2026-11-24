@@ -426,6 +426,8 @@ paths:
         multipart 上传。字段名是 **`files`**（复数），一次可以带多个文件。
 
         同一个文件按内容去重：同样的字节再传一次，回来的是同一个资产。
+
+        需要 **editor 及以上**的角色。
       security: [{ bearerAuth: [] }]
       requestBody:
         required: true
@@ -477,6 +479,7 @@ paths:
     put:
       tags: [资产]
       summary: 改标题、描述和标签
+      description: 需要 **editor 及以上**的角色。
       security: [{ bearerAuth: [] }]
       parameters:
         - $ref: '#/components/parameters/AssetId'
@@ -508,6 +511,8 @@ paths:
         默认是**软删除**：行移到回收站，`GET /assets?status=deleted` 能看到。
 
         `?permanent=true` 是彻底删除，数据和文件一起消失。
+
+        需要 **admin 及以上**的角色。
       security: [{ bearerAuth: [] }]
       parameters:
         - $ref: '#/components/parameters/AssetId'
@@ -568,7 +573,7 @@ paths:
     post:
       tags: [资产]
       summary: 从回收站里捡回来
-      description: 只对回收站里的资产有效；别的资产会答 400。
+      description: 只对回收站里的资产有效；别的资产会答 400。 需要 **admin 及以上**的角色。
       security: [{ bearerAuth: [] }]
       parameters:
         - $ref: '#/components/parameters/AssetId'
@@ -594,6 +599,8 @@ paths:
         169.254.x 等）——那台服务器自己够得着的地址，不该由一个外部请求指出来。
         接收方确实在你自己的网络里时，运维得把 `WEBHOOK_ALLOW_PRIVATE_TARGETS`
         设成 `1`。
+
+        需要 **editor 及以上**的角色。
       security: [{ bearerAuth: [] }]
       requestBody:
         required: true
@@ -624,6 +631,8 @@ paths:
 
         任务还没产出文件时，这里先登记一个**占位资产**：清单指向一个占位文件，
         真正的图产出之后再登记一次。
+
+        需要 **editor 及以上**的角色。
       security: [{ bearerAuth: [] }]
       parameters:
         - name: job_id
@@ -670,6 +679,7 @@ paths:
     post:
       tags: [分类与标签]
       summary: 建一个分类
+      description: 需要 **editor 及以上**的角色。
       security: [{ bearerAuth: [] }]
       requestBody:
         required: true
@@ -696,6 +706,7 @@ paths:
     put:
       tags: [分类与标签]
       summary: 改分类
+      description: 需要 **editor 及以上**的角色。
       security: [{ bearerAuth: [] }]
       parameters:
         - $ref: '#/components/parameters/Id'
@@ -721,6 +732,7 @@ paths:
     delete:
       tags: [分类与标签]
       summary: 删分类
+      description: 需要 **admin 及以上**的角色。
       security: [{ bearerAuth: [] }]
       parameters:
         - $ref: '#/components/parameters/Id'
@@ -754,6 +766,7 @@ paths:
     post:
       tags: [分类与标签]
       summary: 建一个标签
+      description: 需要 **editor 及以上**的角色。
       security: [{ bearerAuth: [] }]
       requestBody:
         required: true
@@ -779,6 +792,7 @@ paths:
     put:
       tags: [分类与标签]
       summary: 改标签
+      description: 需要 **editor 及以上**的角色。
       security: [{ bearerAuth: [] }]
       parameters:
         - $ref: '#/components/parameters/Id'
@@ -803,6 +817,7 @@ paths:
     delete:
       tags: [分类与标签]
       summary: 删标签
+      description: 需要 **admin 及以上**的角色。
       security: [{ bearerAuth: [] }]
       parameters:
         - $ref: '#/components/parameters/Id'
@@ -964,7 +979,7 @@ paths:
     post:
       tags: [账号与密钥]
       summary: 签发一个 API Key
-      description: 给外部系统投递文件用的凭证。明文只在这一次返回。
+      description: 给外部系统投递文件用的凭证。明文只在这一次返回。 需要 **editor 及以上**的角色。
       security: [{ bearerAuth: [] }]
       requestBody:
         required: true
@@ -991,7 +1006,7 @@ paths:
     put:
       tags: [账号与密钥]
       summary: 改 API Key
-      description: 能改的是名字、权限范围、说明和有效期。明文改不了。
+      description: 能改的是名字、权限范围、说明和有效期。明文改不了。 需要 **editor 及以上**的角色。
       security: [{ bearerAuth: [] }]
       parameters:
         - $ref: '#/components/parameters/Id'
@@ -1018,6 +1033,7 @@ paths:
     delete:
       tags: [账号与密钥]
       summary: 吊销 API Key
+      description: 需要 **admin 及以上**的角色。
       security: [{ bearerAuth: [] }]
       parameters:
         - $ref: '#/components/parameters/Id'
@@ -1089,7 +1105,7 @@ paths:
     post:
       tags: [账号与密钥]
       summary: 签发一个 MCP 令牌
-      description: AI 客户端用的凭证。明文只在这一次返回。
+      description: AI 客户端用的凭证。明文只在这一次返回。 需要 **editor 及以上**的角色。
       security: [{ bearerAuth: [] }]
       requestBody:
         required: true
@@ -1114,6 +1130,7 @@ paths:
     delete:
       tags: [账号与密钥]
       summary: 吊销 MCP 令牌
+      description: 需要 **admin 及以上**的角色。
       security: [{ bearerAuth: [] }]
       parameters:
         - $ref: '#/components/parameters/Id'
@@ -1153,6 +1170,8 @@ paths:
 
         `events` 留空表示**订阅所有事件**。目标地址默认不许指向内网——理由同
         `/assets/import-url`。
+
+        需要 **editor 及以上**的角色。
       security: [{ bearerAuth: [] }]
       requestBody:
         required: true
@@ -1178,6 +1197,7 @@ paths:
     put:
       tags: [集成]
       summary: 改 Webhook
+      description: 需要 **editor 及以上**的角色。
       security: [{ bearerAuth: [] }]
       parameters:
         - $ref: '#/components/parameters/Id'
@@ -1203,6 +1223,7 @@ paths:
     delete:
       tags: [集成]
       summary: 删 Webhook
+      description: 需要 **admin 及以上**的角色。
       security: [{ bearerAuth: [] }]
       parameters:
         - $ref: '#/components/parameters/Id'
@@ -1415,7 +1436,7 @@ paths:
     post:
       tags: [资产]
       summary: 开一个分片上传
-      description: 大文件用分片传。先在这里拿到 `upload_id` 和分片总数。
+      description: 大文件用分片传。先在这里拿到 `upload_id` 和分片总数。 需要 **editor 及以上**的角色。
       security: [{ bearerAuth: [] }]
       requestBody:
         required: true

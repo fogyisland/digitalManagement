@@ -15,7 +15,7 @@
 | 元数据 | 自动提取 EXIF（图片）/ 视频元数据、手动标签/分类/描述 |
 | 检索 | 关键字匹配、标签筛选、分类筛选、类型筛选、时间范围、分页排序 |
 | 投递 | API Key 调用 → 资产入库 → Webhook 通知 |
-| 权限 | 角色（admin / editor / viewer）+ API Key scope（read / upload / delete） |
+| 权限 | 角色（admin / editor / viewer）+ API Key scope（read / upload / delete）；HTTP 写接口按角色分两级：写要 editor 及以上，删要 admin 及以上 |
 | 审计 | 写操作落 `audit_logs`，Webhook 投递落 `webhook_logs` |
 | 媒体处理 | 缩略图、WebP 预览、视频封面 |
 | 生命周期 | 软删除 → 回收站 → 永久删除，三态可逆 |

@@ -124,6 +124,11 @@ import {
   USER_FILTER_CASES,
   findUserFilterFixtureProblems,
 } from './lib/user-filter-fixtures.js';
+import { findWriteRoleGateProblems } from './lib/write-role-gate.js';
+import {
+  WRITE_ROLE_GATE_CASES,
+  findWriteRoleGateFixtureProblems,
+} from './lib/write-role-gate-fixtures.js';
 import { findPagedListProblems } from './lib/paged-list.js';
 import { PAGED_LIST_CASES, findPagedListFixtureProblems } from './lib/paged-list-fixtures.js';
 import { findTenantNameProblems } from './lib/tenant-name.js';
@@ -719,6 +724,34 @@ function runStaticLint() {
   console.log(
     'user filters OK — the user directory can narrow by role and status, as the backend allows ' +
       `(${USER_FILTER_CASES.length} fixtures)`,
+  );
+
+  // Every write route carries a role gate. The HTTP write routes took
+  // `authRequired(db)`, which asks one question — "is this a signed-in
+  // account?" — and no second one. A viewer holding an ordinary session
+  // token could upload an asset, change one, delete one, mint an API key and
+  // create a webhook. The interface hid those buttons; the server did not
+  // refuse them.
+  //
+  // The fixtures pin the rule in both directions first: a rule that stops
+  // reporting anything looks exactly like a rule that is working.
+  const writeRoleGateFixtureProblems = findWriteRoleGateFixtureProblems();
+  assert.deepEqual(
+    writeRoleGateFixtureProblems,
+    [],
+    `the write-role-gate rule mis-read a fixture:\n` +
+      writeRoleGateFixtureProblems.map((v) => `  - ${v}`).join('\n'),
+  );
+  const writeRoleGateProblems = findWriteRoleGateProblems({ repoRoot: REPO_ROOT });
+  assert.deepEqual(
+    writeRoleGateProblems,
+    [],
+    `write-role-gate lint failed (a write route answers to any signed-in account without a gate):\n` +
+      writeRoleGateProblems.map((v) => `  - ${v}`).join('\n'),
+  );
+  console.log(
+    'write role gates OK — every write route carries the gate its role level calls for ' +
+      `(${WRITE_ROLE_GATE_CASES.length} fixtures)`,
   );
 
   // The platform pages show a tenant to a person, and a person reads a name,

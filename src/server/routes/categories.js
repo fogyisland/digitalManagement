@@ -13,6 +13,7 @@
 const express = require('express');
 const { nanoid } = require('nanoid');
 const { authRequired } = require('../lib/auth');
+const { writeRequired, deleteRequired } = require('../lib/role-gate');
 const { toCategory } = require('../lib/dto');
 const { slugify, parsePositiveInt } = require('../lib/util');
 const { isAllTenants, resolveWriteTenant } = require('../lib/tenant');
@@ -60,7 +61,7 @@ function createCategoriesRouter({ db }) {
     return res.json(rows.map(toCategory));
   }));
 
-  router.post('/categories', authRequired(db), asyncHandler(async (req, res) => {
+  router.post('/categories', writeRequired(db), asyncHandler(async (req, res) => {
     const { name, parent_id, description, sort_order } = req.body || {};
     if (!name) return res.status(400).json({ detail: 'name required' });
     const id = nanoid();
@@ -98,7 +99,7 @@ function createCategoriesRouter({ db }) {
     return res.status(201).json(toCategory(row));
   }));
 
-  router.put('/categories/:id', authRequired(db), asyncHandler(async (req, res) => {
+  router.put('/categories/:id', writeRequired(db), asyncHandler(async (req, res) => {
     // A write lands in one concrete tenant — see `resolveWriteTenant`. A
     // platform administrator who has not named one is refused with a 400 that
     // says so, instead of a 404 that reads like a missing row.
@@ -134,7 +135,7 @@ function createCategoriesRouter({ db }) {
     return res.json(toCategory(row));
   }));
 
-  router.delete('/categories/:id', authRequired(db), asyncHandler(async (req, res) => {
+  router.delete('/categories/:id', deleteRequired(db), asyncHandler(async (req, res) => {
     // A write lands in one concrete tenant — see `resolveWriteTenant`. A
     // platform administrator who has not named one is refused with a 400 that
     // says so, instead of a 404 that reads like a missing row.

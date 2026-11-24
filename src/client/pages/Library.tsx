@@ -23,7 +23,8 @@ import LibraryFilters, {
   type LibraryFiltersState,
 } from '@/components/library/LibraryFilters';
 import LibraryRow from '@/components/library/LibraryRow';
-import { PageHeader, Panel, StateBlock } from '@/components/ui';
+import { Hint, PageHeader, Panel, StateBlock } from '@/components/ui';
+import { useAuthStore } from '@/stores/authStore';
 import type {
   Asset,
   AssetType,
@@ -101,6 +102,19 @@ export default function Library(): JSX.Element {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { modal, message } = App.useApp();
+
+  /**
+   * What this account may do here.
+   *
+   * The backend refuses the request either way — `role-gate.js` asks the
+   * same question — but a button that is greyed out with a reason beats a
+   * button that fails after the click.
+   *
+   * The trash is the administrator's: moving an asset into it, restoring one
+   * and emptying it are all admin work, and an editor never touches it.
+   */
+  const canWrite = useAuthStore((s) => s.canWrite());
+  const canDelete = useAuthStore((s) => s.canDelete());
 
   /**
    * The keyword lives in the URL, so the global header search and the
@@ -456,24 +470,33 @@ export default function Library(): JSX.Element {
             />
             {selected.size > 0 && (
               <Space size="small" wrap>
-                <Button
-                  danger={!trash}
-                  icon={trash ? <UndoOutlined /> : <DeleteOutlined />}
-                  onClick={trash ? onRestoreSelected : onDeleteSelected}
-                >
-                  {trash ? `恢复选中 (${selected.size})` : `删除选中 (${selected.size})`}
-                </Button>
+                {/* Both bulk actions are the administrator's. Outside the bin
+                    the button moves the assets to the trash; inside it, it
+                    brings them back. */}
+                <Hint title={canDelete ? null : '回收站由租户管理员操作'}>
+                  <Button
+                    danger={!trash}
+                    icon={trash ? <UndoOutlined /> : <DeleteOutlined />}
+                    disabled={!canDelete}
+                    onClick={trash ? onRestoreSelected : onDeleteSelected}
+                  >
+                    {trash ? `恢复选中 (${selected.size})` : `删除选中 (${selected.size})`}
+                  </Button>
+                </Hint>
                 {/* In the recycle bin, erasing for good is the other half of
                     restoring — a trash that can only be emptied by leaving
                     the app is a trash nobody can empty. */}
                 {trash && (
-                  <Button
-                    danger
-                    icon={<DeleteOutlined />}
-                    onClick={onPurgeSelected}
-                  >
-                    彻底删除选中 ({selected.size})
-                  </Button>
+                  <Hint title={canDelete ? null : '彻底删除需要租户管理员权限'}>
+                    <Button
+                      danger
+                      icon={<DeleteOutlined />}
+                      disabled={!canDelete}
+                      onClick={onPurgeSelected}
+                    >
+                      彻底删除选中 ({selected.size})
+                    </Button>
+                  </Hint>
                 )}
               </Space>
             )}
@@ -488,6 +511,15 @@ export default function Library(): JSX.Element {
           </Space>
         }
       />
+
+      {/* The recycle bin's whole vocabulary is admin work. An account that
+          cannot delete finds an empty action area here, so the page says why
+          rather than letting it read as a page that failed to load. */}
+      {trash && !canDelete && (
+        <Text type="secondary" style={{ fontSize: tokens.fontSize.sm }}>
+          回收站由租户管理员操作：恢复与彻底删除都需要管理员权限，你可以查看这里的资产。
+        </Text>
+      )}
 
       <LibraryFilters
         state={filterState}
@@ -533,7 +565,6 @@ export default function Library(): JSX.Element {
             />
           </Panel>
         )}
-
         {resultStatus === 'ready' && (
           view === 'grid' ? (
             <div style={gridStyle}>
@@ -542,6 +573,8 @@ export default function Library(): JSX.Element {
                   key={asset.id}
                   asset={asset}
                   isSelected={selected.has(asset.id)}
+                  canWrite={canWrite}
+                  canDelete={canDelete}
                   onToggle={onToggle}
                   onOpen={onOpen}
                   onDownload={onDownload}
@@ -558,6 +591,8 @@ export default function Library(): JSX.Element {
                   key={asset.id}
                   asset={asset}
                   isSelected={selected.has(asset.id)}
+                  canWrite={canWrite}
+                  canDelete={canDelete}
                   onToggle={onToggle}
                   onOpen={onOpen}
                   onDownload={onDownload}
