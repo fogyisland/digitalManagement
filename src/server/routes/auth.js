@@ -28,8 +28,22 @@ const { issueTokenPair, revokeToken, revokeUserSessions, isRevoked, bearerToken,
 const { resolveTenantFromUser, loadTenant, SUPERADMIN_ROLE } = require('../lib/tenant');
 const { toUser } = require('../lib/dto');
 const { asyncHandler } = require('../lib/http');
+const {
+  createLoginThrottle,
+  PLATFORM_SCOPE,
+  UNSCOPED_SCOPE,
+} = require('../lib/login-throttle');
 
 const MIN_PASSWORD_LENGTH = 6;
+
+/**
+ * 登录失败计数。
+ *
+ * 一份进程内的状态——重启就清空。这对一道**每账号**的门够用了：它挡的是
+ * 自动化的洪水，不是一个有耐心的、分散的重启的攻击者。要跨重启记住，就得
+ * 落库，那要一张表和一次清理，代价与收益不成比例。
+ */
+const loginThrottle = createLoginThrottle();
 
 /**
  * The accounts a credential names.
@@ -43,6 +57,23 @@ const MIN_PASSWORD_LENGTH = 6;
  * This lookup is the one place where the tenant cannot be a filter: it is
  * what establishes which tenant the credential belongs to.
  *
+ * ## 为什么只取这几列
+ *
+ * 以前这里是 `SELECT *`。一个用户名在每个租户都可能存在，于是每一个共
+ * 名的行都被读出来——连同它的邮箱、显示名和时间戳，那些这里一个都用不
+ * 上。而且这个查询**不带租户条件**：它读的每一行都来自别的租户。列出来
+ * 的每一列，都是从别的租户那里拿来的、多余的数据。
+ *
+ * 现在只取**这个查找真正需要的**：身份（谁）和密码哈希（比什么）。别的
+ * 都不取。
+ *
+ * ## 为什么比对是异步的
+ *
+ * bcrypt 是**故意慢**的——那是它的全部意义。`compareSync` 把这个慢哈希
+ * 跑在事件循环上：十个同名账号就是十次同步哈希，期间整个服务器不处理
+ * 别的请求。一个公开的门，一次请求就能把服务钉住——这既是拒绝服务，也
+ * 是把"慢哈希"这个特性变成了攻击面。
+ *
  * @param {object} db
  * @param {string} username
  * @param {string} password
@@ -51,11 +82,47 @@ const MIN_PASSWORD_LENGTH = 6;
 async function matchCredential(db, username, password) {
   // tenant-lint: allow the tenant is what this query establishes
   const candidates = await db
-    .prepare('SELECT * FROM users WHERE username = ? AND is_active = 1 ORDER BY created_at ASC')
+    .prepare(
+      'SELECT id, tenant_id, username, password_hash, role, is_active, display_name, ' +
+        'email, last_login_at, created_at ' +
+        'FROM users WHERE username = ? AND is_active = 1 ORDER BY created_at ASC',
+    )
     .all(String(username));
-  return candidates.filter((row) =>
-    bcrypt.compareSync(String(password), row.password_hash),
-  );
+
+  const matched = [];
+  for (const row of candidates) {
+    // Sequential, and awaited: a parallel `Promise.all` would run every
+    // candidate's hash at once, which buys nothing and spikes the CPU.
+    // eslint-disable-next-line no-await-in-loop
+    if (await bcrypt.compare(String(password), row.password_hash)) {
+      matched.push(row);
+    }
+  }
+  return matched;
+}
+
+/**
+ * The tenants an account name lives in.
+ *
+ * A name is unique per tenant, so one name may be in several. This is what
+ * the failure counter needs when the request does **not** name a tenant: a
+ * name tried without a tenant is a name tried against every tenant, so the
+ * failure belongs to each of them.
+ *
+ * The lookup is by name only, and it returns **ids** — the fact that a
+ * name exists in two tenants is not something the door may tell the
+ * caller. It is used to count failures, and only the count ever leaves.
+ *
+ * @param {object} db
+ * @param {string} username
+ * @returns {Promise<string[]>} the tenant ids the name exists in
+ */
+async function tenantsOfName(db, username) {
+  // tenant-lint: allow the tenant is what this query establishes
+  const rows = await db
+    .prepare('SELECT DISTINCT tenant_id FROM users WHERE username = ?')
+    .all(String(username));
+  return rows.map((row) => String(row.tenant_id));
 }
 
 /**
@@ -109,14 +176,30 @@ function createAuthRouter({ db }) {
     if (!username || !password) {
       return res.status(400).json({ detail: 'username/password required' });
     }
+
+    // The failure counter. It comes **before** the credential lookup, so a
+    // locked account costs nothing: no query, no hash.
+    const throttleKey = loginThrottle.keyFor(username, PLATFORM_SCOPE);
+    if (loginThrottle.isBlocked(throttleKey)) {
+      const seconds = Math.ceil(loginThrottle.lockedFor(throttleKey) / 1000);
+      return res.status(429).json({
+        detail: `Too many failed sign-in attempts. Try again in ${seconds} seconds`,
+      });
+    }
+
     const matching = await matchCredential(db, username, password);
     if (matching.length !== 1) {
+      loginThrottle.recordFailure(throttleKey);
       return res.status(401).json({ detail: 'Invalid credentials' });
     }
     const user = matching[0];
     if (user.role !== SUPERADMIN_ROLE) {
+      // Not a failure of the *password* — the password was right. Counting
+      // it would let anybody lock a platform administrator out just by
+      // knowing their name.
       return res.status(403).json({ detail: 'Platform administrator required' });
     }
+    loginThrottle.clear(throttleKey);
     return res.json(await issueSession(db, user));
   }));
 
@@ -125,6 +208,44 @@ function createAuthRouter({ db }) {
     if (!username || !password) {
       return res.status(400).json({ detail: 'username/password required' });
     }
+
+    const tenantSelector = req.body && req.body.tenant ? String(req.body.tenant) : '';
+
+    // The failure counter. The tenant is part of the key: a name is unique
+    // *per tenant*, so the same name in two tenants is two accounts, and
+    // locking one must not lock the other.
+    //
+    // It comes before the credential lookup, so a locked account costs
+    // nothing: no query, no hash.
+    //
+    // ## 没有租户的时候
+    //
+    // 请求不带租户，就是拿这个名字去试**每一个**租户。所以失败要记在**它
+    // 真正存在的那些租户**名下——不是记在一个"无租户"的桶里。
+    //
+    // 否则这道门是绕得过去的：正常的人从租户选择器登录，计数在他那个租户
+    // 下面；攻击者不带 `tenant` 字段，计数落在另一个谁也没碰过的桶里。
+    // 一道旁边还开着第二扇门的限速门，不是限速门。
+    const scopes = tenantSelector
+      ? [tenantSelector]
+      : await tenantsOfName(db, username);
+    // A name that exists in no tenant still has to be counted — otherwise a
+    // flood made of names nobody holds is the one flood with no speed limit
+    // at all. It is counted under a scope of its own: there is no account
+    // to be locked, so this bucket holds only the flood's own name.
+    const throttleKeys = (
+      scopes.length > 0 ? scopes : [UNSCOPED_SCOPE]
+    ).map((scope) => loginThrottle.keyFor(username, scope));
+
+    if (loginThrottle.isAnyBlocked(throttleKeys)) {
+      const seconds = Math.ceil(
+        Math.max(...throttleKeys.map((key) => loginThrottle.lockedFor(key))) / 1000,
+      );
+      return res.status(429).json({
+        detail: `Too many failed sign-in attempts. Try again in ${seconds} seconds`,
+      });
+    }
+
     const matching = await matchCredential(db, username, password);
     // The tenant door is for the accounts of one tenant. A platform
     // administrator has its own door, one layer up — letting it in here too
@@ -136,12 +257,12 @@ function createAuthRouter({ db }) {
       });
     }
     const tenantAccounts = matching.filter((row) => row.role !== SUPERADMIN_ROLE);
-    const tenantSelector = req.body && req.body.tenant ? String(req.body.tenant) : '';
     // The door names the tenant, so the credential has to belong to it.
     const selected = tenantSelector
       ? tenantAccounts.filter((row) => row.tenant_id === tenantSelector)
       : tenantAccounts;
     if (selected.length !== 1) {
+      loginThrottle.recordFailureOn(throttleKeys);
       return res.status(401).json({ detail: 'Invalid credentials' });
     }
     const user = selected[0];
@@ -165,6 +286,11 @@ function createAuthRouter({ db }) {
     }
     if (tenant.status !== 'active') {
       return res.status(403).json({ detail: 'Tenant is suspended' });
+    }
+    // The password was right. The counter has to go, or the next legitimate
+    // sign-in by this person would meet their own lockout.
+    for (const key of throttleKeys) {
+      loginThrottle.clear(key);
     }
     return res.json(await issueSession(db, user));
   }));

@@ -36,6 +36,11 @@ const SUITES = [
   // origin. A file the browser parses as a document is a page the uploader
   // wrote, so there is a list of what may be stored at all.
   'upload-types.test.js',
+  // The login door is the only door that cannot ask who you are — so it is
+  // the only door that has to count. A door with no failure counter has no
+  // speed limit, and the credential lookup behind it read every column of
+  // every account that shared the name.
+  'login-throttle.test.js',
   // The route scanner reads the source to rebuild the route table. If it
   // stops seeing the mounted routes, the front↔back contract guard
   // degrades into a no-op — silently. This suite compares the two.

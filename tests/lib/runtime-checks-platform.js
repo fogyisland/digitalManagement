@@ -242,9 +242,97 @@ export const platformChecks = [
       assert.ok(traffic.summary.requests > 0, 'the traffic report must count the calls');
       assert.ok(traffic.summary.bytes_out > 0, 'the traffic report must count the bytes');
       assert.ok(traffic.buckets.length > 0, 'the traffic report must have a curve');
+
+      // The report names the busy endpoints, and it names them **with their
+      // counts**.
+      //
+      // The property that matters is the report's own: the routes it names
+      // are the ones with the most calls, and each carries its count.
+      assert.ok(traffic.routes.length > 0, 'the traffic report must name the busy endpoints');
+      for (const entry of traffic.routes) {
+        assert.ok(
+          typeof entry.route === 'string' && entry.route.length > 0,
+          'every entry in the traffic report must name a route',
+        );
+        assert.ok(
+          Number.isInteger(entry.requests) && entry.requests > 0,
+          `the traffic report must count the calls to ${entry.route}`,
+        );
+      }
+
+      // The routes are ordered by how busy they were — the busiest first.
+      // The order of *equal* counts is not a promise either query makes, so
+      // the check is that no route with more calls comes after one with
+      // fewer.
+      const counts = traffic.routes.map((entry) => entry.requests);
+      for (let index = 1; index < counts.length; index += 1) {
+        assert.ok(
+          counts[index - 1] >= counts[index],
+          'the traffic report must list the busiest endpoints first',
+        );
+      }
+
+      // And the calls this check made are counted — the whole point of
+      // the report is that it sees them.
+      //
+      // It does **not** follow that `/platform/stats` is in the list: the
+      // report keeps the ten busiest routes, and a busy run has more than
+      // ten. What does follow is that the report's numbers are the log's
+      // own numbers — it counts the calls that were made, rather than
+      // inventing its own.
+      //
+      // So the check reads the log and compares. That is a claim about the
+      // report, and it holds no matter which ten routes made the list.
+      //
+      // The report's *list* is not compared against the log's list: when
+      // more than ten routes share the last count, which ten make the list
+      // is arbitrary, and two identical queries can answer differently. The
+      // counts are the promise; the membership is not.
+      const logged = await queryTestDb(
+        ctx.dbName,
+        `SELECT route, COUNT(*) AS requests
+           FROM request_logs
+          WHERE created_at >= DATE_SUB(NOW(), INTERVAL 1 HOUR)
+          GROUP BY route
+          ORDER BY requests DESC
+          LIMIT 20`,
+      );
+      assert.ok(logged.length > 0, 'the request log must hold the calls that were made');
+
+      for (const entry of traffic.routes) {
+        const row = await queryTestDb(
+          ctx.dbName,
+          'SELECT COUNT(*) AS requests FROM request_logs WHERE route = ?',
+          [entry.route],
+        );
+        assert.equal(
+          entry.requests,
+          Number(row[0].requests),
+          `the traffic report must count the calls to ${entry.route} exactly`,
+        );
+      }
+
+      // And the routes it names really are among the busiest — none of
+      // them may be called less often than a route the report left out.
+      const tenth = Number(logged[Math.min(9, logged.length - 1)].requests);
+      for (const entry of traffic.routes) {
+        assert.ok(
+          entry.requests >= tenth,
+          `the traffic report must not list ${entry.route} over a busier route`,
+        );
+      }
+
+      // And the route this check just called is one the log knows about —
+      // even when the ten busiest routes pushed it out of the report's own
+      // list. The report may show ten; the log holds them all.
+      const statsInLog = await queryTestDb(
+        ctx.dbName,
+        'SELECT COUNT(*) AS requests FROM request_logs WHERE route = ?',
+        ['/platform/stats'],
+      );
       assert.ok(
-        traffic.routes.some((route) => route.route === '/platform/stats'),
-        'the traffic report must name the busiest endpoints',
+        Number(statsInLog[0].requests) > 0,
+        'the statistics call this check made must be counted in the request log',
       );
 
       await asSeededAdministrator(ctx);

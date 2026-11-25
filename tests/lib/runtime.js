@@ -208,6 +208,14 @@ export async function startBackend({ backendEntry }) {
       // server being talked into reaching an address only it can see. The
       // switch is off by default; the guard itself has its own tests.
       WEBHOOK_ALLOW_PRIVATE_TARGETS: '1',
+      // The login door counts its failures, and a check has to see it lock.
+      // With the production limit that check needs five attempts, and every
+      // one of them lands in the request log.
+      //
+      // A low limit makes the check cheap: two attempts and the door is
+      // shut. The behaviour under test is the same at any limit — the
+      // limit is a number, not a behaviour.
+      LOGIN_FAILURE_LIMIT: '2',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -259,6 +267,22 @@ export async function startBackend({ backendEntry }) {
  * to is not in the DTO of a category, for instance. The check that needs it
  * asks here.
  *
+ * ## The session clock has to be the server's
+ *
+ * The server's pool sets `time_zone = '+00:00'` on every connection, so the
+ * timestamps it writes are UTC and the `NOW()` it compares against is UTC.
+ * This helper talks to the same database from the outside, and the session
+ * it gets inherits the **server's** timezone (`SYSTEM`) — local time.
+ *
+ * The two clocks are hours apart, and the difference is invisible until a
+ * query has a window in it: `created_at >= DATE_SUB(NOW(), INTERVAL 1 HOUR)`
+ * compares a UTC row against a local "now" that is eight hours ahead, and
+ * every row falls outside the window. The query then answers "no calls were
+ * made" about a log that is full of them.
+ *
+ * So the session here is set to UTC as well — the same clock the data was
+ * written with.
+ *
  * @param {string} dbName the schema the contract run created
  * @param {string} sql the statement
  * @param {unknown[]} [params]
@@ -274,6 +298,7 @@ export async function queryTestDb(dbName, sql, params = []) {
     charset: 'utf8mb4_unicode_ci',
   });
   try {
+    await connection.query("SET time_zone = '+00:00'");
     const [rows] = await connection.query(sql, params);
     return rows;
   } finally {
