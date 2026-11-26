@@ -205,6 +205,86 @@ function handlerFilesFor(routePath, repoRoot) {
 }
 
 /**
+ * 路由把参数**交给**哪个库了。
+ *
+ * 这是把词表算到哪个路由头上的关键。
+ *
+ * 规则原来把每个库都算给每条路由：于是 `/api/v1/platform/accounts` 的
+ * `status`（这个过滤器的取值是 `active` / `disabled`）被算上了
+ * `asset-query.js` 里的 `ASSET_STATUSES`（`ready` / `processing` /
+ * `failed` / `deleted`）。两个 `status` 同名，但**是两回事**——一个是
+ * 账号有没有被停用，一个是资产处理到哪一步了。
+ *
+ * 认亲的办法是看**这个路由的代码有没有把这个参数交给这个库**：
+ * `platform.js` 写着 `status: req.query.status` 交给了
+ * `listAccounts`，那就该看 `platform.js` 的词表；它没碰
+ * `asset-query.js`，那 `ASSET_STATUSES` 就跟这条路由无关。
+ *
+ * @param {string[]} routeSources the route files, without their comments
+ * @param {string} name the parameter name from the document
+ * @param {string} libPath the library's path relative to the repository root
+ * @returns {boolean} true when the route hands the parameter to that library
+ */
+function handsParameterTo(routeSources, name, libPath) {
+  const spellings = spellingsOf(name);
+  const libraryName = path.basename(libPath, '.js');
+  return routeSources.some((text) => {
+    if (!spellings.some((spelling) => text.includes(spelling))) return false;
+    // The route has to name the library — by its file name or by the
+    // function it calls. `listAccounts` in `platform.js` is enough.
+    return text.includes(libraryName);
+  });
+}
+
+/**
+ * 这个路由**真正经手**这个参数的文件。
+ *
+ * 路由自己的文件永远算——它读 `req.query.x` 的那一刻，它就经手了。
+ * 一个库只有在路由把参数交给它的时候才算。
+ *
+ * 规则原来把每个库都算给每条路由，于是 `platform/accounts` 的 `status`
+ * 借了 `asset-query.js` 的 `ASSET_STATUSES` 来充数：一个账号的
+ * 「停用了没有」和一个资产的「作业走到哪一步」是**两回事**，同名的
+ * `status` 不代表它们相关。
+ *
+ * @param {{name: string}} parameter the parameter from the document
+ * @param {string[]} files the candidate files
+ * @param {string} repoRoot the repository root
+ * @returns {string[]} the files that handle this parameter
+ */
+function responsibleFiles(parameter, files, repoRoot) {
+  const responsible = [];
+  const routeSources = [];
+
+  for (const file of files) {
+    const relative = path.relative(repoRoot, file).split(path.sep).join('/');
+    const source = stripComments(fs.readFileSync(file, 'utf8'));
+
+    if (!relative.startsWith('src/server/lib/')) {
+      // A route file: it handles the parameter if it reads it.
+      routeSources.push(source);
+      if (readsParameter([source], parameter.name)) responsible.push(file);
+      continue;
+    }
+
+    // A library: it handles the parameter if a route that names this
+    // library hands the parameter to it.
+    const callers = routeFilesFor(relative, repoRoot);
+    const callerSources = callers.map((caller) => stripComments(fs.readFileSync(caller, 'utf8')));
+    if (handsParameterTo(callerSources, parameter.name, relative)) responsible.push(file);
+  }
+
+  // A route that names a library but reads the parameter itself still owns
+  // it — the library may only be where the vocabulary lives.
+  if (responsible.length === 0 && routeSources.length > 0) {
+    const reads = routeSources.some((text) => readsParameter([text], parameter.name));
+    if (reads) responsible.push(...files.filter((file) => !file.includes(`${path.sep}lib${path.sep}`)));
+  }
+
+  return responsible;
+}
+
+/**
  * 后端给这个参数准备的那份**词表**。
  *
  * 有些过滤器不认字符串，认一张表：`ASSET_STATUSES` 就是后端认的那几个
@@ -214,11 +294,71 @@ function handlerFilesFor(routePath, repoRoot) {
  * 词表长得都像这样：一个常量，名字里带着 `STATUS` 或者 `SCOPE`，
  * 值是一个字符串数组。
  *
- * @param {string} source the code, without its comments
- * @param {string} name the parameter name
+ * 词表是**逐个文件**找的，而且一个库只有在路由把参数交给它的时候才算。
+ * 理由在 `handsParameterTo` 那里：两个参数可以同名而不同义。
+ *
+ * @param {{name: string}} parameter the parameter from the document
+ * @param {string[]} files the candidate files
+ * @param {string} repoRoot the repository root
  * @returns {string[]} the values the backend accepts, empty when there is no vocabulary
  */
-function vocabularyFor(source, name) {
+function vocabularyFor(parameter, files, repoRoot) {
+  const found = [];
+  for (const file of files) {
+    const source = stripComments(fs.readFileSync(file, 'utf8'));
+    const relative = path.relative(repoRoot, file).split(path.sep).join('/');
+
+    // A route file owns its own vocabulary.
+    const isLibrary = LIB_FILES.includes(relative);
+    if (isLibrary) {
+      // The library's own callers have to hand it the parameter. The route
+      // files are the callers; they are found by looking for the library's
+      // name in them.
+      const callers = routeFilesFor(relative, repoRoot);
+      const callerSources = callers.map((caller) => stripComments(fs.readFileSync(caller, 'utf8')));
+      if (!handsParameterTo(callerSources, parameter.name, relative)) continue;
+    }
+
+    const values = vocabularyInSource(source, parameter.name);
+    for (const value of values) {
+      if (!found.includes(value)) found.push(value);
+    }
+  }
+  return found;
+}
+
+/**
+ * 哪个路由文件会调用这个库。
+ *
+ * 认亲靠库名出现在路由文件里——`platform.js` 里的 `listAccounts` 就是
+ * `platform.js` 里的那个词表的调用者。
+ *
+ * @param {string} libPath the library's path relative to the repository root
+ * @param {string} repoRoot the repository root
+ * @returns {string[]} the route files that name the library
+ */
+function routeFilesFor(libPath, repoRoot) {
+  const libraryName = path.basename(libPath, '.js');
+  const routesDir = path.join(repoRoot, 'src', 'server', 'routes');
+  if (!fs.existsSync(routesDir)) return [];
+  const found = [];
+  for (const entry of fs.readdirSync(routesDir)) {
+    if (!entry.endsWith('.js')) continue;
+    const full = path.join(routesDir, entry);
+    const source = stripComments(fs.readFileSync(full, 'utf8'));
+    if (source.includes(libraryName)) found.push(full);
+  }
+  return found;
+}
+
+/**
+ * 一份代码里给这个参数准备的词表。
+ *
+ * @param {string} source the code, without its comments
+ * @param {string} name the parameter name
+ * @returns {string[]} the values the backend accepts
+ */
+function vocabularyInSource(source, name) {
   const camel = spellingsOf(name)[1] || name;
   // `ASSET_STATUSES` for `status`, `MCP_SCOPES` for `scopes`.
   const stem = camel.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toUpperCase();
@@ -297,7 +437,16 @@ export function findFilterEnumProblems({ repoRoot, specFile }) {
     }
 
     // And every value the document promises has to be handled.
-    const missing = parameter.values.filter((value) => !mentions(source, value));
+    //
+    // The value has to appear in a file that **takes part in this route**:
+    // the route's own file, or a library the route hands the parameter to.
+    // Counting a value that only appears in an unrelated library would let
+    // a promise look honoured when it is not.
+    const responsible = responsibleFiles(parameter, files, repoRoot);
+    const responsibleSource = responsible
+      .map((file) => stripComments(fs.readFileSync(file, 'utf8')))
+      .join('\n');
+    const missing = parameter.values.filter((value) => !mentions(responsibleSource, value));
     if (missing.length > 0) {
       problems.push(
         `${parameter.method} ${parameter.path}: the parameter \`${parameter.name}\` promises ` +
@@ -316,7 +465,14 @@ export function findFilterEnumProblems({ repoRoot, specFile }) {
     // `failed` is the one that was missing: an asset whose job produced
     // nothing. The backend has always accepted it; the document never
     // mentioned it, so nobody knew it could be filtered for.
-    const vocabulary = vocabularyFor(source, parameter.name);
+    //
+    // The vocabulary is looked up **per file**, and a library only counts
+    // when the route hands the parameter to it. Two parameters can share a
+    // name and mean different things: `status` on the account directory
+    // means "is this account switched off", `status` on the asset library
+    // means "how far did the job get". The word `status` alone does not
+    // tell them apart — the call does.
+    const vocabulary = vocabularyFor(parameter, files, repoRoot);
     if (vocabulary.length > 0) {
       const undeclared = vocabulary.filter((value) => !parameter.values.includes(value));
       if (undeclared.length > 0) {

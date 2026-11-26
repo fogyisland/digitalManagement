@@ -55,6 +55,11 @@ export const FILTER_ENUM_CASES = [
     expected: ['["failed"] is unreachable'],
     why: "the server accepts 'failed' but the document never offers it",
   },
+  {
+    name: 'same-name',
+    expected: [],
+    why: 'a parameter named `status` on one route is not the `status` of another route',
+  },
 ];
 
 /**
@@ -64,6 +69,29 @@ export const FILTER_ENUM_CASES = [
  * @returns {string}
  */
 function specSource(name) {
+  if (name === 'same-name') {
+    // The account directory filters by whether an account is switched off.
+    // The asset library filters by how far a job got. Both parameters are
+    // called `status` — and they are not the same parameter.
+    return `openapi: 3.0.3
+info:
+  title: Fixture
+  version: '1.0'
+paths:
+  /api/v1/platform/accounts:
+    get:
+      summary: the account directory
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: ['active', 'disabled']
+      responses:
+        '200':
+          description: ok
+`;
+  }
   if (name === 'undeclared-value') {
     // The server accepts four statuses; the document only offers three.
     // A caller written to the document can never ask for the fourth.
@@ -135,6 +163,20 @@ paths:
  * @returns {string}
  */
 function handlerSource(name) {
+  if (name === 'same-name') {
+    // The account directory's `status`: active or disabled. It is handled
+    // inline, with no vocabulary constant — which is the point.
+    return `'use strict';
+
+function listAccounts(db, options = {}) {
+  const status = String(options.status || '').trim();
+  const activeValue = status === 'active' ? 1 : status === 'disabled' ? 0 : -1;
+  return db.prepare('SELECT * FROM users WHERE (? = -1 OR is_active = ?)').all(activeValue, activeValue);
+}
+
+module.exports = { listAccounts };
+`;
+  }
   if (name === 'undeclared-value') {
     // The vocabulary the server keeps: four statuses. The document above
     // offers three of them.
@@ -300,6 +342,32 @@ function buildFixture(name) {
   // the handler by the segments of the path.
   const routeFile = name === 'undeclared-value' ? 'assets.js' : 'platform.js';
   fs.writeFileSync(path.join(routeDir, routeFile), handlerSource(name), 'utf8');
+
+  if (name === 'same-name') {
+    // The asset library, with a `status` vocabulary of its own. The account
+    // directory never touches it — but the rule used to count it anyway,
+    // because the parameter's name matched.
+    const libDir = path.join(root, 'src', 'server', 'lib');
+    fs.mkdirSync(libDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(libDir, 'asset-query.js'),
+      `'use strict';
+
+const ASSET_STATUSES = ['ready', 'processing', 'failed', 'deleted'];
+
+function listAssets(db, query = {}) {
+  if (query.status && !ASSET_STATUSES.includes(String(query.status))) {
+    throw new Error('Unsupported status: ' + query.status);
+  }
+  return db.prepare('SELECT * FROM assets WHERE (? = 0 OR status = ?)').all(query.status ? 1 : 0, query.status);
+}
+
+module.exports = { ASSET_STATUSES, listAssets };
+`,
+      'utf8',
+    );
+  }
+
   return root;
 }
 
