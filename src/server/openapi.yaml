@@ -104,7 +104,13 @@ paths:
     get:
       tags: [首装向导]
       summary: 装好了没有
-      description: 向导问的第一个问题：实例配置好了吗。装好了它就关门。
+      description: |
+        向导问的第一个问题：实例配置好了吗。装好了它就关门。
+
+        `steps` 让向导能从中间接着走：`steps.database` 是库建好了没有，
+        `steps.admin` 是第一个管理员和租户建好了没有，`steps.seed` 是签名
+        密钥写好了没有。**每一步只报告它自己做的事**——所以浏览器刷新之后，
+        向导停在第一个没做完的步骤上，而不是回到已经做完的那一步。
       responses:
         '200':
           description: 当前状态
@@ -113,15 +119,23 @@ paths:
               schema:
                 type: object
                 properties:
-                  configured: { type: boolean }
-                  has_admin: { type: boolean }
-                  has_tenants: { type: boolean }
+                  initialized: { type: boolean, description: 实例是不是已经配好了 }
+                  steps:
+                    type: object
+                    properties:
+                      database: { type: boolean }
+                      admin: { type: boolean }
+                      seed: { type: boolean }
 
   /api/init/env-preview:
     get:
       tags: [首装向导]
       summary: 看看环境变量
-      description: 向导第三页要给运维看一眼这个实例会读到什么。密钥本身不返回，只有「是不是占位串」。
+      description: |
+        向导第三页要给运维看一眼这个实例会读到什么。密钥本身不返回，只有「是不是占位串」。
+
+        返回的是**拼好的文本**，一行一个 `KEY=VALUE`；名字里有
+        `SECRET`、`PASSWORD` 或 `TOKEN` 的值会被掩掉。
       responses:
         '200':
           description: 环境变量预览
@@ -130,9 +144,7 @@ paths:
               schema:
                 type: object
                 properties:
-                  env:
-                    type: object
-                    additionalProperties: { type: string }
+                  content: { type: string, description: 一行一个 KEY=VALUE 的文本 }
 
   /api/init/database:
     post:
@@ -145,13 +157,13 @@ paths:
           application/json:
             schema:
               type: object
-              required: [db_host, db_user, db_password, db_name]
+              required: [user, database]
               properties:
-                db_host: { type: string, example: 127.0.0.1 }
-                db_port: { type: integer, example: 3306 }
-                db_user: { type: string, example: root }
-                db_password: { type: string }
-                db_name: { type: string, example: digital_management }
+                host: { type: string, example: 127.0.0.1 }
+                port: { type: integer, example: 3306 }
+                user: { type: string, example: root }
+                password: { type: string }
+                database: { type: string, example: digital_management }
       responses:
         '200':
           description: schema 就绪
@@ -161,6 +173,7 @@ paths:
                 type: object
                 properties:
                   ok: { type: boolean }
+                  database: { type: string }
         '400':
           $ref: '#/components/responses/BadRequest'
 
@@ -175,14 +188,14 @@ paths:
           application/json:
             schema:
               type: object
-              required: [username, password]
+              required: [username, password, tenantName]
               properties:
                 username: { type: string, example: admin }
                 password: { type: string, format: password }
                 email: { type: string, format: email }
-                tenant_name: { type: string, example: 默认租户 }
+                tenantName: { type: string, example: 默认租户 }
       responses:
-        '201':
+        '200':
           description: 建好了
           content:
             application/json:
@@ -191,30 +204,39 @@ paths:
                 properties:
                   ok: { type: boolean }
                   tenant_id: { type: string }
-                  admin:
-                    type: object
-                    properties:
-                      created: { type: boolean }
-                      username: { type: string }
-                      password: { type: string, description: 只有这一次会返回 }
+                  user_id: { type: string }
         '400':
           $ref: '#/components/responses/BadRequest'
+        '409':
+          description: 这个租户里已经有同名账号了
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
 
   /api/init/seed:
     post:
       tags: [首装向导]
       summary: 灌一批示例资产
-      description: 装一套示例图，方便看看界面长什么样。空库才需要。
+      description: |
+        装一套示例图，方便看看界面长什么样。空库才需要。
+
+        这一步还做两件收尾的事：把实例切到刚建好的库上，以及**写签名密钥**。
+        已经有的密钥不会被换掉——换了的话，已经发出去的令牌就全废了。
+        但占位串会被换掉：它不是运维自己选的密钥，是这个仓库公开的那一把，
+        留着它就等于签出来的令牌谁都伪造得了。
       responses:
         '200':
-          description: 灌了多少
+          description: 装好了
           content:
             application/json:
               schema:
                 type: object
                 properties:
-                  created: { type: integer }
-                  skipped: { type: boolean }
+                  ok: { type: boolean }
+                  jwt_secret_written: { type: boolean }
+        '400':
+          $ref: '#/components/responses/BadRequest'
 
   # ---------------------------------------------------------------- 认证 ----
   /api/v1/auth/login:
@@ -479,7 +501,7 @@ paths:
     put:
       tags: [资产]
       summary: 改标题、描述和标签
-      description: 需要 **editor 及以上**的角色。
+      description: 需要 **editor 及以上**的角色。没给的字段保持原样。
       security: [{ bearerAuth: [] }]
       parameters:
         - $ref: '#/components/parameters/AssetId'
@@ -494,6 +516,11 @@ paths:
                 description: { type: string }
                 category_id: { type: string }
                 tag_names: { type: string, description: 逗号分隔 }
+                status: { type: string, enum: [ready, processing, failed] }
+                metadata:
+                  type: object
+                  additionalProperties: true
+                  description: 产出这张图时用到的参数
       responses:
         '200':
           description: 改好了
@@ -521,15 +548,8 @@ paths:
           description: 彻底删除，不可逆
           schema: { type: boolean }
       responses:
-        '200':
-          description: 删掉了
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  ok: { type: boolean }
-                  permanent: { type: boolean }
+        '204':
+          description: 删掉了（没有内容）
         '404':
           $ref: '#/components/responses/NotFound'
 
@@ -737,14 +757,8 @@ paths:
       parameters:
         - $ref: '#/components/parameters/Id'
       responses:
-        '200':
-          description: 删掉了
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  ok: { type: boolean }
+        '204':
+          description: 删掉了（没有内容）
         '404':
           $ref: '#/components/responses/NotFound'
 
@@ -822,14 +836,8 @@ paths:
       parameters:
         - $ref: '#/components/parameters/Id'
       responses:
-        '200':
-          description: 删掉了
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  ok: { type: boolean }
+        '204':
+          description: 删掉了（没有内容）
         '404':
           $ref: '#/components/responses/NotFound'
 
@@ -917,14 +925,8 @@ paths:
       parameters:
         - $ref: '#/components/parameters/Id'
       responses:
-        '200':
-          description: 删掉了
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  ok: { type: boolean }
+        '204':
+          description: 删掉了（没有内容）
         '404':
           $ref: '#/components/responses/NotFound'
 
@@ -990,7 +992,20 @@ paths:
               required: [name]
               properties:
                 name: { type: string }
-                scopes: { type: array, items: { type: string } }
+                scopes:
+                  type: array
+                  description: |
+                    这个 Key 能做什么。**只有这五个**，别的会被拒绝（400）。
+
+                    `read` 读，`upload` 传文件，`write` 改，`delete` 删，
+                    `*` 是平台管理员那一把，什么都过。
+
+                    **要不到就是要不到**：Key 不会比造它的账号更强。
+                    造它的账号只有编辑的份，那它拿不到 `delete`——
+                    服务器给回来的不是你请求的那一份，是裁剪过的那一份。
+                  items:
+                    type: string
+                    enum: [read, upload, write, delete, "*"]
                 description: { type: string, nullable: true, description: 这个 Key 是干什么用的 }
                 expires_at: { type: string, format: date-time }
       responses:
@@ -1018,7 +1033,20 @@ paths:
               type: object
               properties:
                 name: { type: string }
-                scopes: { type: array, items: { type: string } }
+                scopes:
+                  type: array
+                  description: |
+                    这个 Key 能做什么。**只有这五个**，别的会被拒绝（400）。
+
+                    `read` 读，`upload` 传文件，`write` 改，`delete` 删，
+                    `*` 是平台管理员那一把，什么都过。
+
+                    **要不到就是要不到**：Key 不会比造它的账号更强。
+                    造它的账号只有编辑的份，那它拿不到 `delete`——
+                    服务器给回来的不是你请求的那一份，是裁剪过的那一份。
+                  items:
+                    type: string
+                    enum: [read, upload, write, delete, "*"]
                 is_active: { type: boolean }
                 description: { type: string, nullable: true, description: 这个 Key 是干什么用的 }
                 expires_at: { type: string, format: date-time }
@@ -1038,14 +1066,8 @@ paths:
       parameters:
         - $ref: '#/components/parameters/Id'
       responses:
-        '200':
-          description: 吊销了
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  ok: { type: boolean }
+        '204':
+          description: 删掉了（没有内容）
         '404':
           $ref: '#/components/responses/NotFound'
 
@@ -1135,14 +1157,8 @@ paths:
       parameters:
         - $ref: '#/components/parameters/Id'
       responses:
-        '200':
-          description: 吊销了
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  ok: { type: boolean }
+        '204':
+          description: 删掉了（没有内容）
         '404':
           $ref: '#/components/responses/NotFound'
 
@@ -1228,14 +1244,8 @@ paths:
       parameters:
         - $ref: '#/components/parameters/Id'
       responses:
-        '200':
-          description: 删掉了
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  ok: { type: boolean }
+        '204':
+          description: 删掉了（没有内容）
         '404':
           $ref: '#/components/responses/NotFound'
 
@@ -1246,15 +1256,15 @@ paths:
       summary: 操作日志
       description: |
         租户里的人的改动。管理员看得到本租户的全部，其他成员只看得到自己的。
+
+        **看得到哪一段，是由角色定的，不是由参数定的。** 管理员读到本租户的
+        全部，其他成员只读到自己的。跨租户的凭据读到整个平台的。
+        所以这里没有「只看某个人」这个参数——要按人筛，读者得自己筛。
       security: [{ bearerAuth: [] }]
       parameters:
-        - name: user_id
-          in: query
-          description: 只看某个人
-          schema: { type: string }
         - name: limit
           in: query
-          schema: { type: integer, default: 100 }
+          schema: { type: integer, default: 100, maximum: 500 }
         - name: offset
           in: query
           description: 从第几条开始
@@ -1469,14 +1479,17 @@ paths:
     put:
       tags: [资产]
       summary: 传一个分片
-      description: 分片可以乱序到达，服务器按序号拼。 需要 **editor 及以上**的角色。
+      description: |
+        分片可以乱序到达，服务器按序号拼。 需要 **editor 及以上**的角色。
+
+        分片走 multipart，字段名是 `chunk`——不是裸的请求体。
       security: [{ bearerAuth: [] }]
       parameters:
-        - name: upload_id
+        - name: session_id
           in: path
           required: true
           schema: { type: string }
-        - name: index
+        - name: chunk_index
           in: query
           required: true
           description: 第几片，从 0 开始
@@ -1484,8 +1497,13 @@ paths:
       requestBody:
         required: true
         content:
-          application/octet-stream:
-            schema: { type: string, format: binary }
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                chunk:
+                  type: string
+                  format: binary
       responses:
         '200':
           description: 收到几片了
@@ -1494,7 +1512,9 @@ paths:
               schema:
                 type: object
                 properties:
-                  received_chunks: { type: integer }
+                  received_chunks:
+                    type: array
+                    items: { type: integer }
                   received: { type: integer }
                   total_chunks: { type: integer }
         '400':
@@ -1620,23 +1640,41 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
     delete:
-      tags: [平台层]
-      summary: 删掉租户
+      tags: [租户]
+      summary: 拆掉一个租户
       description: |
-        不可逆：租户和它里面的资产、账号、分类、标签、密钥、文件一起消失。
-        平台层的审计里那条「它被删了」仍然留着。
+        把这个租户和它里面的东西一起拆掉。**不能撤销。**
+
+        这一个 DELETE 是有回音的：答案里带着被拆掉的租户、跟着一起走掉的东西
+        有多少，还有一句「这是撤不回来的」。别的 DELETE 没有回音——它们回 204，
+        没有内容。这一句值得留着。
       security: [{ bearerAuth: [] }]
       parameters:
-        - $ref: '#/components/parameters/Id'
+        - $ref: "#/components/parameters/Id"
       responses:
         '200':
-          description: 删掉了
+          description: 拆掉了
           content:
             application/json:
               schema:
                 type: object
                 properties:
-                  ok: { type: boolean }
+                  tenant: { $ref: "#/components/schemas/Tenant" }
+                  removed:
+                    type: object
+                    description: |
+                      跟着这个租户一起被删掉的记录条数，**按表分开**。
+                      所以它是一个表名到条数的对照表，不是一个总数——
+                      「拆掉这个租户一共删了几万条」这个问题它答不了，
+                      「资产删了几条、账号删了几条」它答得了。
+                    additionalProperties: { type: integer }
+                    example:
+                      assets: 12
+                      asset_tags: 30
+                      users: 3
+                  detail:
+                    type: string
+                    description: 一句人话，说明这件事撤不回来
         '404':
           $ref: '#/components/responses/NotFound'
 
@@ -1659,22 +1697,34 @@ paths:
     get:
       tags: [平台层]
       summary: 账号目录
-      description: 跨租户的账号目录。
+      description: |
+        跨租户的账号目录。
+
+        这个目录本来就横跨所有租户——所以**没有「只看某个租户」这个参数**，
+        加了也是假的：服务器不读它，筛了等于没筛。
       security: [{ bearerAuth: [] }]
       parameters:
         - name: keyword
           in: query
           description: 按用户名或邮箱搜
           schema: { type: string }
-        - name: tenant_id
-          in: query
-          schema: { type: string }
         - name: role
           in: query
+          description: 按角色筛
           schema: { type: string }
+        - name: status
+          in: query
+          description: 按启用状态筛
+          schema:
+            type: string
+            enum: [active, disabled]
         - name: limit
           in: query
-          schema: { type: integer, default: 100 }
+          schema: { type: integer, default: 50, maximum: 200 }
+        - name: offset
+          in: query
+          description: 从第几条开始
+          schema: { type: integer, default: 0 }
       responses:
         '200':
           description: 账号目录
@@ -1940,31 +1990,73 @@ paths:
     post:
       tags: [外部接入]
       summary: 接入一个资产
-      description: 外部系统登记一个自己的文件。认证走 `X-API-Key` 头。
+      description: |
+        外部系统登记一个自己的文件。认证走 `X-API-Key` 头。
+
+        两种写法都收：**multipart** 带 `files` 字段是「文件在这儿」，
+        JSON 带 `url` 是「你去拿」。两种都走同一个登记流程。
       security: [{ apiKeyAuth: [] }]
       requestBody:
         required: true
         content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                files:
+                  type: array
+                  items: { type: string, format: binary }
+                title: { type: string }
+                description: { type: string }
+                source_tool: { type: string }
+                prompt: { type: string }
+                seed: { type: integer }
+                model_name: { type: string }
+                job_id: { type: string }
+                metadata: { type: string, description: JSON 文本 }
+                category_id: { type: string }
+                tag_names: { type: string }
           application/json:
             schema:
               type: object
-              required: [filename]
+              required: [url]
               properties:
-                filename: { type: string }
+                url: { type: string }
                 title: { type: string }
                 description: { type: string }
-                mime_type: { type: string }
-                file_size: { type: integer }
-                file_hash: { type: string }
-                source: { type: string }
                 source_tool: { type: string }
-                metadata: { type: object, additionalProperties: true }
+                prompt: { type: string }
+                seed: { type: integer }
+                model_name: { type: string }
+                job_id: { type: string }
+                metadata: { type: string, description: JSON 文本 }
+                category_id: { type: string }
+                tag_names: { type: string }
       responses:
         '201':
           description: 登记好了
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/Asset' }
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Asset" }
+                  count: { type: integer }
+        '200':
+          description: 都登记过了（重复文件）
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Asset" }
+                  count: { type: integer }
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
 
@@ -1972,7 +2064,11 @@ paths:
     post:
       tags: [外部接入]
       summary: 补一个资产的元数据
-      description: 产出文件之后，外部系统把结果补回来。
+      description: |
+        产出文件之后，外部系统把结果补回来。
+
+        没给的字段保持原样；`tags` 与 `tag_names` 是同一个意思，二者都收，
+        给的是一份**新的完整标签清单**——不在清单里的旧标签会摘掉。
       security: [{ apiKeyAuth: [] }]
       parameters:
         - $ref: '#/components/parameters/Id'
@@ -1985,13 +2081,28 @@ paths:
               properties:
                 title: { type: string }
                 description: { type: string }
-                metadata: { type: object, additionalProperties: true }
+                category_id: { type: string, description: 分类 id，必须属于 Key 自己的租户 }
+                tags:
+                  oneOf:
+                    - { type: array, items: { type: string } }
+                    - { type: string, description: 逗号分隔 }
+                  description: 新的完整标签清单
+                tag_names: { type: string, description: 逗号分隔，与 `tags` 同义 }
+                status: { type: string, enum: [ready, processing, failed] }
+                metadata:
+                  type: object
+                  additionalProperties: true
+                  description: |
+                    产出这张图时用到的参数——工作流、采样器、步数。工作流原文
+                    另有 `workflow_json` 一路，那一份可以从资产详情页下载。
       responses:
         '200':
           description: 补好了
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Asset' }
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '404':
           $ref: '#/components/responses/NotFound'
 
@@ -2447,7 +2558,10 @@ components:
         key_masked: { type: string }
         scopes:
           type: array
-          items: { type: string }
+          description: 这个 Key 实际拿到的权限（裁剪过的结果）
+          items:
+            type: string
+            enum: [read, upload, write, delete, "*"]
         description: { type: string, nullable: true }
         is_active: { type: boolean }
         last_used_at: { type: string, nullable: true }
