@@ -49,7 +49,7 @@ const {
   processUpload,
 } = require('../lib/assets');
 const { fetchRemoteFile } = require('../lib/net');
-const { safeParse, parseBoolean, parseSeed, slugify } = require('../lib/util');
+const { metadataText, safeParse, parseBoolean, parseSeed, slugify } = require('../lib/util');
 const { uploadExtras } = require('../lib/upload');
 const { asyncHandler } = require('../lib/http');
 
@@ -235,7 +235,7 @@ function createAssetsRouter({ db, uploader }) {
       prompt: body.prompt || null,
       seed: body.seed,
       model_name: body.model_name || null,
-      metadata: body.metadata ? safeParse(body.metadata) : null,
+      metadata: body.metadata ? metadataText(body.metadata) : null,
     });
     await auditAction(db, req, {
       action: 'asset.created',
@@ -428,6 +428,10 @@ async function createPlaceholderAsset(db, input) {
   const tenantId = input.tenantId || 'default';
   const id = nanoid();
   const relativePath = path.join('placeholders', `${id}.json`);
+  // The metadata is text, the same text that goes into the column. A payload
+  // that is not valid JSON is text that does not parse — it is still the
+  // reader's text, and it is kept as it arrived. (See `metadataText`.)
+  const metadataJson = input.metadata ? metadataText(input.metadata) : null;
   const descriptor = {
     placeholder: true,
     job_id: input.jobId,
@@ -435,7 +439,7 @@ async function createPlaceholderAsset(db, input) {
     prompt: input.prompt,
     seed: parseSeed(input.seed),
     model_name: input.model_name,
-    metadata: input.metadata ?? null,
+    metadata: metadataJson,
     registered_at: new Date().toISOString(),
   };
   fs.mkdirSync(path.join(storageDir, 'placeholders'), { recursive: true });
@@ -468,7 +472,7 @@ async function createPlaceholderAsset(db, input) {
     parseSeed(input.seed),
     input.model_name,
     input.jobId,
-    input.metadata ? JSON.stringify(input.metadata) : null,
+    input.metadata ? metadataText(input.metadata) : null,
   );
   return await findAssetById(db, { tenantId, isSuperadmin: false }, id);
 }

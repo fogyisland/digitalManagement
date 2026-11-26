@@ -35,6 +35,65 @@ function safeParse(value) {
 }
 
 /**
+ * The metadata payload, as the text that goes into the column.
+ *
+ * ## Why the text is kept
+ *
+ * The column is `metadata_json` — a **text** column. It holds whatever the
+ * caller sent, and the reader of the asset parses it when they want a
+ * structure.
+ *
+ * So a payload that is not valid JSON is not an error to be swallowed: it
+ * is text that does not parse, and text is what this column holds. It used
+ * to be run through `safeParse`, which answers `null` for anything it
+ * cannot read — and `null` was what got written. The reader's metadata was
+ * **thrown away**, silently, while the interface had told them "数据库会保留
+ * 原始文本" (the database keeps the original text).
+ *
+ * ## What is stored
+ *
+ *   - valid JSON      → the text exactly as it arrived, byte for byte. It is
+ *                       stored as text anyway, so re-serializing it would only
+ *                       change the formatting and lose the key order the
+ *                       caller chose;
+ *   - invalid JSON    → the text exactly as it arrived, too. It does not
+ *                       parse, but it is still the reader's text, and it can
+ *                       be patched later — which is exactly what the
+ *                       interface promises when it warns and lets the
+ *                       submission through.
+ *
+ * The only thing that is *not* stored is the absence of metadata: an empty
+ * payload is `null`, because there is nothing there to keep.
+ *
+ * @param {unknown} value the payload as the caller sent it
+ * @returns {string|null} the text to store, or null when there is none
+ */
+function metadataText(value) {
+  if (value === null || value === undefined) return null;
+
+  // The multipart and JSON doors hand the metadata over in two shapes: the
+  // canonical `metadata` field and the DTO's `metadata_json`. Both may
+  // already carry a structure rather than a string — a JSON caller that
+  // sends `{"metadata": {"steps": 30}}` sends an object. That is a
+  // structure, and it is stored as JSON text.
+  if (typeof value === 'object') {
+    try {
+      return JSON.stringify(value);
+    } catch {
+      // A structure that cannot be serialized (a circular object) has no
+      // text form. There is nothing to keep, so nothing is kept — and the
+      // caller is not left with a column holding the word "undefined".
+      return null;
+    }
+  }
+
+  const text = String(value);
+  if (text.trim() === '') return null;
+
+  return text;
+}
+
+/**
  * Parse a positive integer query-string parameter.
  *
  * @param {unknown} value
@@ -155,6 +214,7 @@ function toMysqlDateTime(value) {
 module.exports = {
   slugify,
   safeParse,
+  metadataText,
   parsePositiveInt,
   parseNonNegativeInt,
   parseBoolean,

@@ -19,7 +19,7 @@ const { getConfig } = require('../config');
 const { apiKeyRequired } = require('../lib/auth');
 const { toAsset } = require('../lib/dto');
 const { listAssets, processUpload } = require('../lib/assets');
-const { safeParse, parseSeed } = require('../lib/util');
+const { metadataText, parseSeed } = require('../lib/util');
 const { asyncHandler } = require('../lib/http');
 const { writeAudit } = require('../lib/audit');
 
@@ -73,7 +73,7 @@ function createPublicRouter({ db, uploader }) {
         seed: parseSeed(body.seed),
         model_name: body.model_name || null,
         job_id: body.job_id || null,
-        metadata: body.metadata ? safeParse(body.metadata) : null,
+        metadata: metadataText(body.metadata),
         title: body.title || null,
         description: body.description || null,
         category_id: body.category_id || null,

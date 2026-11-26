@@ -25,7 +25,7 @@ const fs = require('fs');
 const path = require('path');
 const { nanoid } = require('nanoid');
 const { getConfig } = require('../config');
-const { safeParse, parseSeed } = require('./util');
+const { metadataText, parseSeed } = require('./util');
 
 /**
  * Build the `extra` payload `processUpload` writes onto the asset row.
@@ -62,7 +62,7 @@ function uploadExtras(body) {
     seed: parseSeed(rawSeed),
     model_name: body.model_name || null,
     job_id: body.job_id || null,
-    metadata: rawMetadata ? safeParse(rawMetadata) : null,
+    metadata: metadataText(rawMetadata),
     title: body.title || null,
     description: body.description || null,
     category_id: body.category_id || null,

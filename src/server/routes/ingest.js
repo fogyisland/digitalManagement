@@ -30,7 +30,7 @@ const { findAssetById, processUpload, replaceTags, resolveCategoryId } = require
 const { registerNode } = require('../lib/comfy-nodes');
 const { currentSettings } = require('../lib/platform-settings');
 const { fetchRemoteFile } = require('../lib/net');
-const { safeParse, parseSeed } = require('../lib/util');
+const { metadataText, parseSeed } = require('../lib/util');
 const { asyncHandler } = require('../lib/http');
 const { nanoid } = require('nanoid');
 const { writeAudit } = require('../lib/audit');
@@ -106,7 +106,7 @@ function uploadExtras(body) {
     seed: parseSeed(rawSeed),
     model_name: body.model_name || null,
     job_id: body.job_id || null,
-    metadata: rawMetadata ? safeParse(String(rawMetadata)) : null,
+    metadata: metadataText(rawMetadata),
     // The ComfyUI workflow that produced the asset. It is stored as it
     // arrived: the node's own document, byte for byte, so that what comes
     // back out is what the transport delivered.
@@ -220,7 +220,7 @@ function createIngestRouter({ db, uploader }) {
       if (!asset) return res.status(404).json({ detail: 'Not found' });
 
       const body = req.body || {};
-      const { title, description, tags, tag_names, category_id, status } = body;
+      const { title, description, tags, tag_names, category_id, status, metadata } = body;
 
       if (status !== undefined && status !== null && !INGEST_STATUSES.includes(String(status))) {
         return res.status(400).json({ detail: `Unsupported status: ${status}` });
@@ -229,7 +229,8 @@ function createIngestRouter({ db, uploader }) {
       await db
         .prepare(
           `UPDATE assets SET title = COALESCE(?, title), description = COALESCE(?, description),
-             category_id = COALESCE(?, category_id), status = COALESCE(?, status), updated_at = NOW()
+             category_id = COALESCE(?, category_id), status = COALESCE(?, status),
+             metadata_json = COALESCE(?, metadata_json), updated_at = NOW()
            WHERE id = ? AND tenant_id = ?`,
         )
         .run(
@@ -243,6 +244,14 @@ function createIngestRouter({ db, uploader }) {
             ? null
             : await resolveCategoryId(db, req.tenantScope.tenantId, category_id),
           status === undefined || status === null ? null : String(status),
+          // The metadata is the reason this door exists: an external system
+          // comes back and says what it knows about the file it produced —
+          // the workflow parameters, the prompt, the seed. That payload is
+          // the metadata, and it is stored as the caller's own text.
+          //
+          // A caller that does not mention it leaves it alone: the field
+          // that was not given keeps its value.
+          metadata === undefined || metadata === null ? null : metadataText(metadata),
           asset.id,
           req.tenantScope.tenantId,
         );
