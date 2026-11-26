@@ -41,7 +41,7 @@ const MCP_TOOL_CATALOGUE = [
     description:
       "List the assets of the account's library. Supports a free-text search over " +
       'the title, the description and the original file name, and filters by type, ' +
-      'category, tags and status.',
+      'category, tags, uploader, source tool, upstream job and status.',
   },
   {
     name: 'get_asset',
@@ -83,8 +83,8 @@ const MCP_TOOL_CATALOGUE = [
     title: '修改资产',
     scope: 'write',
     description:
-      "Change an asset's title, description, category or tags. The fields that are " +
-      'not given keep their value.',
+      "Change an asset's title, description, category, tags, status or metadata. " +
+      'The fields that are not given keep their value.',
   },
   {
     name: 'delete_asset',
@@ -92,8 +92,16 @@ const MCP_TOOL_CATALOGUE = [
     scope: 'delete',
     description:
       'Move an asset to the trash. The default is a soft delete — the row and the ' +
-      'file stay and the asset can be restored. With permanent the row and the ' +
-      'file are erased.',
+      'file stay and the asset can be restored with `restore_asset`. With permanent ' +
+      'the row and the file are erased.',
+  },
+  {
+    name: 'restore_asset',
+    title: '恢复资产',
+    scope: 'delete',
+    description:
+      'Bring an asset back out of the trash. The row and the file were kept when ' +
+      'the asset was deleted, so restoring it puts it back in the library as it was.',
   },
 ];
 
