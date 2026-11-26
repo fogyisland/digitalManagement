@@ -25,6 +25,8 @@ const { spawn } = require('node:child_process');
 const bcrypt = require('bcryptjs');
 const dotenv = require('dotenv');
 
+const { fixtureSchema } = require('./fixture-schema');
+
 const ROOT = path.resolve(__dirname, '..', '..');
 const SERVER = path.join(ROOT, 'src', 'server', 'server.js');
 
@@ -35,7 +37,12 @@ const DB_PORT = parseInt(process.env.DB_PORT || '3307', 10);
 const DB_USER = process.env.DB_USER || 'dam';
 const DB_PASSWORD = process.env.DB_PASSWORD || '';
 
-const SCHEMA = 'dam_contract_mcp_probe';
+/**
+ * The probe's own schema — a name no other run uses, so the cleanup only
+ * touches this one and a concurrent run cannot drop it out from under this
+ * one.
+ */
+const SCHEMA = fixtureSchema('mcp_probe');
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -205,6 +212,21 @@ async function toolNames(token) {
   assert.equal(response.status, 200, `tools/list must succeed: ${JSON.stringify(response.body)}`);
   const tools = response.body && response.body.result ? response.body.result.tools : [];
   return tools.map((tool) => tool.name).sort();
+}
+
+/**
+ * The input schema of one tool, as the server published it.
+ *
+ * @param {string} token
+ * @param {string} name
+ * @returns {Promise<object>} the schema, empty when the tool is not offered
+ */
+async function toolSchema(token, name) {
+  const response = await mcp(token, 'tools/list');
+  assert.equal(response.status, 200, `tools/list must succeed: ${JSON.stringify(response.body)}`);
+  const tools = response.body && response.body.result ? response.body.result.tools : [];
+  const found = tools.find((tool) => tool.name === name);
+  return found && found.inputSchema ? found.inputSchema : {};
 }
 
 /**
@@ -420,6 +442,39 @@ async function main() {
         adminTools.includes('update_asset'),
     );
 
+    // --- the trash has a way back -------------------------------------------
+    //
+    // `delete_asset` says so in its own description: "the asset can be
+    // restored". Through HTTP it can — `POST /assets/:id/restore`. Through
+    // MCP it could not: there was no tool that did it, so the promise in the
+    // tool's own description was one the MCP door could not keep.
+    //
+    // So an asset deleted through MCP was gone for good, while the same
+    // asset deleted through HTTP was one call away from coming back. The
+    // two doors were not the same door.
+    report(
+      'an admin is offered the way back out of the trash',
+      adminTools.includes('restore_asset'),
+    );
+
+    // --- the listing filters what the HTTP listing filters -------------------
+    //
+    // The HTTP list answers `q`, `asset_type`, `category_id`, `tag_names`,
+    // `uploader_id`, `source_tool`, `job_id` and `status`. The MCP list
+    // answered four of them. So an AI client could not ask "the assets this
+    // tool made" or "the assets of that job" — the questions the library
+    // is actually asked.
+    console.log('\n--- the listing filters what the HTTP listing filters ---');
+    const listSchema = await toolSchema(adminToken, 'list_assets');
+    const listProperties = Object.keys(listSchema.properties || {});
+
+    for (const filter of ['q', 'asset_type', 'category_id', 'tag_names', 'uploader_id', 'source_tool', 'job_id', 'status']) {
+      report(
+        `the listing can filter by ${filter}`,
+        listProperties.includes(filter),
+      );
+    }
+
     // --- the catalogue tells the truth --------------------------------------
     //
     // The page publishes a catalogue so the person configuring an AI client
@@ -538,6 +593,58 @@ async function main() {
       renamed.title === 'renamed through MCP',
     );
 
+    // The status is one of the fields the HTTP update accepts, and the
+    // library's own vocabulary names it. A client that cannot set it has
+    // to ask a human to do it — while the HTTP client, the MCP client and
+    // the interface all look at the same library.
+    const staged = await callTool(editorToken, 'update_asset', {
+      id: uploaded.asset.id,
+      status: 'processing',
+    });
+    report(
+      'an editor can set the status of an asset',
+      staged.status === 'processing',
+    );
+
+    // The metadata is a field the update accepts on the other two doors —
+    // the admin route and the ingest door — and it was dropped here. So an
+    // AI client could read an asset's metadata but not record it: the same
+    // change was possible through a browser and through the external
+    // integration, and impossible through the door an AI client talks to.
+    const withMetadata = await callTool(editorToken, 'update_asset', {
+      id: uploaded.asset.id,
+      metadata: { steps: 30, sampler: 'dpmpp_2m' },
+    });
+    let storedMetadata = null;
+    try {
+      storedMetadata = JSON.parse(withMetadata.metadata_json);
+    } catch {
+      storedMetadata = null;
+    }
+    report(
+      'an editor can record the metadata of an asset',
+      storedMetadata !== null &&
+        storedMetadata.steps === 30 &&
+        storedMetadata.sampler === 'dpmpp_2m',
+    );
+
+    // A field that was not given keeps its value — so the metadata that was
+    // just recorded survives the next edit that says nothing about it.
+    const titledAfter = await callTool(editorToken, 'update_asset', {
+      id: uploaded.asset.id,
+      title: 'renamed again',
+    });
+    let keptMetadata = null;
+    try {
+      keptMetadata = JSON.parse(titledAfter.metadata_json);
+    } catch {
+      keptMetadata = null;
+    }
+    report(
+      'an update that says nothing about the metadata leaves it alone',
+      keptMetadata !== null && keptMetadata.steps === 30,
+    );
+
     // --- the stats describe the library, not the trash ----------------------
     //
     // The statistics are what an AI client reads to decide what it is
@@ -573,6 +680,25 @@ async function main() {
     report(
       'the statistics still agree with the listing',
       statsAfter.total === (await callTool(viewerToken, 'list_assets')).total,
+    );
+
+    // --- the trash has a way back -------------------------------------------
+    //
+    // The deletion is a soft one: the row and the file stay, and the asset
+    // can be restored. Through MCP there was no way to do it — so an asset
+    // deleted through MCP was gone for good, while the same asset deleted
+    // through HTTP was one call away from coming back.
+    console.log('\n--- the trash has a way back ---');
+    const restored = await callTool(adminToken, 'restore_asset', { id: uploaded.asset.id });
+    report(
+      'an admin can bring a trashed asset back',
+      restored && restored.restored === uploaded.asset.id,
+    );
+
+    const afterRestore = await callTool(editorToken, 'list_assets', { status: 'deleted' });
+    report(
+      'the restored asset is no longer in the trash',
+      !afterRestore.items.some((asset) => asset.id === uploaded.asset.id),
     );
 
     // --- the token can be cut off ------------------------------------------

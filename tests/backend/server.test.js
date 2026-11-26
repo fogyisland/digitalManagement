@@ -1633,6 +1633,34 @@ async function phaseUpload() {
     assert.ok(asset.id, 'expected asset.id to be set');
     assert.ok(Array.isArray(asset.tag_names), 'expected tag_names to be an array');
 
+    // A metadata that is not valid JSON must not disappear.
+    //
+    // The interface tells the reader exactly this: "仍会提交，数据库会保留原
+    // 始文本" — it goes through, and the database keeps the original text. So
+    // the raw text has to be **stored**. It used to be parsed with a parser
+    // that answers `null` for anything it cannot read, and `null` was written
+    // to the column — the reader was told their text was kept, and it was
+    // thrown away.
+    //
+    // The file is a **different** one: a file already in the library comes
+    // back as the asset that is already there, and the answer would be about
+    // that asset rather than about this upload.
+    const broken = await uploadFile(port, token, {
+      filename: 'broken-metadata.png',
+      buffer: Buffer.concat([PNG_1X1, Buffer.from('broken-metadata')]),
+      fields: [['metadata', '{steps: 30, not: json}']],
+    });
+
+    assert.strictEqual(broken.status, 201, `expected 201, got ${broken.status}: ${broken.raw}`);
+    const brokenParsed = JSON.parse(broken.raw);
+    const brokenAsset = brokenParsed.items[0];
+
+    assert.strictEqual(
+      brokenAsset.metadata_json,
+      '{steps: 30, not: json}',
+      'expected the unparseable metadata to be kept as the text it was',
+    );
+
     console.log('upload endpoint OK');
   } finally {
     await close(server);
@@ -1995,6 +2023,74 @@ async function phaseWebhooks() {
       },
       10000,
       'webhook_logs row for asset.metadata_updated',
+    );
+
+    // --- 4c) the ingest door stores the metadata it is given ---------------
+    // The spec on this route promises a `metadata` object, and the whole
+    // point of the door is that an external system comes back and says what
+    // it knows about the file it produced — the workflow parameters, the
+    // prompt, the seed. That payload *is* the metadata.
+    //
+    // The handler used to destructure `metadata` away without using it, so
+    // the door answered 200 and dropped the payload on the floor: the caller
+    // got no error and the asset got nothing. A promise that is silently
+    // not kept.
+    const metadataPayloadRes = await request({
+      hostname: '127.0.0.1',
+      port,
+      path: `/api/ingest/v1/assets/${createdAsset.id}/metadata`,
+      method: 'POST',
+      headers: { 'X-API-Key': rawKey, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        metadata: { steps: 30, sampler: 'dpmpp_2m', cfg: 7.5 },
+      }),
+    });
+    assert.strictEqual(
+      metadataPayloadRes.status,
+      200,
+      `ingest metadata payload expected 200, got ${metadataPayloadRes.status}: ${metadataPayloadRes.raw}`,
+    );
+    const metadataPayloadAsset = JSON.parse(metadataPayloadRes.raw);
+    assert.deepStrictEqual(
+      JSON.parse(metadataPayloadAsset.metadata_json),
+      { steps: 30, sampler: 'dpmpp_2m', cfg: 7.5 },
+      'expected the ingest metadata payload to be stored on the asset',
+    );
+
+    // The row itself has to hold it — the response is built from the row, so
+    // a green response on top of an empty column would pass the check above.
+    const metadataRows = await queryFixture(
+      dbName,
+      'SELECT metadata_json FROM assets WHERE id = ?',
+      [createdAsset.id],
+    );
+    assert.deepStrictEqual(
+      JSON.parse(metadataRows[0].metadata_json),
+      { steps: 30, sampler: 'dpmpp_2m', cfg: 7.5 },
+      'expected the metadata to be in the assets row, not just in the answer',
+    );
+
+    // A call that says nothing about the metadata leaves it alone — the
+    // field that was not given keeps its value. Otherwise every title fix
+    // would wipe the record of how the file was produced.
+    const metadataAgainRes = await request({
+      hostname: '127.0.0.1',
+      port,
+      path: `/api/ingest/v1/assets/${createdAsset.id}/metadata`,
+      method: 'POST',
+      headers: { 'X-API-Key': rawKey, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: 'renamed once more' }),
+    });
+    assert.strictEqual(
+      metadataAgainRes.status,
+      200,
+      `ingest metadata expected 200, got ${metadataAgainRes.status}: ${metadataAgainRes.raw}`,
+    );
+    const metadataAgainAsset = JSON.parse(metadataAgainRes.raw);
+    assert.deepStrictEqual(
+      JSON.parse(metadataAgainAsset.metadata_json),
+      { steps: 30, sampler: 'dpmpp_2m', cfg: 7.5 },
+      'expected an update that does not mention the metadata to leave it alone',
     );
 
     // --- 5) DELETE the asset -> 'asset.deleted' ----------------------------
