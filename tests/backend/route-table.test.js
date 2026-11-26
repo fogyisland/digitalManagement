@@ -38,13 +38,20 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 
+const { testSchema } = require('./fixture-schema');
+
 const ROOT = path.resolve(__dirname, '..', '..');
 const PROBE = path.join(__dirname, 'route-table-probe.js');
 const ROUTES_DIR = path.join(ROOT, 'src', 'server', 'routes');
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-const SCHEMA = 'dam_test_route_table';
+/**
+ * The suite's own schema — a name no other run uses, so the cleanup only
+ * touches this one and a concurrent run cannot drop it out from under this
+ * one.
+ */
+const SCHEMA = testSchema('route_table');
 
 /**
  * Run the probe and read the route table it writes.

@@ -22,6 +22,8 @@ const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const dotenv = require('dotenv');
 
+const { fixtureSchema } = require('./fixture-schema');
+
 const ROOT = path.resolve(__dirname, '..', '..');
 const SERVER = path.join(ROOT, 'src', 'server', 'server.js');
 
@@ -38,10 +40,11 @@ const DB_PASSWORD = process.env.DB_PASSWORD || '';
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
- * The probe's own schema — a fixed name, not a computed one, so the cleanup
- * below can only ever touch this one throw-away schema.
+ * The probe's own schema — a name no other run uses, so the cleanup below
+ * can only ever touch this one throw-away schema, and a concurrent run of
+ * this probe cannot drop it out from under this one.
  */
-const SCHEMA = 'dam_contract_superadmin_probe';
+const SCHEMA = fixtureSchema('superadmin_probe');
 
 let tmpRoot = null;
 let child = null;

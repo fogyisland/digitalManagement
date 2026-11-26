@@ -19,6 +19,8 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 
+const { fixtureSchema } = require('./fixture-schema');
+
 const ROOT = path.resolve(__dirname, '..', '..');
 const SERVER = path.join(ROOT, 'src', 'server', 'server.js');
 const DB_HOST = process.env.DB_HOST || '127.0.0.1';
@@ -26,8 +28,12 @@ const DB_PORT = parseInt(process.env.DB_PORT || '3307', 10);
 const DB_USER = process.env.DB_USER || 'dam';
 const DB_PASSWORD = process.env.DB_PASSWORD || '';
 
-/** The probe's own schema — a fixed name, so the cleanup can only touch it. */
-const SCHEMA = 'dam_contract_storage_probe';
+/**
+ * The probe's own schema — a name no other run uses, so the cleanup only
+ * touches this one and a concurrent run cannot drop it out from under this
+ * one.
+ */
+const SCHEMA = fixtureSchema('storage_probe');
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 

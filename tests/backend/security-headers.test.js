@@ -37,12 +37,19 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 
+const { fixtureSchema } = require('./fixture-schema');
+
 const ROOT = path.resolve(__dirname, '..', '..');
 const SERVER = path.join(ROOT, 'src', 'server', 'server.js');
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-const SCHEMA = 'dam_contract_security_headers';
+/**
+ * The suite's own schema — a name no other run uses, so the cleanup only
+ * touches this one and a concurrent run cannot drop it out from under this
+ * one.
+ */
+const SCHEMA = fixtureSchema('security_headers');
 
 let tmpRoot = null;
 let child = null;

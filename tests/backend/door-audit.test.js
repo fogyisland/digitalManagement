@@ -42,6 +42,8 @@ const { spawn } = require('node:child_process');
 const bcrypt = require('bcryptjs');
 const dotenv = require('dotenv');
 
+const { fixtureSchema } = require('./fixture-schema');
+
 const ROOT = path.resolve(__dirname, '..', '..');
 const SERVER = path.join(ROOT, 'src', 'server', 'server.js');
 
@@ -52,8 +54,12 @@ const DB_PORT = parseInt(process.env.DB_PORT || '3307', 10);
 const DB_USER = process.env.DB_USER || 'dam';
 const DB_PASSWORD = process.env.DB_PASSWORD || '';
 
-/** The suite's own schema — a fixed name, so the cleanup only touches this one. */
-const SCHEMA = 'dam_contract_door_audit';
+/**
+ * The suite's own schema — a name no other run uses, so the cleanup only
+ * touches this one and a concurrent run cannot drop it out from under this
+ * one.
+ */
+const SCHEMA = fixtureSchema('door_audit');
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 

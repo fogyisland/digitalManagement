@@ -44,6 +44,8 @@ const net = require('node:net');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 
+const { fixtureSchema } = require('./fixture-schema');
+
 const ROOT = path.resolve(__dirname, '..', '..');
 const SERVER = path.join(ROOT, 'src', 'server', 'server.js');
 
@@ -52,8 +54,14 @@ const DB_PORT = parseInt(process.env.DB_PORT || '3307', 10);
 const DB_USER = process.env.DB_USER || 'dam';
 const DB_PASSWORD = process.env.DB_PASSWORD || '';
 
-/** The schema this probe points at — one it never creates. */
-const SCHEMA = 'dam_contract_absent_db_probe';
+/**
+ * The schema this probe points at — one it never creates.
+ *
+ * The name is unique per run, so a concurrent run of this probe (a
+ * developer and a CI job at the same time) cannot drop the schema this one
+ * is pointing at.
+ */
+const SCHEMA = fixtureSchema('absent_db_probe');
 
 let child = null;
 let tmpRoot = '';
