@@ -21,6 +21,9 @@ export default function DroppedPage(): JSX.Element {
         <Form.Item name="tag_names" label="标签">
           <Select mode="multiple" />
         </Form.Item>
+        <Form.Item name="metadata_text" label="元数据">
+          <Input.TextArea />
+        </Form.Item>
       </Form>
     </FormModal>
   );
@@ -31,5 +34,6 @@ async function onSaveEdit(v: EditFormValues): Promise<void> {
     title: v.title,
     description: v.description ?? null,
     tag_names: v.tag_names ?? [],
+    metadata: parseMetadataPayload(v.metadata_text ?? ''),
   });
 }

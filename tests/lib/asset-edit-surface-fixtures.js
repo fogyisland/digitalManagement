@@ -30,9 +30,17 @@ const REPO_ROOT = path.join(__dirname, '..', '..');
  * 夹具用的那份白名单。
  *
  * 它和后端的 `updateAsset` 解构语句一样：`status` 不在其中——那是摄取
- * 状态机自己的字段，不是人手动摆的。
+ * 状态机自己的字段，不是人手动摆的。`metadata` 在其中：它是一个人能改的
+ * 字段（产出这张图时用到的参数），改它不需要碰摄取流程。
  */
-const FIXTURE_WHITELIST = ['title', 'description', 'category_id', 'tag_names', 'status'];
+const FIXTURE_WHITELIST = [
+  'title',
+  'description',
+  'category_id',
+  'tag_names',
+  'status',
+  'metadata',
+];
 
 /**
  * 一个夹具一个条目：它应该报几条问题，每一条该说的是哪句话，以及为什么。
@@ -42,6 +50,11 @@ export const ASSET_EDIT_CASES = [
     name: 'good',
     expected: [],
     why: 'the form offers every editable field and sends every one of them',
+  },
+  {
+    name: 'mapped',
+    expected: [],
+    why: 'the metadata input is named `metadata_text` and the rule still counts it',
   },
   {
     name: 'bad',

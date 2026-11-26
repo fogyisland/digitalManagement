@@ -3,9 +3,9 @@
  *
  * ## 为什么这条规则存在
  *
- * `PUT /assets/:id` 接受五个字段：`title`、`description`、`category_id`、
- * `tag_names`、`status`。它们在 `src/server/lib/assets.js` 的 `updateAsset`
- * 里解构出来——**那一行就是白名单的真相**。
+ * `PUT /assets/:id` 接受这些字段：`title`、`description`、`category_id`、
+ * `tag_names`、`status`、`metadata`。它们在 `src/server/lib/asset-writes.js`
+ * 的 `updateAsset` 里解构出来——**那一行就是白名单的真相**。
  *
  * 而资产详情页的编辑框只发了两个：`title` 和 `description`。
  *
@@ -20,10 +20,11 @@
  * ## 这条规则怎么判
  *
  *   1. 从后端 `updateAsset` 的解构语句里读出白名单
- *      （`const { title, description, category_id, tag_names, status } = body`）；
+ *      （`const { title, description, category_id, tag_names, status, metadata } = body`）；
  *   2. 在前端的资产详情页里找那个编辑框——`FormModal` 里带 `name="…"`
  *      的 `Form.Item`；
- *   3. 白名单里的每一个字段，都得有一个同名的 `Form.Item`；
+ *   3. 白名单里的每一个字段，都得有一个对应的 `Form.Item`
+ *      （名字**可以**不一样，对照表见 `FORM_FIELD_NAMES`）；
  *   4. 提交时也得真的把它发出去——`Form.Item` 有输入框不代表表单值被
  *      送到了后端。
  *
@@ -47,8 +48,12 @@ const ts = require('typescript');
 
 /**
  * 后端 `updateAsset` 在哪个文件里。
+ *
+ * 它在 `asset-writes.js` 里——`assets.js` 收的是「把文件变成资产」的那一
+ * 半，改一个已经存在的资产在另一半。`assets.js` 把它再导出了一遍，所以
+ * 调用方没变，变的只是代码住在哪个文件。
  */
-const BACKEND_UPDATE_FILE = ['src', 'server', 'lib', 'assets.js'];
+const BACKEND_UPDATE_FILE = ['src', 'server', 'lib', 'asset-writes.js'];
 
 /**
  * 后端的白名单里，**前端不必**暴露的那几个。
@@ -60,6 +65,30 @@ const BACKEND_UPDATE_FILE = ['src', 'server', 'lib', 'assets.js'];
  * 手动改的。这条规则不该把流程字段算成人该有的输入。）
  */
 const BACKEND_ONLY_FIELDS = new Set(['status']);
+
+/**
+ * 后端字段 → 前端表单里那个输入框可以叫的名字。
+ *
+ * ## 为什么有一张对照表
+ *
+ * 表单里那个字段**不一定**和后端同名。
+ *
+ * `metadata` 就是这么回事：后端收的是一个自由形状的 `metadata`，而列里
+ * 存的是**文本**——生产方自己的原文。表单要改的恰恰是那段原文（改一个
+ * 不是 JSON 的载荷，也得能改），所以输入框叫 `metadata_text`：它装的是
+ * 文本，不是那个结构。
+ *
+ * 表是**显式**的，不靠猜：后端加一个新字段而前端还没做，这条规则会照旧
+ * 报「没有输入」；只有人在这张表里写了一行，才算数。猜名字（去掉
+ * `_text` 后缀之类）会让规则在字段刚好叫 `foo_text` 的时候蒙对，蒙对一次
+ * 就不是规则了。
+ *
+ * 名字是**可以有好几个**的：同名（`metadata`）和改名（`metadata_text`）
+ * 都算数——前端两种做法都是对的，后端分不出区别，规则也不该分。
+ */
+const FORM_FIELD_NAMES = {
+  metadata: ['metadata', 'metadata_text'],
+};
 
 /**
  * 解析一个文件。
@@ -207,7 +236,10 @@ export function findAssetEditProblemsInFile({ repoRoot, file, whitelist }) {
   const submitted = findSubmittedFieldNames(parsed);
 
   for (const field of editable) {
-    if (!formFields.includes(field)) {
+    // The form field may answer for a backend field under another name —
+    // see `FORM_FIELD_NAMES`. With no mapping the names are the same.
+    const acceptedNames = FORM_FIELD_NAMES[field] ?? [field];
+    if (!acceptedNames.some((name) => formFields.includes(name))) {
       problems.push(
         `${relative} — the edit form has no input for "${field}": the backend accepts it ` +
           `(${editable.join(', ')}), so a reader who opens the asset and wants to change the ` +

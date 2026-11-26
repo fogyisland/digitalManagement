@@ -17,6 +17,9 @@ export default function BadPage(): JSX.Element {
         <Form.Item name="description" label="描述">
           <Input.TextArea />
         </Form.Item>
+        <Form.Item name="metadata_text" label="元数据">
+          <Input.TextArea />
+        </Form.Item>
       </Form>
     </FormModal>
   );
@@ -26,5 +29,6 @@ async function onSaveEdit(v: EditFormValues): Promise<void> {
   await apiClient.put<Asset>(`/assets/${v.id}`, {
     title: v.title,
     description: v.description ?? null,
+    metadata: parseMetadataPayload(v.metadata_text ?? ''),
   });
 }

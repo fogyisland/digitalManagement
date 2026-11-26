@@ -31,6 +31,43 @@ import { useAuthStore } from '@/stores/authStore';
 import { tokens } from '@/theme/tokens';
 import { assetOriginalUrl, assetPreviewUrl } from '@/utils/assetUrls';
 import { describeError } from '@/utils/errors';
+import { safeParseJson } from '@/utils/parseMetadata';
+
+/**
+ * The metadata text, as the payload the backend stores.
+ *
+ * ## Why it is not always JSON
+ *
+ * `metadata_json` is a **text** column. It holds whatever the caller sent,
+ * and the reader of the asset parses it when they want a structure. So a
+ * payload that is not valid JSON is not an error — it is text that does not
+ * parse, and text is what that column holds.
+ *
+ * The server's `metadataText` keeps it either way: valid JSON is stored as
+ * the text exactly as it arrived (byte for byte — re-serializing it would
+ * only change the formatting and lose the key order the producer chose),
+ * and invalid JSON is stored as the text exactly as it arrived too.
+ *
+ * The editor mirrors that: text that parses goes as an object, text that
+ * does not goes as the string itself. Either way the round trip preserves
+ * what the reader typed — which is the whole point of editing the text
+ * rather than a re-serialised structure.
+ *
+ * @param {string} text the text as the reader typed it
+ * @returns {unknown} the payload the backend takes
+ */
+function parseMetadataPayload(text: string): unknown {
+  const trimmed = text.trim();
+  // An empty box is not a payload — it is the absence of one. The backend
+  // answers `null` for that, and `COALESCE` then keeps what is stored.
+  if (!trimmed) return null;
+  const parsed = safeParseJson(trimmed);
+  // A text that parses is sent as the structure it is — that is what the
+  // other doors send, and it keeps the round trip honest for a JSON
+  // payload. A text that does not parse is sent as itself, so the server
+  // keeps it verbatim instead of dropping the reader's data.
+  return parsed.ok ? parsed.value : text;
+}
 
 /**
  * AssetDetail — single asset page (Task 13).
@@ -76,6 +113,12 @@ interface EditFormValues {
   description?: string;
   category_id?: string | null;
   tag_names?: string[];
+  // The metadata as the reader sees it: **text**. The column holds the
+  // producer's own text, and the sidebar reads it back by parsing it — so
+  // the editor edits the same text, not a re-serialised version of it.
+  // A payload that is not JSON is kept as it arrived, which is why the
+  // field is not a JSON editor that refuses to open.
+  metadata_text?: string;
 }
 
 export default function AssetDetail(): JSX.Element {
@@ -194,6 +237,7 @@ export default function AssetDetail(): JSX.Element {
       description: asset.description ?? '',
       category_id: asset.category_id ?? undefined,
       tag_names: asset.tag_names ?? [],
+      metadata_text: asset.metadata_json ?? '',
     });
     setEditOpen(true);
   };
@@ -217,6 +261,16 @@ export default function AssetDetail(): JSX.Element {
       return;
     }
 
+    // The metadata is sent the way it was read: as text. The column holds
+    // the producer's own text, and the sidebar reads it back by parsing
+    // it — so sending it back as the same text keeps a payload that is not
+    // JSON intact instead of dropping it on the way through a parser.
+    //
+    // An empty box means "leave it alone" rather than "clear it": the
+    // backend's `COALESCE` keeps the field that was not given, and a blank
+    // payload is no payload at all (`metadataText` answers `null` for it).
+    const metadataText = (v.metadata_text ?? '').trim();
+
     try {
       await apiClient.put<Asset>(`/assets/${asset.id}`, {
         title: v.title,
@@ -228,6 +282,9 @@ export default function AssetDetail(): JSX.Element {
         // longer named get detached. The wire format is one comma
         // separated string — that is what the backend splits.
         tag_names: (v.tag_names ?? []).join(','),
+        // An object when the text is JSON, the text itself when it is not.
+        // The backend takes either and keeps the caller's own text.
+        metadata: parseMetadataPayload(metadataText),
       });
       message.success('已保存');
       setEditOpen(false);
@@ -533,6 +590,17 @@ export default function AssetDetail(): JSX.Element {
               placeholder="没有标签"
               loading={tagsState.loading}
               options={tagOptions}
+            />
+          </Form.Item>
+          <Form.Item
+            name="metadata_text"
+            label="元数据"
+            extra="产出这张图时用到的参数，存的是生产方自己的原文。留空表示不改。"
+          >
+            <Input.TextArea
+              rows={6}
+              placeholder={'{\n  "steps": 30,\n  "sampler": "dpmpp_2m"\n}'}
+              style={{ fontFamily: tokens.font.mono }}
             />
           </Form.Item>
 

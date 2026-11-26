@@ -19,6 +19,9 @@ export default function GoodPage(): JSX.Element {
         <Form.Item name="tag_names" label="标签">
           <Select mode="multiple" />
         </Form.Item>
+        <Form.Item name="metadata" label="元数据">
+          <Input.TextArea />
+        </Form.Item>
       </Form>
     </FormModal>
   );
@@ -30,5 +33,6 @@ async function onSaveEdit(v: EditFormValues): Promise<void> {
     description: v.description ?? null,
     category_id: v.category_id ?? null,
     tag_names: v.tag_names ?? [],
+    metadata: v.metadata,
   });
 }
