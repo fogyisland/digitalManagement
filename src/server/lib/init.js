@@ -17,6 +17,8 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 
+const { DEV_PLACEHOLDER_SECRET } = require('../config');
+
 /**
  * Read a `.env` file into an object.
  *
@@ -159,14 +161,30 @@ function mergeEnv(file, patch) {
  * wizard's own endpoints stayed open on a live instance, where the database
  * step can repoint the whole thing. One helper, one answer.
  *
+ * ## The placeholder is not a key
+ *
+ * The project ships a public signing key so that a fresh checkout boots
+ * without a readme. **Public** means it is in the repository, so an
+ * instance that runs with it signs tokens anybody can forge.
+ *
+ * So the placeholder does not count as a key. A fresh install that ships
+ * with it has *no* key, which is the truth, and the truth is what lets the
+ * wizard offer to replace it. Counting the placeholder as a key would say
+ * "this instance is configured" about an instance that is signing
+ * forgeable tokens, and the wizard would never ask.
+ *
  * @param {string} envFile
  * @returns {string} the key, or an empty string when there is none
  */
 function effectiveSecret(envFile) {
   const fromProcess = String(process.env.JWT_SECRET || '').trim();
-  if (fromProcess.length > 0) return fromProcess;
+  if (fromProcess.length > 0 && fromProcess !== DEV_PLACEHOLDER_SECRET) {
+    return fromProcess;
+  }
   const env = readEnvFile(envFile);
-  return typeof env.JWT_SECRET === 'string' ? env.JWT_SECRET.trim() : '';
+  const fromFile = typeof env.JWT_SECRET === 'string' ? env.JWT_SECRET.trim() : '';
+  if (fromFile.length === 0 || fromFile === DEV_PLACEHOLDER_SECRET) return '';
+  return fromFile;
 }
 
 /**

@@ -34,7 +34,7 @@ const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 const { nanoid } = require('nanoid');
 const mysql = require('mysql2/promise');
-const { getConfig } = require('../config');
+const { getConfig, DEV_PLACEHOLDER_SECRET } = require('../config');
 const { initSchema } = require('../lib/schema');
 const { seedDatabase } = require('../lib/seed');
 const { slugify } = require('../lib/util');
@@ -59,9 +59,6 @@ function templateFileOf() {
 
 /** The minimum length of a database password the wizard accepts as non-empty. */
 const MIN_PASSWORD_LENGTH = 10;
-
-/** The placeholder `.env.example` ships; it is never a real signing key. */
-const DEV_PLACEHOLDER_SECRET = 'dam-dev-secret-change-me-in-production';
 
 /**
  * The handle the wizard uses to reach the database it is configuring.
@@ -365,11 +362,20 @@ function createInitRouter({ db, checkToken, reload }) {
 
     // The secret goes last, and an existing one is never rotated — rotating
     // it would invalidate every token already handed out.
+    //
+    // The placeholder is the one exception. It is not a key the operator
+    // chose: it is the key this repository publishes, so an instance that
+    // keeps it signs tokens anybody can forge. The database step already
+    // treats it as "no key chosen yet" and clears it; the seed step has to
+    // make the same call, or an operator who reaches the seed step with the
+    // placeholder still in place finishes the wizard with a forgeable key
+    // and never learns it.
     const latest = readEnvFile(envFile);
-    const jwtSecret =
-      latest.JWT_SECRET && latest.JWT_SECRET.trim().length > 0
-        ? latest.JWT_SECRET
-        : crypto.randomBytes(32).toString('hex');
+    const existingSecret = String(latest.JWT_SECRET || '').trim();
+    const keepsSecret = existingSecret.length > 0 && existingSecret !== DEV_PLACEHOLDER_SECRET;
+    const jwtSecret = keepsSecret
+      ? existingSecret
+      : crypto.randomBytes(32).toString('hex');
     writeEnvFile(envFile, mergeEnv(envFile, { JWT_SECRET: jwtSecret }), templateFileOf());
     process.env.JWT_SECRET = jwtSecret;
 
