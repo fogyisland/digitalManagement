@@ -99,6 +99,11 @@ const SUITES = [
   // changes and wrote nothing — so a tenant administrator asking "who
   // deleted this asset?" got an answer for one door and none for the other.
   'mcp-audit.test.js',
+  // The doors that push files write a trail too. The delivery door is the
+  // one an external system uses and the chunked door the one a caller uses
+  // for a file too big to send in one piece — both made changes and wrote
+  // nothing, so "who put this asset here?" answered "nothing happened".
+  'door-audit.test.js',
   'server.test.js',
   // The platform administrator's write path: a write has to name a concrete
   // tenant, and the `X-Tenant` header is not a way out of one.

@@ -21,6 +21,7 @@ const { toAsset } = require('../lib/dto');
 const { listAssets, processUpload } = require('../lib/assets');
 const { safeParse, parseSeed } = require('../lib/util');
 const { asyncHandler } = require('../lib/http');
+const { writeAudit } = require('../lib/audit');
 
 /**
  * @param {{db: object, uploader: import('multer').Multer}} deps
@@ -91,6 +92,32 @@ function createPublicRouter({ db, uploader }) {
         });
         results.push(result.asset);
       }
+
+      // The trail. The delivery door is the door an external system uses,
+      // it authenticates with an API key rather than a person, and it runs
+      // unattended — so it is the door where a missing record is most
+      // expensive. A tenant administrator asking "who put this asset here?"
+      // used to get "nothing happened", which is a lie.
+      //
+      // The caller is a key, not a person: the key's own id goes into
+      // `user_id` and its name into the details, so a reader can tell
+      // which integration made the change.
+      const key = req.apiKey;
+      await writeAudit(db, {
+        tenantId: req.tenantScope ? req.tenantScope.tenantId : '*',
+        userId: key ? key.id : null,
+        ip: req.ip,
+        action: 'asset.created',
+        resourceType: 'asset',
+        resourceId: results.length === 1 ? results[0].id : null,
+        details: {
+          source: 'public',
+          api_key: key ? key.name : null,
+          count: results.length,
+          titles: results.map((asset) => asset.title).slice(0, 10),
+        },
+      });
+
       return res.status(201).json({ items: results.map(toAsset), count: results.length });
     }),
   );

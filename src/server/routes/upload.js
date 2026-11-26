@@ -33,6 +33,7 @@ const { processUpload } = require('../lib/assets');
 const { parsePositiveInt, parseNonNegativeInt } = require('../lib/util');
 const { createChunkUploader, uploadExtras } = require('../lib/upload');
 const { asyncHandler } = require('../lib/http');
+const { writeAudit } = require('../lib/audit');
 
 const DEFAULT_CHUNK_SIZE = 8 * 1024 * 1024; // 8 MiB
 const MIN_CHUNK_SIZE = 256 * 1024; // 256 KiB
@@ -346,6 +347,31 @@ function createUploadRouter({ db }) {
     } catch (e) {
       console.warn('[upload] failed to clean session scratch dir:', e.message);
     }
+
+    // The trail. This door is the one a caller uses for a file too large to
+    // send in one piece — so it is a door where the change is easy to miss:
+    // the bytes arrive in pieces over minutes, the client is a script, and
+    // the asset that appears at the end has no visible connection to the
+    // person who caused it. The trail is where that connection is kept.
+    //
+    // The tenant is the one the session belongs to — an upload can never
+    // land in a tenant the credential does not speak for — and the account
+    // is the one that opened the session.
+    await writeAudit(db, {
+      tenantId: session.tenant_id || req.tenantScope.tenantId,
+      userId: session.owner_id || (req.user ? req.user.id : null),
+      ip: req.ip,
+      action: 'asset.created',
+      resourceType: 'asset',
+      resourceId: result.asset.id,
+      details: {
+        source: 'chunked-upload',
+        title: result.asset.title,
+        filename: session.filename,
+        size: mergedSize,
+        session_id: sessionId,
+      },
+    });
 
     return res.status(201).json(toAsset(result.asset));
   }));
