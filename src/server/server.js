@@ -49,6 +49,7 @@ const { securityHeaders } = require('./lib/security-headers');
 const { startSweep } = require('./lib/sweeps');
 const { replayPendingManifestWrites, writeManifestIndex } = require('./lib/manifest');
 const { adminRouters, standaloneRouters } = require('./lib/router-assembly');
+const { installSignalHandlers } = require('./lib/shutdown');
 
 const createInitRouter = require('./routes/init');
 
@@ -266,7 +267,15 @@ app.use('/api/v1', ...adminRouters({ db, uploader }));
 // looped over: a reader of this file can see every door the instance opens,
 // and the contract guard can check the table against the code without
 // guessing what a loop did.
-const standalone = standaloneRouters({ db, uploader });
+const standalone = standaloneRouters({
+  db,
+  uploader,
+  // The shutdown door has to close the listener that is created further
+  // down, so it is handed a function that answers for it later rather than
+  // the server itself. The listener is put into `app.locals` once it
+  // exists, and this closure is what reads it.
+  getServer: () => app.locals.httpServer,
+});
 
 // The public delivery API — API key.
 app.use('/api/public/v1', standalone.public);
@@ -284,6 +293,13 @@ app.use('/mcp', standalone.mcp);
 // straight into an `<img src>`, which cannot carry an `Authorization`
 // header, so the URL cannot live under `/api`.
 app.use('/storage', standalone.storage);
+// The shutdown door: the way an operator asks the process to release the
+// port and the pool instead of killing it. On Windows a signal sent to
+// another process is not delivered as a signal — it terminates the target
+// outright, and the target's own handlers never run — so this door is the
+// only way to stop the instance cleanly. The reason it exists is written
+// down in the route's own file.
+app.use('/api/health/shutdown', standalone.shutdown);
 
 // --- The documentation --------------------------------------------------------
 // The instance documents itself: `/docs` (Swagger UI), `/redoc` (ReDoc) and
@@ -422,7 +438,7 @@ if (require.main === module) {
     // So the banner asks only when there is something to ask. On a fresh
     // install it prints no accounts, which is the truth.
     const accounts = isConfigured ? await listLoginAccounts(db) : [];
-    app.listen(config.port, config.host, () => {
+    const server = app.listen(config.port, config.host, () => {
       console.log(`\nDAM backend listening on http://localhost:${config.port}`);
       console.log(`  Database: ${config.dbUser}@${config.dbHost}:${config.dbPort}/${config.dbName}`);
       console.log('  API:    /api/v1/* (admin JWT)');
@@ -440,6 +456,31 @@ if (require.main === module) {
         console.warn('  [security] real one in .env (or the environment) before exposing it.');
         console.warn('');
       }
+    });
+
+    // The listener is put where the shutdown door can find it: the door is
+    // registered before the listener exists, and the two are connected by
+    // this one line rather than by the order they happen to be written in.
+    app.locals.httpServer = server;
+
+    // A stop signal has to be answered by releasing what the process holds.
+    //
+    // The listener goes first, so no new request arrives while the pool is
+    // closing; the pool goes second, so the connections that are still open
+    // are told rather than left for the OS to reap. Without this, a stop
+    // leaves the port in the kernel's table and the next start answers
+    // `EADDRINUSE` against a process the operator does not recognise.
+    //
+    // The handlers are installed here, where the listener exists — a server
+    // that never listened has nothing to release, and the test suite boots
+    // this module without a listener on purpose.
+    installSignalHandlers({
+      server,
+      // A getter, not the pool itself: the setup wizard can rebind the
+      // handle onto another database, and a pool captured at boot would be
+      // the pool from before the wizard ran. The shutdown has to close the
+      // pool that is really in use.
+      pool: () => db.pool,
     });
   })();
 }

@@ -105,6 +105,17 @@ const SUITES = [
   // nothing, so "who put this asset here?" answered "nothing happened".
   'door-audit.test.js',
   'server.test.js',
+  // The shutdown module's own contract: a resource handed over as a getter
+  // is resolved when the shutdown runs, not when it was handed over. The
+  // wizard rebinds the pool onto another database, so a pool captured at
+  // boot is the pool from before the wizard ran — closing it leaves the
+  // pool in use open.
+  'shutdown-module.test.js',
+  // A server that is asked to stop has to release the port and the pool.
+  // It used to install no handler for the stop signals at all, so the exit
+  // was abrupt and the port stayed in the kernel's table — the next start
+  // answered `EADDRINUSE` against a process nobody had just launched.
+  'shutdown.test.js',
   // The platform administrator's write path: a write has to name a concrete
   // tenant, and the `X-Tenant` header is not a way out of one.
   'superadmin.probe.js',

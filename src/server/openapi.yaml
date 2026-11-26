@@ -99,6 +99,50 @@ paths:
                   db: { type: string, example: error }
                   detail: { type: string }
 
+  /api/health/shutdown:
+    post:
+      tags: [探针]
+      summary: 让实例停下来
+      description: |
+        请实例**自己**把监听端口和数据库连接池放掉，然后退出。
+
+        为什么需要这个门：在 Windows 上，发给别的进程的信号不是"信号"——
+        `process.kill(pid, 'SIGTERM')` 直接终止目标，目标自己的处理函数根本
+        不会运行。于是 Windows 上的操作者没有办法请进程释放端口，只能杀它，
+        而杀死进程恰恰是留下端口的那件事：端口留在内核的表里，下一次启动
+        答 `EADDRINUSE`，对着一个不是刚启动的进程。
+
+        所以这条路是"**请**进程放手"，不是"让它死"。
+
+        这是整个应用里最敏感的门——它把整个实例停给所有人——所以它只认
+        平台管理员的令牌，和平台设置用的是同一道闸。
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: 正在停止
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, example: stopping }
+        '401':
+          description: 没有令牌，或者令牌不是有效的
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  detail: { type: string }
+        '403':
+          description: 令牌有效，但持有者不是平台管理员
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  detail: { type: string }
+
   # ------------------------------------------------------------ 首装向导 ----
   /api/init/status:
     get:

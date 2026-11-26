@@ -97,6 +97,10 @@ const STANDALONE_MOUNTS = [
   // uses nor interferes with the admin API's session tokens. An MCP client
   // is configured with a URL, and that URL is the one it expects to find.
   { prefix: '/mcp', factory: 'mcp' },
+  // The shutdown door: the way an operator asks the process to release the
+  // port and the pool instead of killing it. It is the only door that ends
+  // the process, and it takes the platform administrator's token.
+  { prefix: '/api/health/shutdown', factory: 'shutdown' },
   // The files are served through a route that checks a signature or a
   // token, not through a static mount: a static mount over the storage
   // directory would publish every tenant's originals to anybody who could
@@ -174,13 +178,12 @@ function adminRouters({ db, uploader }) {
 }
 
 /**
- * The routers that live outside `/api/v1`, keyed by name.
+ * The routers that live outside `/api/v1`, each with its own prefix.
  *
- * @param {{db: object, uploader: object}} deps
- * @returns {{public: import('express').Router, ingest: import('express').Router,
- *            mcp: import('express').Router, storage: import('express').Router}}
+ * @param {{db: object, uploader: object, getServer: () => object}} deps
+ * @returns {object}
  */
-function standaloneRouters({ db, uploader }) {
+function standaloneRouters({ db, uploader, getServer }) {
   const build = (name) => {
     const factory = loadFactory(name);
     return factory({ db, uploader });
@@ -190,6 +193,10 @@ function standaloneRouters({ db, uploader }) {
     ingest: build('ingest'),
     mcp: loadFactory('mcp')({ db }),
     storage: loadFactory('storage')({ db }),
+    // The shutdown door needs the listener, and the listener is created
+    // after this table is built — so it is handed a function that answers
+    // for it later, rather than the server itself.
+    shutdown: loadFactory('shutdown')({ db, getServer }),
   };
 }
 
