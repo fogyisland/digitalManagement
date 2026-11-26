@@ -39,6 +39,7 @@ const {
 const { isAllTenants, resolveWriteTenant } = require('./tenant');
 const { fetchRemoteFile } = require('./net');
 const { toolsForScopes } = require('./mcp-tool-catalogue');
+const { writeAudit } = require('./audit');
 
 /**
  * A tool result holding a JSON payload.
@@ -61,6 +62,44 @@ function jsonResult(payload) {
  */
 function errorResult(message) {
   return { isError: true, content: [{ type: 'text', text: String(message) }] };
+}
+
+/**
+ * Write one change into the audit trail.
+ *
+ * ## Why the MCP door needs this
+ *
+ * The HTTP door writes a trail entry for every change it makes. The MCP
+ * door changed the same things — an upload, an edit, a delete — and wrote
+ * nothing.
+ *
+ * That gap is not visible from the outside. The change happens, the client
+ * gets its answer, the interface shows the asset is gone. There is no
+ * failure to notice; there is only a missing record. And this is the door
+ * an AI client talks to: one that deletes things without a person deciding
+ * to, uploads without a person naming the file, and runs on a schedule
+ * nobody watches. A tenant administrator asking "who deleted this asset?"
+ * got an answer for the HTTP door and nothing at all for this one.
+ *
+ * The action names are the ones the HTTP door uses — the same change has to
+ * read the same way in the trail whichever door made it.
+ *
+ * The tenant comes from the scope the change was made in, and the account
+ * from the principal — so an entry cannot end up in a tenant the change did
+ * not happen in, and it names who made it.
+ *
+ * @param {object} db
+ * @param {{scope: object, user: object}} principal
+ * @param {{action: string, resourceType: string, resourceId?: string, details?: object}} entry
+ * @returns {Promise<void>}
+ */
+async function auditChange(db, principal, entry) {
+  const scope = principal.scope;
+  await writeAudit(db, {
+    tenantId: scope && scope.tenantId ? scope.tenantId : null,
+    userId: principal.user ? principal.user.id : null,
+    ...entry,
+  });
 }
 
 /**
@@ -325,6 +364,16 @@ function createMcpServer(db, principal) {
             },
             tenantId,
           });
+          await auditChange(db, principal, {
+            action: 'asset.created',
+            resourceType: 'asset',
+            resourceId: result.asset.id,
+            details: {
+              title: result.asset.title,
+              source: 'mcp',
+              duplicate: Boolean(result.duplicate),
+            },
+          });
           return jsonResult({ duplicate: result.duplicate, asset: toAsset(result.asset) });
         } catch (error) {
           return errorResult(error.message);
@@ -355,6 +404,12 @@ function createMcpServer(db, principal) {
             category_id: args.category_id,
             tag_names: args.tag_names,
           });
+          await auditChange(db, principal, {
+            action: 'asset.updated',
+            resourceType: 'asset',
+            resourceId: asset.id,
+            details: { title: updated.title },
+          });
           return jsonResult(toAsset(updated));
         } catch (error) {
           return errorResult(error.message);
@@ -382,9 +437,21 @@ function createMcpServer(db, principal) {
           if (!asset) return errorResult(`There is no asset '${args.id}'`);
           if (args.permanent) {
             await permanentlyDeleteAsset(db, getConfig().storageDir, scope, asset);
+            await auditChange(db, principal, {
+              action: 'asset.deleted',
+              resourceType: 'asset',
+              resourceId: asset.id,
+              details: { title: asset.title, permanent: true },
+            });
             return jsonResult({ deleted: asset.id, permanent: true });
           }
           const updated = await softDeleteAsset(db, scope, asset);
+          await auditChange(db, principal, {
+            action: 'asset.deleted',
+            resourceType: 'asset',
+            resourceId: asset.id,
+            details: { title: asset.title, permanent: false },
+          });
           return jsonResult({ deleted: updated.id, permanent: false, asset: toAsset(updated) });
         } catch (error) {
           return errorResult(error.message);

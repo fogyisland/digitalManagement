@@ -95,6 +95,10 @@ const SUITES = [
   // scopes used to be decoration — the interface showed a read-only token
   // and the door handed it the delete tool.
   'mcp-token-scopes.test.js',
+  // The MCP door writes a trail. It changed the same things the HTTP door
+  // changes and wrote nothing — so a tenant administrator asking "who
+  // deleted this asset?" got an answer for one door and none for the other.
+  'mcp-audit.test.js',
   'server.test.js',
   // The platform administrator's write path: a write has to name a concrete
   // tenant, and the `X-Tenant` header is not a way out of one.
