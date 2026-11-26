@@ -72,6 +72,14 @@ echo ║  按 Ctrl+C 退出                                               ║
 echo ╚══════════════════════════════════════════════════════════════╝
 echo.
 
-call npm start
+REM 直接跑 node，不经过 npm。
+REM
+REM 理由：`npm start` 会让 npm 成为父进程、node 成为它的子进程。停掉外层
+REM 的窗口（或者会话的后台任务被回收）时，node 不会被一起带走 —— 它变成
+REM 一个孤儿，继续占着 8000 端口。下一次启动就会撞上 EADDRINUSE，而那个
+REM 占着端口的进程又不是你刚启动的，看起来像是「服务起来了但启动失败」。
+REM
+REM call 会等 npm 退出，但 npm 又不等于 node —— 中间这一层正是问题所在。
+node src/server/server.js
 
 pause

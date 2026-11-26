@@ -63,16 +63,38 @@ cp .env.example .env        # Windows: copy .env.example .env
 npm run build
 
 # 4. 启动（前台）
-npm start
+node src/server/server.js
 ```
 
+> 用 `node src/server/server.js` 而不是 `npm start`：后者会让 npm 做父进程、
+> node 做子进程，停掉外层 shell 时 node 会被留下，继续占着 8000 端口，
+> 下一次启动就撞上 `EADDRINUSE`。直接跑 node，进程的 PID 就是 node 自己的。
+
 打开浏览器：**http://localhost:8000**
+
+### 停下来
+
+前台运行时按 **Ctrl+C**：进程会先关掉监听端口、再关掉数据库连接池，然后退出。
+
+后台运行时（或者在 Windows 上），请**让进程自己放手**，而不是直接杀它：
+
+```bash
+curl -X POST http://localhost:8000/api/health/shutdown \
+  -H "Authorization: Bearer <平台管理员的令牌>"
+```
+
+这扇门只认**平台管理员**的令牌——它把整个实例停给所有人，所以它是应用里最敏感的一道闸。它回答 `{"status":"stopping"}` 之后才开始收尾：监听端口先关（所以新请求不再进来），连接池后关（所以数据库不会看到永不关闭的连接）。
+
+> 为什么需要这扇门：在 Windows 上，发给别的进程的信号不是"信号"——
+> `process.kill(pid, 'SIGTERM')` 直接终止目标，目标自己的处理函数根本不会运行。
+> 于是 Windows 上的操作者没有办法请进程释放端口，只能杀它，而杀死进程恰恰是
+> 留下端口的那件事。
 
 ### 首次使用：初始化向导（推荐）
 
 一台空机器（全新数据库、没有 `.env`）不需要手写任何配置：
 
-1. `npm install && npm run build && npm start`
+1. `npm install && npm run build && node src/server/server.js`
 2. 后端启动时会在控制台打印一行 `X-Init-Token`，复制它
 3. 浏览器打开 `http://localhost:8000/init`，粘贴令牌
 4. 依次完成三页：**数据库 → 管理员 → 种子数据**
