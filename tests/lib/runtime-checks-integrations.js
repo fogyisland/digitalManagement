@@ -22,13 +22,52 @@
  */
 
 import assert from 'node:assert/strict';
-import { expectStatus, queryTestDb, rawRequest, sha256, TINY_PNG, uniqueBytes } from './runtime.js';
+import {
+  expectStatus,
+  queryTestDb,
+  rawRequest,
+  sha256,
+  sleep,
+  TINY_PNG,
+  uniqueBytes,
+} from './runtime.js';
 
 /** The backend's smallest accepted chunk size (256 KiB). */
 const CHUNK_SIZE = 256 * 1024;
 
 /** A URL that resolves but refuses connections — used for webhook targets. */
 const UNREACHABLE_URL = 'http://127.0.0.1:9/unreachable';
+
+/**
+ * The endpoints a delivery was made to, once the log says so.
+ *
+ * The delivery is dispatched **after** the answer has been flushed, on
+ * purpose: a receiver that hangs must not hold the caller's request open.
+ * So the log row lands a moment after the response, and a check that reads
+ * the table the instant it gets its answer reads a table that is not
+ * finished yet.
+ *
+ * So the check polls. The same reasoning as the request-log check on the
+ * platform layer: the row is written after the response is flushed, and the
+ * check waits for it rather than assuming it is there.
+ *
+ * @param {object} ctx
+ * @param {string} event the event name
+ * @param {number} attempts how many times to look
+ * @returns {Promise<string[]>} the endpoint ids the event was delivered to
+ */
+async function waitForDelivery(ctx, event, attempts = 30) {
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    const rows = await queryTestDb(
+      ctx.dbName,
+      'SELECT endpoint_id FROM webhook_logs WHERE event = ?',
+      [event],
+    );
+    if (rows.length > 0) return rows.map((row) => row.endpoint_id);
+    await sleep(100);
+  }
+  return [];
+}
 
 /**
  * @typedef {import('./runtime-checks.js').RuntimeCheck} RuntimeCheck
@@ -134,12 +173,15 @@ export const integrationChecks = [
 
       // And the delivery log must agree: the subscribed endpoint got the
       // event, the other one did not.
-      const delivered = await queryTestDb(
-        ctx.dbName,
-        'SELECT endpoint_id FROM webhook_logs WHERE event = ?',
-        ['asset.updated'],
-      );
-      const endpointIds = delivered.map((row) => row.endpoint_id);
+      //
+      // The row lands **after** the answer: the dispatch is asynchronous on
+      // purpose — a receiver that hangs must not hold the request open — so
+      // the log row appears a moment after the 202. The check polls for it
+      // rather than assuming it is already there, which is the difference
+      // between a check that is right and a check that is right most of the
+      // time.
+      const endpointIds = await waitForDelivery(ctx, 'asset.updated', 30);
+
       assert.equal(
         endpointIds.includes(created.id),
         false,
