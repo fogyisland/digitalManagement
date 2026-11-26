@@ -58,6 +58,11 @@ const SUITES = [
   'manifest-startup.test.js',
   'webhook.smoke.js',
   'init.test.js',
+  // The project ships a public signing key so a fresh checkout boots. It is
+  // in the repository, so an instance that keeps it signs tokens anybody can
+  // forge — the wizard has to replace it, and the status it shows has to
+  // treat it as "no key chosen yet" so the operator is still asked.
+  'placeholder-secret.test.js',
   // An instance with no database has to serve the setup wizard. The banner
   // used to ask for the accounts before `app.listen`, and the database was
   // not there yet — so the process died and the wizard was unreachable.
@@ -76,6 +81,10 @@ const SUITES = [
   // was clamped by the role and the API key was not, so a viewer could mint
   // a credential that deletes.
   'api-key-scopes.test.js',
+  // A token acts on its own scopes, not on its maker's role. The stored
+  // scopes used to be decoration — the interface showed a read-only token
+  // and the door handed it the delete tool.
+  'mcp-token-scopes.test.js',
   'server.test.js',
   // The platform administrator's write path: a write has to name a concrete
   // tenant, and the `X-Tenant` header is not a way out of one.

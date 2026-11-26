@@ -91,6 +91,34 @@ function normalizeScopes(value, allowed) {
 }
 
 /**
+ * The scopes a stored token acts on.
+ *
+ * The token's own row is the whole of its authority. The maker's role is
+ * only the ceiling: a row that carries a scope its maker's role does not
+ * allow is not honoured, so a hand-edited row cannot widen a token — the
+ * same rule the mint applies, applied again at the door.
+ *
+ * A row with no scopes at all — an older one, or a database migrated from
+ * before the column was filled — falls back to the role's set. The fallback
+ * is the role's, never more: the point of the fallback is to keep such a
+ * token working, not to give it more than it ever had.
+ *
+ * @param {{scopes?: string|null}} row the token row
+ * @param {string} role the maker's role
+ * @returns {string[]} the scopes the token acts on
+ */
+function tokenScopes(row, role) {
+  const allowed = scopesForRole(role);
+  const stored = String((row && row.scopes) || '')
+    .split(',')
+    .map((scope) => scope.trim())
+    .filter(Boolean);
+  const usable = stored.filter((scope) => MCP_SCOPES.includes(scope) && allowed.includes(scope));
+  if (usable.length > 0) return usable;
+  return allowed.slice();
+}
+
+/**
  * Issue a token for an account.
  *
  * The answer carries the clear token exactly once — and it carries the
@@ -227,6 +255,25 @@ async function revokeMcpToken(db, id, options = {}) {
 /**
  * Resolve a presented token into the account it speaks for.
  *
+ * ## The scopes are the token's own
+ *
+ * A token is a credential of its own: it acts on the scopes it was issued
+ * with, not on the permissions of the account that issued it. The account
+ * only decides **how strong** the token may be — `issueMcpToken` clamps
+ * the request to the role's set — and once issued, the token's own row is
+ * the whole of its authority.
+ *
+ * This used to be answered with the **role's** scopes instead, which made
+ * the stored scopes decoration: an administrator who issued a read-only
+ * token saw a read-only token in the list, and the client using it was
+ * offered the delete tool. The interface was telling the truth about a
+ * column and a lie about the door.
+ *
+ * A token whose stored scopes are empty — an older row, or a database
+ * migrated from before the column was filled — falls back to its maker's
+ * role. Never to more than that: the fallback may not become a way to
+ * widen a token.
+ *
  * @param {object} db
  * @param {string|null|undefined} presented the token the client sent
  * @param {import('express').Request} [req] the request, so `X-Tenant` can
@@ -263,7 +310,7 @@ async function resolveMcpPrincipal(db, presented, req) {
     user,
     tenant: resolved.tenant,
     scope: resolved.scope,
-    scopes: scopesForRole(user.role),
+    scopes: tokenScopes(row, user.role),
   };
 }
 
@@ -293,6 +340,7 @@ module.exports = {
   mintToken,
   scopesForRole,
   normalizeScopes,
+  tokenScopes,
   issueMcpToken,
   listMcpTokens,
   revokeMcpToken,
