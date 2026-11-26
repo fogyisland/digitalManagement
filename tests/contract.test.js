@@ -141,6 +141,16 @@ import {
   FILTER_ENUM_CASES,
   findFilterEnumFixtureProblems,
 } from './lib/filter-enum-fixtures.js';
+import { findDeleteBodyProblems } from './lib/delete-body.js';
+import {
+  DELETE_BODY_CASES,
+  findDeleteBodyFixtureProblems,
+} from './lib/delete-body-fixtures.js';
+import { findDocumentedFieldProblems } from './lib/documented-field.js';
+import {
+  DOCUMENTED_FIELD_CASES,
+  findDocumentedFieldFixtureProblems,
+} from './lib/documented-field-fixtures.js';
 import { findPersistedPreferenceProblems } from './lib/persisted-preference.js';
 import {
   PERSISTED_PREFERENCE_CASES,
@@ -196,6 +206,11 @@ import {
   SOURCE_SCAN_CASES,
   findSourceScanFixtureProblems,
 } from './lib/source-scan-fixtures.js';
+import { findFixedSchemaProblems } from './lib/fixed-schema.js';
+import {
+  FIXED_SCHEMA_CASES,
+  findFixedSchemaFixtureProblems,
+} from './lib/fixed-schema-fixtures.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '..');
@@ -257,6 +272,12 @@ function runStaticLint() {
     routesDir: BACKEND_ROUTES,
     repoRoot: REPO_ROOT,
   });
+
+  // The specification the instance serves. It is read once, here, because
+  // two rules below need it: the one that checks the route table and the
+  // one that checks what a DELETE says it sends.
+  const spec = readSpec(SPEC_FILE);
+
   const violations = [...problems];
   violations.push(...findShadowingProblems(routes));
 
@@ -825,6 +846,97 @@ function runStaticLint() {
       `says so (${FILTER_ENUM_CASES.length} fixtures)`,
   );
 
+  // A DELETE that answers with no body must not be documented as one that
+  // does. Seven of them said `200` with `{ok: true}` in the document while
+  // the server answered `204` — so a caller written to the document waited
+  // for a body that never came, and `response.json()` threw on the empty
+  // answer.
+  //
+  // The eighth DELETE is the other way round: it answers with a body, and
+  // the document now says so.
+  const deleteBodyFixtureProblems = findDeleteBodyFixtureProblems();
+  assert.deepEqual(
+    deleteBodyFixtureProblems,
+    [],
+    `the delete-body rule mis-read a fixture:\n` +
+      deleteBodyFixtureProblems.map((v) => `  - ${v}`).join('\n'),
+  );
+  const deleteBodyProblems = findDeleteBodyProblems({ spec, repoRoot: REPO_ROOT });
+  assert.deepEqual(
+    deleteBodyProblems,
+    [],
+    `delete-body lint failed (a response that promises a body has to send one):\n` +
+      deleteBodyProblems.map((v) => `  - ${v}`).join('\n'),
+  );
+  console.log(
+    'delete bodies OK — every DELETE documents the body it actually sends ' +
+      `(${DELETE_BODY_CASES.length} fixtures)`,
+  );
+
+  // A field the document promises has to be a field the handler reads.
+  //
+  // The ingest door — the one an external system comes back to say what it
+  // knows about the file it produced — documented a `metadata` object and
+  // the handler took it out of the request body and dropped it. The caller
+  // got a success and the asset got nothing. That is a document that lies,
+  // which is worse than no document: a caller written to it waits for a
+  // promise nobody keeps.
+  //
+  // The other way round was true too: the handler read four fields the
+  // document never mentioned, so a caller written to the document never
+  // found out they existed.
+  //
+  // The rule reads both whitelists from the source — the handler's own
+  // destructuring and the document's own properties — so neither one can
+  // drift without the rule noticing.
+  const documentedFieldFixtureProblems = findDocumentedFieldFixtureProblems();
+  assert.deepEqual(
+    documentedFieldFixtureProblems,
+    [],
+    `the documented-field rule mis-read a fixture:\n` +
+      documentedFieldFixtureProblems.map((v) => `  - ${v}`).join('\n'),
+  );
+  const documentedFieldProblems = findDocumentedFieldProblems({ spec, repoRoot: REPO_ROOT });
+  assert.deepEqual(
+    documentedFieldProblems,
+    [],
+    `documented-field lint failed (a field the document promises has to be a field the handler reads):\n` +
+      documentedFieldProblems.map((v) => `  - ${v}`).join('\n'),
+  );
+  console.log(
+    'documented fields OK — every field the document promises is one the handler reads, ' +
+      `and every field the handler reads is one the document names (${DOCUMENTED_FIELD_CASES.length} fixtures)`,
+  );
+
+  // A test suite that works in a schema of its own must get a schema of its
+  // own **per run**. A name written out is the same in every process, so two
+  // runs work in the same tables: they overwrite each other's rows and drop
+  // each other's tables mid-run, and the failure looks like a product defect
+  // — a `Duplicate key name` on a table nobody asked to be created twice.
+  //
+  // It was found by running the suite twice at once, which is what a
+  // developer and a CI job at the same time do.
+  const fixedSchemaFixtureProblems = findFixedSchemaFixtureProblems();
+  assert.deepEqual(
+    fixedSchemaFixtureProblems,
+    [],
+    `the fixed-schema rule mis-read a fixture:\n` +
+      fixedSchemaFixtureProblems.map((v) => `  - ${v}`).join('\n'),
+  );
+  const fixedSchemaProblems = findFixedSchemaProblems({
+    dir: path.join(REPO_ROOT, 'tests', 'backend'),
+  });
+  assert.deepEqual(
+    fixedSchemaProblems,
+    [],
+    `fixed-schema lint failed (a suite's schema must belong to that run alone):\n` +
+      fixedSchemaProblems.map((v) => `  - ${v}`).join('\n'),
+  );
+  console.log(
+    'suite schemas OK — every test suite works in a schema no other run uses ' +
+      `(${FIXED_SCHEMA_CASES.length} fixtures)`,
+  );
+
   // The library stores what it is given and serves it back from this
   // origin, so there is a list of what may be stored at all. The interface
   // carries a copy of that list — the file picker's `accept`, the filter on
@@ -1080,7 +1192,6 @@ function runStaticLint() {
   // really serves — in both directions. A specification that drifts from the
   // code is worse than none: it lies with the authority of a machine-readable
   // document, and the reader who trusts it finds out at runtime.
-  const spec = readSpec(SPEC_FILE);
   const specProblems = findSpecProblems({ spec, backendRoutes: routes });
   assert.deepEqual(
     specProblems,
