@@ -30,9 +30,27 @@ const MAX_BUCKETS = 168;
 /**
  * The status range a filter names.
  *
- * `'4xx'` is 400–499, `'5xx'` is 500 and above, `'2xx'` is 200–299. An
- * unknown filter means "no filter", which is expressed as the range `0`–`0`
- * and switched off by the leading parameter.
+ * `'2xx'` is 200–299, `'3xx'` is 300–399, `'4xx'` is 400–499, `'5xx'` is
+ * 500–599. An unknown filter means "no filter", which is expressed as the
+ * range `0`–`0` and switched off by the leading parameter.
+ *
+ * ## Why every class has to be here
+ *
+ * The `3xx` class was missing, and a missing case fell through to "no
+ * filter". "No filter" is the range `0`–`0`, and the SQL guard switches
+ * the status condition off entirely when the lower bound is zero — so
+ * `status_class=3xx` did not return "no redirects happened", it returned
+ * **every request**: the 200s, the 400s, the 500s, all of it, with a
+ * `total` that matched and nothing in the answer saying the filter had
+ * been ignored.
+ *
+ * A filter that returns more than the unfiltered call does not look
+ * broken. It looks like a quiet period, and the reader concludes the
+ * opposite of the truth — which is worse than a filter that was simply
+ * absent, because an absent filter is visible and this one was not.
+ *
+ * The spec offers all four classes (`src/server/openapi.yaml`), so a
+ * caller written to it asked for `3xx` by name.
  *
  * @param {string} statusClass
  * @returns {{min: number, max: number}}
@@ -41,6 +59,8 @@ function statusRange(statusClass) {
   switch (String(statusClass || '').trim()) {
     case '2xx':
       return { min: 200, max: 299 };
+    case '3xx':
+      return { min: 300, max: 399 };
     case '4xx':
       return { min: 400, max: 499 };
     case '5xx':

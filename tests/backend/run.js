@@ -70,6 +70,11 @@ const SUITES = [
   // The request log's retention sweep: it has to say how many rows it
   // dropped, or the operator never sees it working.
   'request-log.test.js',
+  // The status filter has to filter. The `3xx` class had no case, and an
+  // unknown filter means "no filter" — so `status_class=3xx` returned
+  // **every** request. A filter that returns more than the unfiltered call
+  // does not look broken; it looks like a quiet period.
+  'request-log-status.test.js',
   // The seed is the number that reproduces a picture — it has to survive
   // the string the ComfyUI node sends.
   'seed.test.js',

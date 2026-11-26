@@ -390,8 +390,8 @@ paths:
       parameters:
         - name: status
           in: query
-          description: 状态过滤。`deleted` 看回收站。
-          schema: { type: string, enum: [ready, processing, deleted] }
+          description: 状态过滤。`deleted` 看回收站。`failed` 是一次什么都没产出的作业留下的状态。
+          schema: { type: string, enum: [ready, processing, failed, deleted] }
         - name: keyword
           in: query
           description: 按标题或文件名搜
@@ -2346,7 +2346,7 @@ components:
         thumbnail_url: { type: string, nullable: true, description: 带签名的缩略图链接 }
         preview_url: { type: string, nullable: true }
         original_url: { type: string, nullable: true, description: 带签名的原图链接 }
-        status: { type: string, enum: [ready, processing, deleted] }
+        status: { type: string, enum: [ready, processing, failed, deleted] }
         deleted_at: { type: string, nullable: true }
         uploaded_by: { type: string, nullable: true }
         source: { type: string }
