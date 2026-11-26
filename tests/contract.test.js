@@ -136,6 +136,11 @@ import {
   TENANT_NAME_CASES,
   findTenantNameFixtureProblems,
 } from './lib/tenant-name-fixtures.js';
+import { findFilterEnumProblems } from './lib/filter-enum.js';
+import {
+  FILTER_ENUM_CASES,
+  findFilterEnumFixtureProblems,
+} from './lib/filter-enum-fixtures.js';
 import { findPersistedPreferenceProblems } from './lib/persisted-preference.js';
 import {
   PERSISTED_PREFERENCE_CASES,
@@ -784,6 +789,40 @@ function runStaticLint() {
   console.log(
     'tenant names OK — the platform pages show a tenant by name, and say when the name could not ' +
       `be read (${TENANT_NAME_CASES.length} fixtures)`,
+  );
+
+  // An `enum` in the API document is a promise: the parameter accepts these
+  // values. The traffic log broke it — the document offered `2xx`, `3xx`,
+  // `4xx` and `5xx`, and the handler had no `3xx` branch. An unknown filter
+  // falls through to "no filter", and "no filter" is the range `0`–`0`,
+  // which switches the SQL status condition off entirely. So
+  // `status_class=3xx` returned **every request** — the 200s, the 400s, the
+  // 500s, all of it — with a `total` that matched and nothing in the answer
+  // saying the filter had been ignored.
+  //
+  // That is the worst shape a filter can have. A filter that returns more
+  // than the unfiltered call does not look broken; it looks like a quiet
+  // period, and the reader concludes the opposite of the truth.
+  //
+  // The fixtures pin the rule in both directions first: a rule that stops
+  // reporting anything looks exactly like a rule that is working.
+  const filterEnumFixtureProblems = findFilterEnumFixtureProblems();
+  assert.deepEqual(
+    filterEnumFixtureProblems,
+    [],
+    `the filter-enum rule mis-read a fixture:\n` +
+      filterEnumFixtureProblems.map((v) => `  - ${v}`).join('\n'),
+  );
+  const filterEnumProblems = findFilterEnumProblems({ repoRoot: REPO_ROOT });
+  assert.deepEqual(
+    filterEnumProblems,
+    [],
+    `filter-enum lint failed (a filter the document offers has to filter):\n` +
+      filterEnumProblems.map((v) => `  - ${v}`).join('\n'),
+  );
+  console.log(
+    'filter enums OK — every value a filter offers filters, and a filter that matches nothing ' +
+      `says so (${FILTER_ENUM_CASES.length} fixtures)`,
   );
 
   // The library stores what it is given and serves it back from this
