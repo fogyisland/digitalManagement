@@ -235,6 +235,33 @@ function hasConfiguration(envFile) {
  * `initialized` is the spec's combined condition; the steps let the wizard
  * resume in the middle without asking the operator to redo a step.
  *
+ * ## Each step reports on what that step did
+ *
+ * The steps used to be reported as a chain, and the chain was a knot.
+ *
+ * `database` was `hasDatabase && hasTenant`. `hasDatabase` means "the
+ * environment file names a schema" — that is what the database step
+ * writes. `hasTenant` means "a tenant row exists" — and a tenant row is
+ * created by the **administrator** step, one step later.
+ *
+ * So after the database step succeeded, `steps.database` was `false`: the
+ * very step that had just run reported itself as unfinished. The wizard
+ * opens on the first unfinished step, so it opened on the database form
+ * again — a form for a database that already existed.
+ *
+ * And the operator could not get past it. The administrator step refuses
+ * with "The database step has not run yet" while the tenant is missing, and
+ * the tenant was missing because the database step had not reported itself
+ * as done. Each step waited for the other.
+ *
+ * So each step now answers for itself:
+ *
+ *   - `database` — the schema is written down. The database step's whole
+ *     job.
+ *   - `admin` — a tenant and an administrator exist. The administrator
+ *     step's whole job.
+ *   - `seed` — there is a signing key. The seed step's whole job.
+ *
  * @param {{envFile: string, db?: object}} input
  * @returns {Promise<{initialized: boolean, steps: {database: boolean, admin: boolean, seed: boolean}}>}
  */
@@ -270,7 +297,7 @@ async function initStatus({ envFile, db }) {
   return {
     initialized: hasSecret && hasTenant,
     steps: {
-      database: hasDatabase && hasTenant,
+      database: hasDatabase,
       admin: hasTenant && hasAdmin,
       seed: hasSecret,
     },

@@ -58,6 +58,11 @@ const SUITES = [
   'manifest-startup.test.js',
   'webhook.smoke.js',
   'init.test.js',
+  // The wizard has to survive a reload. The database step reported itself
+  // as unfinished because it waited for a tenant — and a tenant is created
+  // by the administrator step, one step later. Each step waits for the
+  // other, and the operator is stuck.
+  'init-resume.test.js',
   // The project ships a public signing key so a fresh checkout boots. It is
   // in the repository, so an instance that keeps it signs tokens anybody can
   // forge — the wizard has to replace it, and the status it shows has to
