@@ -82,6 +82,18 @@ export const NON_API_MOUNTS = [
 /**
  * Join a mount prefix and a route path into the path the server answers.
  *
+ * The trailing slash is dropped, and it has to be dropped for the same
+ * reason the runtime side drops it: Express answers `POST /mcp` for a
+ * router mounted at `/mcp` that registers `router.post('/')` — the mount
+ * point *is* the route, and the path the server serves has no trailing
+ * slash. The runtime probe normalises the same way before the two tables
+ * are compared, so the scanner has to agree with it exactly.
+ *
+ * Without this, a router whose only route sits at its own root was
+ * invisible to the scanner: the scanner said `/mcp/` and the runtime said
+ * `/mcp`. The two never met, because the comparison filtered the route
+ * out — the mismatch was invisible in both directions.
+ *
  * @param {string} prefix
  * @param {string} routePath
  * @returns {string}
@@ -89,7 +101,7 @@ export const NON_API_MOUNTS = [
 function joinPath(prefix, routePath) {
   const left = prefix.replace(/\/+$/, '');
   const right = routePath.startsWith('/') ? routePath : `/${routePath}`;
-  return `${left}${right}` || '/';
+  return `${left}${right}`.replace(/\/+$/, '') || '/';
 }
 
 /**
