@@ -7,7 +7,10 @@
     "start": "node src/server/server.js",
     "dev:server": "node --watch src/server/server.js",
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "build": "node scripts/build.mjs",
+    "build:types": "tsc -b",
+    "build:assets": "vite build",
+    "build:fast": "node scripts/build.mjs --skip-types",
     "preview": "vite preview",
     "type-check": "tsc --noEmit",
     "seed": "node src/server/scripts/seed.js",
@@ -21,7 +24,6 @@
     "release:verify": "node scripts/release/verify-release.mjs"
   },
   "dependencies": {
-    "@ant-design/charts": "^2.2.4",
     "@ant-design/icons": "^5.5.2",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "antd": "^5.22.5",

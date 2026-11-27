@@ -63,6 +63,56 @@ function copy(from, to) {
 }
 
 /**
+ * Write the bundle's own `package.json`.
+ *
+ * The repository's `package.json` is copied verbatim by older versions of
+ * this script, and it carried the **development** half of the project:
+ * `devDependencies`, and the `build` / `test` / `release` scripts. None of
+ * that works in the bundle:
+ *
+ *   - `npm ci --omit=dev` does not install the devDependencies, so
+ *     `npm run build` in the bundle failed with "vite: not found" — or,
+ *     after the build script moved to `scripts/build.mjs`, with "module not
+ *     found", because that file is not in the bundle either;
+ *   - `npm test` needs the test suites, which are not in the bundle;
+ *   - `npm run release` needs `scripts/build-release.mjs`, which is not in
+ *     the bundle.
+ *
+ * So the bundle gets its own manifest: the **same** dependency list — that
+ * is the point of the lockfile — and only the scripts that actually work
+ * there.
+ *
+ * @param {string} target absolute path to write
+ */
+function writeBundlePackageJson(target) {
+  const source = JSON.parse(
+    fs.readFileSync(path.join(ROOT_DIR, 'package.json'), 'utf8'),
+  );
+
+  // The scripts that work in the bundle: the runtime, and the two database
+  // scripts an operator may reach for. Everything else needs the
+  // development toolchain, which the bundle deliberately does not carry.
+  const bundleScripts = {
+    start: source.scripts.start,
+    seed: source.scripts.seed,
+    'seed:force': source.scripts['seed:force'],
+    superadmin: source.scripts.superadmin,
+    'tenant:create': source.scripts['tenant:create'],
+  };
+
+  const bundle = {
+    name: source.name,
+    version: source.version,
+    description: source.description,
+    main: source.main,
+    scripts: bundleScripts,
+    dependencies: source.dependencies,
+  };
+
+  fs.writeFileSync(target, `${JSON.stringify(bundle, null, 2)}\n`, 'utf8');
+}
+
+/**
  * The newest modification time under a path.
  *
  * @param {string} target absolute path
@@ -218,7 +268,7 @@ function main() {
   // --- The runtime ---------------------------------------------------------
   copy(path.join(ROOT_DIR, 'dist'), path.join(OUT_DIR, 'dist'));
   copy(path.join(ROOT_DIR, 'src', 'server'), path.join(OUT_DIR, 'src', 'server'));
-  copy(path.join(ROOT_DIR, 'package.json'), path.join(OUT_DIR, 'package.json'));
+  writeBundlePackageJson(path.join(OUT_DIR, 'package.json'));
   copy(path.join(ROOT_DIR, 'package-lock.json'), path.join(OUT_DIR, 'package-lock.json'));
   copy(path.join(ROOT_DIR, '.env.example'), path.join(OUT_DIR, '.env.example'));
   copy(

@@ -230,6 +230,51 @@ async function main() {
   );
   check(missingStorage.length === 0, 'the storage skeleton is complete', missingStorage.join(', '));
 
+  // The bundle's own manifest has to describe the bundle.
+  //
+  // The repository's `package.json` carries the development half of the
+  // project — `devDependencies` and the `build` / `test` / `release`
+  // scripts. None of that works here: `npm ci --omit=dev` does not
+  // install the toolchain, and the scripts those entries call are not in
+  // the bundle. So an operator who ran `npm run build` in the bundle got
+  // "module not found", and an operator who ran `npm test` got the same.
+  //
+  // A bundle that advertised a build it cannot perform is a bundle that
+  // tells the operator to do something impossible.
+  const bundlePackage = JSON.parse(
+    fs.readFileSync(path.join(BUNDLE_DIR, 'package.json'), 'utf8'),
+  );
+  check(
+    bundlePackage.devDependencies === undefined,
+    'the bundle manifest has no devDependencies (the toolchain is not here)',
+  );
+  const bundleScripts = Object.keys(bundlePackage.scripts || {});
+  const unusable = bundleScripts.filter(
+    (name) => !['start', 'seed', 'seed:force', 'superadmin', 'tenant:create'].includes(name),
+  );
+  check(
+    unusable.length === 0,
+    'every script in the bundle manifest works in the bundle',
+    unusable.join(', '),
+  );
+  check(
+    bundlePackage.scripts && bundlePackage.scripts.start,
+    'the bundle manifest can start the application',
+  );
+  check(
+    bundlePackage.dependencies && Object.keys(bundlePackage.dependencies).length > 0,
+    'the bundle manifest carries the dependency list',
+  );
+  // The dependency list has to match the repository's, or the lockfile
+  // would not describe the tree that `npm ci --omit=dev` installs.
+  const repoPackage = JSON.parse(
+    fs.readFileSync(path.join(ROOT_DIR, 'package.json'), 'utf8'),
+  );
+  check(
+    JSON.stringify(bundlePackage.dependencies) === JSON.stringify(repoPackage.dependencies),
+    'the bundle manifest lists the same dependencies as the repository',
+  );
+
   console.log('');
   console.log('=== 3. behaviour ===');
 

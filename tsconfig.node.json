@@ -1,6 +1,22 @@
 {
   "compilerOptions": {
     "composite": true,
+    // The build **type-checks** this file; it does not compile it into the
+    // repository root.
+    //
+    // Without this, `tsc -b` compiled `vite.config.ts` into
+    // `vite.config.js` beside it — and Vite loads the `.js` in preference
+    // to the `.ts`. So the config the build actually used was a stale copy
+    // from whenever the last `tsc -b` ran, and every change to
+    // `vite.config.ts` was silently ignored. That is how a chunk-splitting
+    // rule could sit in the source file for months without ever running.
+    //
+    // A referenced project cannot disable emit (`TS6310`), so the
+    // declarations go to a scratch directory that nothing reads, and the
+    // `.js` is never produced.
+    "emitDeclarationOnly": true,
+    "declaration": true,
+    "outDir": "./.tsbuild/node",
     "skipLibCheck": true,
     "module": "ESNext",
     "moduleResolution": "bundler",
