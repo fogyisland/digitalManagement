@@ -573,14 +573,28 @@ async function phaseSchema() {
       );
     }
 
-    const [tenantRows] = await pool.execute(
-      "SELECT id, slug FROM tenants WHERE id = 'default'",
-    );
-    assert.strictEqual(tenantRows.length, 1, 'the default tenant must exist');
+    // The `default` tenant id is still exported, and it is still the
+    // migration's target: rows that existed before the tenant column do
+    // not belong to anybody, and the migration puts them there.
+    //
+    // The **row** is not created by the boot any more. A fresh installation
+    // has no tenant at all — the platform administrator creates the first
+    // one from the platform console. So what is checked here is that the
+    // constant still names the migration's target, not that a tenant
+    // happens to exist.
     assert.strictEqual(
       DEFAULT_TENANT_ID,
       'default',
       'the default tenant id must be exported as "default"',
+    );
+    const [tenantRows] = await pool.execute(
+      'SELECT id FROM tenants WHERE id = ?',
+      [DEFAULT_TENANT_ID],
+    );
+    assert.strictEqual(
+      tenantRows.length,
+      0,
+      'a fresh installation must have no tenant — the boot creates none',
     );
 
     for (const table of TENANT_SCOPED_TABLES) {

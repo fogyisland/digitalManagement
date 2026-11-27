@@ -40,12 +40,11 @@ export interface DatabaseInput {
   database: string;
 }
 
-/** The administrator and the first tenant the second page collects. */
+/** The platform administrator the second page collects. */
 export interface AdminInput {
   username: string;
   password: string;
   email?: string;
-  tenantName: string;
 }
 
 export interface InitResult {
@@ -114,7 +113,7 @@ export const initApi = {
   /** `POST /database` — tests the connection, creates the schema, writes `.env`. */
   saveDatabase: (input: DatabaseInput) => call<InitResult>('post', '/database', input),
 
-  /** `POST /admin` — creates the first tenant and its administrator. */
+  /** `POST /admin` — creates the platform administrator. */
   saveAdmin: (input: AdminInput) => call<InitResult>('post', '/admin', input),
 
   /**

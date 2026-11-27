@@ -2,10 +2,9 @@
  * Setup wizard — page three: the seed data.
  *
  * The last page shows what is about to be written — the `.env` the backend
- * renders, secrets masked — and what the seed step creates: the starter
- * categories and tags, plus the sample assets the server is configured to
- * write. The confirm button is the only place that writes the signing key, so
- * an operator can step back without leaving a half-initialized instance.
+ * renders, secrets masked — and what the seed step creates. The confirm
+ * button is the only place that writes the signing key, so an operator can
+ * step back without leaving a half-initialized instance.
  *
  * The `.env` preview is fetched before the operator can confirm anything: if
  * the preview fails, the write button stays disabled — a confirmation page
@@ -119,10 +118,7 @@ export default function InitSeed({
               ? `${database.user}@${database.host}:${database.port}/${database.database}`
               : <Text type="secondary">上一步已完成（本次会话未重新填写）</Text>}
           </Descriptions.Item>
-          <Descriptions.Item label="租户">
-            {admin ? admin.tenantName : <Text type="secondary">上一步已完成</Text>}
-          </Descriptions.Item>
-          <Descriptions.Item label="管理员">
+          <Descriptions.Item label="平台管理员">
             {admin ? (
               <>
                 {admin.username}
@@ -131,6 +127,9 @@ export default function InitSeed({
             ) : (
               <Text type="secondary">上一步已完成</Text>
             )}
+          </Descriptions.Item>
+          <Descriptions.Item label="租户">
+            <Text type="secondary">暂无租户</Text>
           </Descriptions.Item>
         </Descriptions>
       </Panel>
@@ -145,17 +144,21 @@ export default function InitSeed({
             color: tokens.color.text,
           }}
         >
-          将要生成的种子数据
+          种子数据
         </Title>
+        <Paragraph type="secondary" style={{ marginTop: 0, marginBottom: tokens.space[3] }}>
+          这一步会写入数据库连接与 JWT 密钥。系统默认没有任何租户，所以这里不会创建分类、标签或示例资产——
+          它们属于某一个租户，在平台管理员创建第一个租户之后随该租户一起写入。
+        </Paragraph>
         <Descriptions column={1} size="small">
-          <Descriptions.Item label="分类">
+          <Descriptions.Item label="首次启用的分类">
             <Space size={tokens.space[1]} wrap>
               {SEEDED_CATEGORIES.map((name) => (
                 <Tag key={name}>{name}</Tag>
               ))}
             </Space>
           </Descriptions.Item>
-          <Descriptions.Item label="标签">
+          <Descriptions.Item label="首次启用的标签">
             <Space size={tokens.space[1]} wrap>
               {SEEDED_TAGS.map((name) => (
                 <Tag key={name}>{name}</Tag>
@@ -164,7 +167,7 @@ export default function InitSeed({
           </Descriptions.Item>
         </Descriptions>
         <Paragraph type="secondary" style={{ marginTop: tokens.space[3], marginBottom: 0 }}>
-          如果服务端设置了 SEED_SAMPLE_ASSETS=1，这一步还会写入 12 张示例资产：1024×1024
+          如果服务端设置了 SEED_SAMPLE_ASSETS=1，创建的第一个租户还会得到 12 张示例资产：1024×1024
           的渐变 PNG，并生成 400×400 的 WebP 缩略图，交替归入「AI 生成」和「营销素材」两个分类。
           该开关默认关闭，关闭时不会写入任何示例资产。
         </Paragraph>

@@ -152,8 +152,8 @@ paths:
         向导问的第一个问题：实例配置好了吗。装好了它就关门。
 
         `steps` 让向导能从中间接着走：`steps.database` 是库建好了没有，
-        `steps.admin` 是第一个管理员和租户建好了没有，`steps.seed` 是签名
-        密钥写好了没有。**每一步只报告它自己做的事**——所以浏览器刷新之后，
+        `steps.admin` 是平台管理员建好了没有，`steps.seed` 是签名密钥写好
+        了没有。**每一步只报告它自己做的事**——所以浏览器刷新之后，
         向导停在第一个没做完的步骤上，而不是回到已经做完的那一步。
       responses:
         '200':
@@ -166,9 +166,11 @@ paths:
                   initialized:
                     type: boolean
                     description: >
-                      实例是不是已经配好了——有签名密钥、有租户，而且**有管理员**。
+                      实例是不是已经配好了——有签名密钥，而且**有平台管理员**。
                       缺管理员时向导保持打开：那是一个有库有密钥却进不去的实例，
                       而做出管理员的唯一办法就是向导本身。
+                      租户**不在**这个条件里：新实例默认没有任何租户，
+                      第一个租户由平台管理员登录平台控制台之后自己创建。
                   steps:
                     type: object
                     properties:
@@ -229,20 +231,26 @@ paths:
   /api/init/admin:
     post:
       tags: [首装向导]
-      summary: 建第一个管理员
-      description: 建平台管理员和它的第一个租户。密码由这里定，只在这一刻出现。
+      summary: 建平台管理员
+      description: |
+        建一个**平台管理员**——角色是 `superadmin`，租户是通配的 `*`。
+
+        不建租户。全新的实例默认没有任何租户，第一个租户由平台管理员登录
+        平台控制台之后自己创建。通配租户是一个作用域而不是一行租户记录，
+        所以这个账号不需要任何租户存在就能用。
+
+        密码由这里定，只在这一刻出现。
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [username, password, tenantName]
+              required: [username, password]
               properties:
                 username: { type: string, example: admin }
                 password: { type: string, format: password }
                 email: { type: string, format: email }
-                tenantName: { type: string, example: 默认租户 }
       responses:
         '200':
           description: 建好了
@@ -252,12 +260,12 @@ paths:
                 type: object
                 properties:
                   ok: { type: boolean }
-                  tenant_id: { type: string }
+                  tenant_id: { type: string, example: '*' }
                   user_id: { type: string }
         '400':
           $ref: '#/components/responses/BadRequest'
         '409':
-          description: 这个租户里已经有同名账号了
+          description: 已经有同名账号了
           content:
             application/json:
               schema:
@@ -266,14 +274,16 @@ paths:
   /api/init/seed:
     post:
       tags: [首装向导]
-      summary: 灌一批示例资产
+      summary: 写入配置并切换实例
       description: |
-        装一套示例图，方便看看界面长什么样。空库才需要。
-
-        这一步还做两件收尾的事：把实例切到刚建好的库上，以及**写签名密钥**。
+        把实例切到刚建好的库上，并**写签名密钥**。
         已经有的密钥不会被换掉——换了的话，已经发出去的令牌就全废了。
         但占位串会被换掉：它不是运维自己选的密钥，是这个仓库公开的那一把，
         留着它就等于签出来的令牌谁都伪造得了。
+
+        分类、标签和示例资产属于某一个租户，所以这一步**不写**它们：
+        全新的实例还没有租户，平台管理员登录平台控制台创建第一个租户之后，
+        目录才会跟着那个租户写进去。
       responses:
         '200':
           description: 装好了

@@ -1,14 +1,21 @@
 /**
- * Setup wizard — page two: the administrator and the first tenant.
+ * Setup wizard — page two: the platform administrator.
  *
- * A platform needs an owner before it can be used, and every row belongs to
- * a tenant, so this page creates both in one step. The password rule is the
- * backend's (at least ten characters, letters and digits); it is repeated
- * here so the operator sees why before submitting.
+ * A platform needs an owner before it can be used, and this page makes one.
+ *
+ * The account is a **platform administrator**: it signs in at the platform
+ * door and may act across every tenant. It is created on the wildcard
+ * tenant, which is a scope rather than a tenant row — so the account is
+ * usable on an installation that has no tenants at all. Which is the shape
+ * of a fresh one: the first tenant is created from the platform console,
+ * by this account, after they sign in.
+ *
+ * The password rule is the backend's (at least ten characters, letters and
+ * digits); it is repeated here so the operator sees why before submitting.
  */
 import { useState } from 'react';
 import { Alert, Button, Form, Input, Space, Typography } from 'antd';
-import { TeamOutlined } from '@ant-design/icons';
+import { CrownOutlined } from '@ant-design/icons';
 import { describeInitError, initApi } from './initApi';
 import type { AdminInput } from './initApi';
 import { tokens } from '@/theme/tokens';
@@ -46,11 +53,11 @@ export default function InitAdmin({ onBack, onDone }: InitAdminProps): JSX.Eleme
   return (
     <div>
       <Title level={3} style={{ marginBottom: tokens.space[1] }}>
-        <TeamOutlined style={{ marginRight: tokens.space[2] }} />
-        管理员与租户
+        <CrownOutlined style={{ marginRight: tokens.space[2] }} />
+        平台管理员
       </Title>
       <Text type="secondary">
-        创建第一个租户和它的管理员。管理员可以用这个账号登录，之后在「用户」页里添加其他成员。
+        创建一个平台管理员账号。它可以管理整个平台，包括创建第一个租户；系统默认不创建任何租户。
       </Text>
 
       {error ? (
@@ -69,14 +76,6 @@ export default function InitAdmin({ onBack, onDone }: InitAdminProps): JSX.Eleme
         onFinish={onFinish}
         style={{ marginTop: tokens.space[5] }}
       >
-        <Form.Item
-          name="tenantName"
-          label="租户名称"
-          rules={[{ required: true, message: '请填写租户名称' }]}
-        >
-          <Input placeholder="例如：设计团队" autoComplete="off" />
-        </Form.Item>
-
         <Form.Item
           name="username"
           label="管理员用户名"
@@ -116,7 +115,7 @@ export default function InitAdmin({ onBack, onDone }: InitAdminProps): JSX.Eleme
               上一步
             </Button>
             <Button type="primary" htmlType="submit" loading={loading} size="large">
-              创建租户与管理员
+              创建平台管理员
             </Button>
           </Space>
         </Form.Item>

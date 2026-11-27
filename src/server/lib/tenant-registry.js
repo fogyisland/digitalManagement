@@ -217,6 +217,17 @@ async function findTenant(db, id) {
 /**
  * Create a tenant.
  *
+ * The new tenant gets the **starter catalogue** — the four categories and
+ * the eight tags — so it is not an empty shell on the first visit. The seed
+ * writes that catalogue into the tenant an installation already has, but a
+ * tenant created *later* — from the platform console, or through the
+ * operator command — would otherwise have nothing to put things in, and
+ * nobody would know why.
+ *
+ * The catalogue is not a credential: it cannot be used to sign in. So
+ * writing it into every new tenant is safe, and it is what makes a new
+ * tenant usable without a second manual step.
+ *
  * @param {object} db
  * @param {Record<string, any>} input `{name, slug?, id?, status?}`
  * @returns {Promise<object>} the created row
@@ -239,6 +250,23 @@ async function createTenant(db, input) {
   await db
     .prepare('INSERT INTO tenants (id, name, slug, status) VALUES (?, ?, ?, ?)')
     .run([fields.id, fields.name, fields.slug, fields.status]);
+
+  // The starter catalogue — the four categories and the eight tags — so
+  // the tenant is not an empty shell on the first visit.
+  //
+  // The catalogue is not a credential: it cannot be used to sign in. So
+  // writing it into every new tenant is safe, and it is what makes a new
+  // tenant usable without a second manual step.
+  //
+  // The sample images are a different thing: they are a first-boot
+  // convenience, meant to show an operator what the library looks like. A
+  // tenant made on an installation that is already running does not need
+  // them — so they are seeded only when the setting is on, and only for
+  // the tenant the seed finds.
+  const { seedCatalogue } = require('./seed');
+  await seedCatalogue(db, fields.id).catch((error) => {
+    console.warn(`[tenants] the starter catalogue for "${fields.id}" failed:`, error.message);
+  });
 
   return {
     id: fields.id,

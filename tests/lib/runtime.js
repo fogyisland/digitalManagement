@@ -207,8 +207,18 @@ export async function waitForHealth(port, child, timeoutMs = 60000) {
  * one.** A guard that got its administrator from the seed would not notice
  * a seed that grew an account back.
  *
+ * Two accounts are made, because the instance has two doors:
+ *
+ *   - a **tenant administrator** on the `default` tenant, which is what the
+ *     tenant-scoped checks sign in as;
+ *   - a **platform administrator** on the wildcard tenant, which is what
+ *     makes the instance report itself initialized — a fresh installation
+ *     has no tenant at all, so the wizard's administrator step makes the
+ *     platform one, and the first tenant is created from the platform
+ *     console afterwards.
+ *
  * @param {string} dbName the throw-away schema
- * @returns {Promise<{tenantId: string}>}
+ * @returns {Promise<{tenantId: string, platformUsername: string}>}
  */
 export async function createContractAdministrator(dbName) {
   const connection = await mysql.createConnection({
@@ -240,12 +250,50 @@ export async function createContractAdministrator(dbName) {
         'admin',
       ],
     );
-    return { tenantId };
+
+    // The platform administrator: the wildcard tenant is a scope rather
+    // than a tenant row, so no tenant row is needed for it.
+    const platformUsername = 'contract-platform-admin';
+    await connection.query(
+      'INSERT INTO users (id, tenant_id, username, email, password_hash, role, is_active) ' +
+        'VALUES (?, ?, ?, ?, ?, ?, 1) ' +
+        'ON DUPLICATE KEY UPDATE password_hash = VALUES(password_hash), is_active = 1',
+      [
+        'contract-platform-admin',
+        '*',
+        platformUsername,
+        'platform@contract.test',
+        bcrypt.hashSync(ADMIN_PASSWORD, 10),
+        'superadmin',
+      ],
+    );
+    // The starter catalogue for the `default` tenant.
+    //
+    // The tenant is made here, after the boot — and the boot's seed found
+    // no tenant, so it wrote nothing. Every other tenant gets its catalogue
+    // when it is created (`createTenant` in `src/server/lib/tenant-registry.js`),
+    // and this one was made by hand, so the hand has to finish the job.
+    const { createDb, createPool } = await import('../../src/server/lib/db.js');
+    const { seedCatalogue } = await import('../../src/server/lib/seed.js');
+    const pool = createPool({
+      dbHost: process.env.DB_HOST || '127.0.0.1',
+      dbPort: parseInt(process.env.DB_PORT || '3306', 10),
+      dbUser: process.env.DB_USER || 'root',
+      dbPassword: process.env.DB_PASSWORD || '',
+      dbName,
+    });
+    const db = createDb(pool);
+    try {
+      await seedCatalogue(db, tenantId);
+    } finally {
+      await pool.end();
+    }
+
+    return { tenantId, platformUsername };
   } finally {
     await connection.end();
   }
 }
-
 /**
  * Spawn the backend against a throw-away database and storage directory.
  *

@@ -362,10 +362,15 @@ async function main() {
     }
     process.env.ENV_FILE = envFile;
 
-    // --- 5) the administrator step creates the tenant and its owner -------
+    // --- 5) the administrator step creates the platform administrator -----
+    //
+    // It creates **no tenant**. The account is a superadmin on the wildcard
+    // tenant, which is a scope rather than a tenant row — so it needs no
+    // tenant to exist, and a fresh installation has none. The first tenant
+    // is created from the platform console, by this account, afterwards.
     const weak = await request(port, 'POST', '/api/init/admin', {
       headers: initHeaders,
-      body: { username: 'owner', password: 'short1', tenantName: '第一租户' },
+      body: { username: 'owner', password: 'short1' },
     });
     assert.strictEqual(weak.status, 400, `a weak password must answer 400, got ${weak.status}`);
     assert.strictEqual(
@@ -380,14 +385,12 @@ async function main() {
         username: 'owner',
         password: 'Owner@123456',
         email: 'owner@example.com',
-        tenantName: '第一租户',
       },
     });
     assert.strictEqual(admin.status, 200, `admin step expected 200, got ${admin.status}: ${admin.raw}`);
 
     const tenants = await querySchema(dbName, 'SELECT id, name, slug FROM tenants');
-    assert.strictEqual(tenants.length, 1, 'the administrator step must create exactly one tenant');
-    assert.strictEqual(tenants[0].name, '第一租户', 'the tenant must keep the name it was given');
+    assert.strictEqual(tenants.length, 0, 'the administrator step must create no tenant');
 
     const users = await querySchema(
       dbName,
@@ -395,25 +398,32 @@ async function main() {
     );
     assert.strictEqual(users.length, 1, 'the administrator step must create exactly one user');
     assert.strictEqual(users[0].username, 'owner');
-    assert.strictEqual(users[0].role, 'admin');
-    assert.strictEqual(users[0].tenant_id, tenants[0].id, 'the owner must belong to the tenant');
+    assert.strictEqual(users[0].role, 'superadmin', 'the account must be a platform administrator');
+    assert.strictEqual(
+      users[0].tenant_id,
+      '*',
+      'the account must live on the wildcard tenant — a scope, not a tenant row',
+    );
     assert.ok(
       bcrypt.compareSync('Owner@123456', users[0].password_hash),
       'the password must be stored as a bcrypt hash',
     );
 
-    // Calling it twice must not create a second tenant.
+    // Calling it twice must not create a second account under the same name.
     const again = await request(port, 'POST', '/api/init/admin', {
       headers: initHeaders,
-      body: { username: 'owner2', password: 'Owner@123456', tenantName: '第二租户' },
+      body: { username: 'owner', password: 'Owner@123456' },
     });
-    assert.strictEqual(again.status, 200, `a second admin must be accepted, got ${again.status}: ${again.raw}`);
-    const tenantsAfter = await querySchema(dbName, 'SELECT id, name FROM tenants');
-    assert.strictEqual(tenantsAfter.length, 1, 'a repeated admin step must not create a second tenant');
     assert.strictEqual(
-      tenantsAfter[0].id,
-      tenants[0].id,
-      'the repeated admin step must reuse the tenant it created',
+      again.status,
+      409,
+      `a repeated administrator step must be refused, got ${again.status}: ${again.raw}`,
+    );
+    const usersAfter = await querySchema(dbName, 'SELECT id FROM users');
+    assert.strictEqual(
+      usersAfter.length,
+      1,
+      'a repeated administrator step must not create a second account',
     );
 
     // --- 6) the seed step hot-reloads the instance ------------------------
@@ -453,28 +463,50 @@ async function main() {
 
     const keys = await querySchema(dbName, 'SELECT id, tenant_id FROM api_keys');
     assert.strictEqual(
-      keys.filter((row) => row.tenant_id === tenants[0].id).length,
+      keys.length,
       0,
-      'the seed step must not create a key for the tenant',
+      'the seed step must not create a key — keys come only from POST /api/v1/api-keys',
     );
 
+    // There is no tenant yet, so there is nothing for the catalogue to
+    // belong to: the seed writes nothing.
     const categories = await querySchema(dbName, 'SELECT id FROM categories');
-    assert.strictEqual(categories.length, 4, 'the seed step must create the four starter categories');
+    assert.strictEqual(
+      categories.length,
+      0,
+      'the seed step must write no category — there is no tenant to write one into',
+    );
     const tags = await querySchema(dbName, 'SELECT id FROM tags');
-    assert.strictEqual(tags.length, 8, 'the seed step must create the eight starter tags');
+    assert.strictEqual(
+      tags.length,
+      0,
+      'the seed step must write no tag — there is no tenant to write one into',
+    );
 
     // The reload happened without a restart: the administrator created on the
     // second page can log in, and the admin API answers them, right now.
     // `bootServer()` boots this module in the same process, and tokens are
     // signed with `getConfig().jwtSecret`, which re-reads `process.env` on
     // every call — so this passing proves the hot load, not a restart.
-    const login = await request(port, 'POST', '/api/v1/auth/login', {
+    //
+    // The account is a **platform administrator**, so it comes through the
+    // platform door. The tenant door refuses it — that refusal is the point
+    // of the two doors.
+    const login = await request(port, 'POST', '/api/v1/auth/platform-login', {
       body: { username: 'owner', password: 'Owner@123456' },
     });
     assert.strictEqual(
       login.status,
       200,
-      `the administrator must be able to log in without a restart, got ${login.status}: ${login.raw}`,
+      `the platform administrator must be able to log in without a restart, got ${login.status}: ${login.raw}`,
+    );
+    const tenantDoor = await request(port, 'POST', '/api/v1/auth/login', {
+      body: { username: 'owner', password: 'Owner@123456' },
+    });
+    assert.strictEqual(
+      tenantDoor.status,
+      403,
+      `the tenant door must refuse a platform administrator, got ${tenantDoor.status}`,
     );
     const assets = await request(port, 'GET', '/api/v1/assets', {
       headers: { Authorization: `Bearer ${login.body.access_token}` },
@@ -542,19 +574,19 @@ async function main() {
       'a restart must find the instance initialized',
     );
 
-    // The boot must not seed a second tenant behind the wizard's back: the
-    // tenant the operator named is the installation's only tenant, and its
-    // owner is the only administrator.
+    // The boot must not seed a tenant behind the wizard's back: a fresh
+    // installation has no tenants, and the platform administrator creates
+    // the first one from the platform console.
     const tenantsAfterRestart = await querySchema(dbName, 'SELECT id, name FROM tenants');
     assert.strictEqual(
       tenantsAfterRestart.length,
-      1,
+      0,
       `the boot must not add a tenant, found: ${tenantsAfterRestart.map((t) => t.name).join(', ')}`,
     );
     const usersAfterRestart = await querySchema(dbName, 'SELECT username FROM users ORDER BY username');
     assert.deepStrictEqual(
       usersAfterRestart.map((row) => row.username),
-      ['owner', 'owner2'],
+      ['owner'],
       'the boot must not seed an administrator into a configured instance',
     );
 
@@ -688,6 +720,15 @@ async function main() {
 
       reloadDb = createDb(createPool(poolConfig));
       const poolBeforeReload = reloadDb.pool;
+
+      // The seed writes into the tenant an installation already has. The
+      // wizard created none — the platform administrator creates the first
+      // one from the platform console — so this makes one, the way that
+      // console does.
+      await reloadDb
+        .prepare('INSERT INTO tenants (id, name, slug, status) VALUES (?, ?, ?, ?)')
+        .run(['reload-tenant', '重载租户', 'reload-tenant', 'active']);
+
       const reload = await reloadConfiguration({ db: reloadDb, envFile: reloadEnvFile });
       assert.deepStrictEqual(reload, { ok: true }, 'the reload must report itself as done');
       assert.notStrictEqual(
@@ -698,6 +739,11 @@ async function main() {
 
       const reloadTenants = await reloadDb.prepare('SELECT id FROM tenants').all();
       assert.ok(reloadTenants.length >= 1, 'the reload must leave a tenant behind');
+      assert.strictEqual(
+        reloadTenants.length,
+        1,
+        'the reload must not add a tenant of its own',
+      );
       const reloadCategories = await reloadDb.prepare('SELECT id FROM categories').all();
       assert.strictEqual(
         reloadCategories.length,
@@ -709,6 +755,14 @@ async function main() {
         reloadTags.length,
         8,
         'the reload must finish the boot by seeding the starter tags',
+      );
+      const reloadCategoryTenants = await reloadDb
+        .prepare('SELECT DISTINCT tenant_id FROM categories')
+        .all();
+      assert.deepStrictEqual(
+        reloadCategoryTenants.map((row) => row.tenant_id),
+        ['reload-tenant'],
+        'the catalogue must belong to the tenant that exists',
       );
 
       // A failure has to reject, not report success: a silent success would

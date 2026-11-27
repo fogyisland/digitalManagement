@@ -296,16 +296,15 @@ async function main() {
     // --- 4) the administrator step is reachable ---------------------------
     //
     // The operator was stuck: the administrator step refused with "The
-    // database step has not run yet" because the tenant was missing, and
-    // the tenant was missing because the database step had not reported
-    // itself as done. The steps are in a knot.
+    // database step has not run yet" because the database step had not
+    // reported itself as done, and the database step did not report itself
+    // as done because it was waiting for a tenant. The steps are in a knot.
     const admin = await request(port, 'POST', '/api/init/admin', {
       headers: INIT_HEADERS,
       body: {
         username: 'resumeadmin',
         password: 'Resume@123456',
         email: 'resume@example.com',
-        tenantName: 'Resume Tenant',
       },
     });
     assert.strictEqual(

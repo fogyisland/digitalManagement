@@ -21,6 +21,8 @@
  *     named or the operator stands in front of it with nothing to do.
  */
 
+const { ALL_TENANTS } = require('./tenant');
+
 /**
  * The accounts that can open a door on this instance.
  *
@@ -61,6 +63,12 @@ function printAccounts(accounts, initToken, port) {
     console.log(
       `    tenant=${account.tenant_id.padEnd(12)}${account.username.padEnd(16)}${account.role}`,
     );
+  }
+  // The wildcard tenant in the list is a scope rather than a tenant row:
+  // a platform administrator belongs to no single tenant. Saying so saves
+  // the operator from wondering where that tenant went.
+  if (accounts.some((account) => account.tenant_id === ALL_TENANTS)) {
+    console.log('    (tenant=* is the platform layer — it is not a tenant)');
   }
 }
 

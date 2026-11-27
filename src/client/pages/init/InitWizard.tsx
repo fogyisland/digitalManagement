@@ -270,8 +270,8 @@ export default function InitWizard(): JSX.Element {
                 style={{ marginTop: tokens.space[5], marginBottom: tokens.space[5] }}
                 items={[
                   { title: '数据库' },
-                  { title: '管理员' },
-                  { title: '种子数据' },
+                  { title: '平台管理员' },
+                  { title: '写入配置' },
                 ]}
               />
 

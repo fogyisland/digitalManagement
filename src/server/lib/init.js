@@ -4,10 +4,9 @@
  * Initialisation state and the `.env` file.
  *
  * A fresh installation has no configuration yet, so the wizard is what turns
- * one into a working instance: it tests the database, creates the
- * administrator and the first tenant, then writes the secrets. Everything
- * that touches the environment file lives here — the routes only decide
- * *when* to call it.
+ * one into a working instance: it tests the database, creates the platform
+ * administrator, then writes the secrets. Everything that touches the
+ * environment file lives here — the routes only decide *when* to call it.
  *
  * The environment file path is configurable (`ENV_FILE`) so the test suite
  * can exercise the wizard without ever writing the developer's real `.env`.
@@ -18,6 +17,7 @@ const path = require('path');
 const crypto = require('crypto');
 
 const { DEV_PLACEHOLDER_SECRET } = require('../config');
+const { SUPERADMIN_ROLE } = require('./tenant');
 
 /**
  * Read a `.env` file into an object.
@@ -250,16 +250,17 @@ function hasConfiguration(envFile) {
  * again — a form for a database that already existed.
  *
  * And the operator could not get past it. The administrator step refuses
- * with "The database step has not run yet" while the tenant is missing, and
- * the tenant was missing because the database step had not reported itself
- * as done. Each step waited for the other.
+ * with "The database step has not run yet" while the database step has not
+ * reported itself as done, and the database step did not report itself as
+ * done because it was waiting for a tenant. Each step waited for the
+ * other.
  *
  * So each step now answers for itself:
  *
  *   - `database` — the schema is written down. The database step's whole
  *     job.
- *   - `admin` — a tenant and an administrator exist. The administrator
- *     step's whole job.
+ *   - `admin` — a platform administrator exists. The administrator step's
+ *     whole job.
  *   - `seed` — there is a signing key. The seed step's whole job.
  *
  * ## And `initialized` asks for all three
@@ -276,6 +277,23 @@ function hasConfiguration(envFile) {
  * So `initialized` asks for an administrator as well. Until there is one,
  * the wizard stays open, and the operator can walk through the
  * administrator step to make one.
+ *
+ * ## And a tenant is not part of the gate
+ *
+ * The gate used to ask for a tenant as well, because the administrator step
+ * created one — so a tenant was the entry point to the whole instance.
+ *
+ * It is not any more. The administrator step makes a **platform
+ * administrator**: a user with the role `superadmin` on the wildcard tenant.
+ * The wildcard is a scope rather than a tenant row, so the account is
+ * usable on an installation that has no tenants — which is exactly the
+ * shape of a fresh one. The first tenant is created from the platform
+ * console, by that administrator, after they sign in.
+ *
+ * So an instance with a signing key and a platform administrator is
+ * **initialized**, tenant or no tenant. Requiring a tenant would leave the
+ * wizard open on an instance that is perfectly usable, and the operator
+ * would be invited to make a second platform administrator.
  *
  * @param {{envFile: string, db?: object}} input
  * @returns {Promise<{initialized: boolean, steps: {database: boolean, admin: boolean, seed: boolean}}>}
@@ -297,44 +315,47 @@ async function initStatus({ envFile, db }) {
   // installation the wizard should be offering to set up again.
   const hasSecret = effectiveSecret(envFile).length > 0;
 
-  let hasTenant = false;
-  let hasAdmin = false;
+  let hasPlatformAdmin = false;
   if (db) {
     try {
-      const tenants = await db.prepare('SELECT COUNT(*) AS c FROM tenants').get();
-      hasTenant = Number(tenants.c) > 0;
+      // The platform administrator: a user with the role `superadmin`. It
+      // lives on the wildcard tenant, which is a scope and not a tenant
+      // row — so an installation with **no tenants at all** can still have
+      // one, and can still be initialized.
+      //
       // The wizard predates any credential: it counts across every tenant
       // on purpose, because it is the step that creates the first one.
       // tenant-lint: allow the wizard runs before any credential exists
       const admins = await db
-        .prepare("SELECT COUNT(*) AS c FROM users WHERE role = 'admin'")
-        .get();
-      hasAdmin = Number(admins.c) > 0;
+        .prepare('SELECT COUNT(*) AS c FROM users WHERE role = ?')
+        .get(SUPERADMIN_ROLE);
+      hasPlatformAdmin = Number(admins.c) > 0;
     } catch (error) {
       // The schema does not exist yet.
-      hasTenant = false;
-      hasAdmin = false;
+      hasPlatformAdmin = false;
     }
   }
 
   return {
-    // An instance is finished when it has a signing key, a tenant **and an
+    // An instance is finished when it has a signing key **and a platform
     // administrator**. The administrator used to be the last thing missing:
     // the seed created one whenever the tenant had no users, so a tenant
     // implied an administrator.
     //
     // The seed does not create accounts any more — the wizard does, with the
-    // password the operator chooses. So a tenant can exist without an
-    // administrator: a boot that skipped the wizard, or a wizard that got
-    // as far as the tenant and no further. And such an instance is a locked
-    // door: it has a database and a signing key, and no way in.
+    // password the operator chooses. So an instance can have a database and
+    // a signing key and no way in. That is a locked door: the wizard's
+    // administrator step is the only way out of it, so the wizard has to
+    // stay open until it has been used.
     //
-    // So the gate asks for all three. Without an administrator the wizard
-    // stays open, which is the only way to make one.
-    initialized: hasSecret && hasTenant && hasAdmin,
+    // A **tenant** is not part of the gate. The wizard's administrator is a
+    // platform administrator — a superadmin on the wildcard tenant — and it
+    // needs no tenant to exist. The first tenant is created from the
+    // platform console afterwards.
+    initialized: hasSecret && hasPlatformAdmin,
     steps: {
       database: hasDatabase,
-      admin: hasTenant && hasAdmin,
+      admin: hasPlatformAdmin,
       seed: hasSecret,
     },
   };

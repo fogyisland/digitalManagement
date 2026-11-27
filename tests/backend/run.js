@@ -67,6 +67,10 @@ const SUITES = [
   // database step has run, nothing points anywhere — and the step used to
   // connect anyway, answering 500 or creating a schema named "undefined".
   'init-seed-guard.test.js',
+  // A fresh installation has **no tenant** — the wizard makes a platform
+  // administrator (a superadmin on the wildcard tenant) and nothing else.
+  // The first tenant is created from the platform console, by that account.
+  'platform-admin.test.js',
   // The project ships a public signing key so a fresh checkout boots. It is
   // in the repository, so an instance that keeps it signs tokens anybody can
   // forge — the wizard has to replace it, and the status it shows has to
@@ -92,6 +96,10 @@ const SUITES = [
   // with a door anybody could open. The setup wizard makes the account now,
   // and a boot with no administrator has to say where to make one.
   'seed-admin.test.js',
+  // The standalone `npm run seed` script: it used to call the sample-asset
+  // helper without a tenant, so on an installation with no tenant it wrote
+  // rows that belonged to nobody — and said it had generated them anyway.
+  'seed-script.test.js',
   // The delivery door is the one an external system uses, and it read the
   // seed with a different parser than every other door: a fractional seed
   // lost its fraction and junk became a number.

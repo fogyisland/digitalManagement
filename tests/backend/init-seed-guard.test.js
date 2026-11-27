@@ -209,7 +209,7 @@ async function main() {
     // run first, in the same words.
     const administered = await request(port, 'POST', '/api/init/admin', {
       headers: { 'X-Init-Token': INIT_TOKEN },
-      body: { username: 'owner', password: 'Owner@123456', tenantName: '第一租户' },
+      body: { username: 'owner', password: 'Owner@123456' },
     });
     assert.strictEqual(
       administered.status,

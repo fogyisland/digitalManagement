@@ -10,6 +10,14 @@
  * the link at the bottom of this page. A platform administrator signs in
  * there, and lands on the platform console rather than inside a tenant.
  *
+ * ## The empty directory
+ *
+ * A fresh installation has **no tenant**: the platform administrator creates
+ * the first one from the platform console. So the directory can come back
+ * empty, and this page has to say so rather than showing a select with
+ * nothing in it and a form that cannot be submitted. The way in is then the
+ * platform door, and the page says that.
+ *
  * Design tokens only — no legacy classes, no raw colours.
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -75,6 +83,17 @@ export default function Login(): JSX.Element {
       })),
     [directory],
   );
+
+  /**
+   * Whether the directory came back empty.
+   *
+   * That is the normal state of a fresh installation: it has no tenant, and
+   * the platform administrator creates the first one. The tenant door has
+   * nothing to offer, so the page points at the platform door instead of
+   * offering a select with nothing in it.
+   */
+  const directoryIsEmpty =
+    !directoryLoading && directoryError === null && directory.length === 0;
 
   const onFinish = async (values: LoginValues): Promise<void> => {
     setLoading(true);
@@ -229,6 +248,38 @@ export default function Login(): JSX.Element {
           </div>
         )}
 
+        {directoryIsEmpty && (
+          <div
+            role="status"
+            style={{
+              display: 'flex',
+              alignItems: 'flex-start',
+              gap: tokens.space[3],
+              marginBottom: tokens.space[4],
+              padding: `${tokens.space[3]} ${tokens.space[4]}`,
+              borderRadius: tokens.radius.md,
+              border: `1px solid ${tokens.color.border}`,
+              background: tokens.color.surfaceSunken,
+              color: tokens.color.text,
+              fontSize: tokens.fontSize.sm,
+              lineHeight: 1.6,
+            }}
+          >
+            <BankOutlined
+              style={{ color: tokens.color.accent, marginTop: tokens.space[1] }}
+            />
+            <div>
+              <div style={{ fontWeight: tokens.fontWeight.medium, marginBottom: tokens.space[1] }}>
+                这个实例还没有租户
+              </div>
+              <div style={{ color: tokens.color.textMuted }}>
+                租户由平台管理员创建。第一次使用时，请用页面底部的「平台管理登录」进入平台层，
+                在那里创建第一个租户，之后租户账号就能从这里登录了。
+              </div>
+            </div>
+          </div>
+        )}
+
         <Form<LoginValues>
           form={form}
           layout="vertical"
@@ -244,21 +295,29 @@ export default function Login(): JSX.Element {
             }
             extra={
               <span style={{ color: tokens.color.textMuted, fontSize: tokens.fontSize.xs }}>
-                你要进入哪个租户 · 平台管理员请用页面底部的「平台管理登录」
+                {directoryIsEmpty
+                  ? '还没有租户可以选'
+                  : '你要进入哪个租户 · 平台管理员请用页面底部的「平台管理登录」'}
               </span>
             }
             rules={
-              directoryError
+              directoryError || directoryIsEmpty
                 ? []
                 : [{ required: true, message: '请选择要登录的租户' }]
             }
           >
             <Select
-              placeholder={directoryLoading ? '正在读取租户…' : '选择要登录的租户'}
+              placeholder={
+                directoryLoading
+                  ? '正在读取租户…'
+                  : directoryIsEmpty
+                    ? '还没有租户'
+                    : '选择要登录的租户'
+              }
               showSearch
               optionFilterProp="label"
               loading={directoryLoading}
-              disabled={directoryError !== null}
+              disabled={directoryError !== null || directoryIsEmpty}
               options={tenantOptions}
               suffixIcon={<BankOutlined style={{ color: tokens.color.textMuted }} />}
               optionRender={(option) => (

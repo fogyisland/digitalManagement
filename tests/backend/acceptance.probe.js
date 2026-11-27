@@ -7,8 +7,9 @@
  * path (the contract runtime checks). What is *not* proven end to end is:
  *
  *   - criterion 2: an empty database walks the whole `/init` flow, the
- *     server hot-loads, the login works immediately and the **sample
- *     assets** are there;
+ *     server hot-loads, the platform administrator signs in at the platform
+ *     door, creates the **first tenant** from the platform console, and the
+ *     **sample assets** are there;
  *   - criterion 4: the ComfyUI door files an asset that
  *     `GET /jobs/by-comfyui/{job_id}` finds — driven through the actual
  *     Python client's request shape, not a hand-written fetch.
@@ -255,12 +256,12 @@ async function runWizard() {
 
   const adminPassword = 'Acceptance-Owner-2026';
   const admin = await postJson('/api/init/admin', {
-    tenantName: '验收租户',
     username: 'owner',
     password: adminPassword,
   }, initHeaders);
   assert.equal(admin.status, 200, `the admin step must answer 200: ${JSON.stringify(admin.body)}`);
-  console.log('[criterion 2] the admin step creates the tenant and its owner');
+  assert.equal(admin.body.tenant_id, '*', 'the wizard must make a platform administrator, on no tenant');
+  console.log('[criterion 2] the admin step creates the platform administrator');
 
   const seed = await postJson('/api/init/seed', {}, initHeaders);
   assert.equal(seed.status, 200, `the seed step must answer 200: ${JSON.stringify(seed.body)}`);
@@ -304,7 +305,9 @@ async function main() {
     assert.equal(afterWizard.body.initialized, true, 'the hot reload must find the instance initialized right away');
     console.log('[criterion 2] the instance reports itself initialized without a restart');
 
-    const login = await postJson('/api/v1/auth/login', {
+    // The account is a **platform administrator**, so it comes through the
+    // platform door — the tenant door refuses one outright.
+    const login = await postJson('/api/v1/auth/platform-login', {
       username: 'owner',
       password: adminPassword,
     });
@@ -312,20 +315,46 @@ async function main() {
     const token = login.body.access_token;
     console.log('[criterion 2] the owner logs in without a restart');
 
+    // A fresh installation has **no tenant**: the platform administrator
+    // creates the first one from the platform console. The sample assets
+    // belong to a tenant, so they are written when that tenant exists.
+    const tenant = await postJson('/api/v1/tenants', {
+      name: '验收租户',
+      slug: 'acceptance-tenant',
+    }, { authorization: `Bearer ${token}` });
+    assert.equal(tenant.status, 201, `creating the first tenant must answer 201: ${JSON.stringify(tenant.body)}`);
+    const tenantId = tenant.body.id;
+    console.log('[criterion 2] the platform administrator creates the first tenant');
+
+    // The catalogue comes with the tenant: four categories and eight tags.
+    const catalogue = await call('/api/v1/categories', {
+      headers: { authorization: `Bearer ${token}`, 'x-tenant': tenantId },
+    });
+    assert.equal(catalogue.status, 200, `the category list must answer 200: ${JSON.stringify(catalogue.body)}`);
+    assert.equal(catalogue.body.length, 4, `the new tenant must get the four starter categories, got ${catalogue.body.length}`);
+    console.log('[criterion 2] the new tenant gets the starter catalogue');
+
     const list = await call('/api/v1/assets?page_size=200', {
-      headers: { authorization: `Bearer ${token}` },
+      headers: { authorization: `Bearer ${token}`, 'x-tenant': tenantId },
     });
     assert.equal(list.status, 200, `the asset list must answer 200: ${JSON.stringify(list.body)}`);
     const assets = Array.isArray(list.body.items) ? list.body.items : [];
-    assert.ok(assets.length > 0, 'the seeded instance must show the sample assets');
-    console.log(`[criterion 2] the library shows ${assets.length} sample asset(s)`);
+    assert.equal(
+      assets.length,
+      0,
+      'a tenant that was just created has no sample assets yet — they are a first-boot thing',
+    );
+    console.log('[criterion 2] the new tenant starts empty');
 
     // The wizard handed out no key: one is requested the way an operator
     // would, through the admin API — exactly what the 集成 page does.
+    //
+    // A platform administrator's write has to name the tenant it lands in
+    // (`X-Tenant`), so the key belongs to the tenant that was created.
     const apiKeyResponse = await postJson('/api/v1/api-keys', {
       name: 'Acceptance Key',
       scopes: 'read,upload,delete',
-    }, { authorization: `Bearer ${token}` });
+    }, { authorization: `Bearer ${token}`, 'x-tenant': tenantId });
     assert.equal(
       apiKeyResponse.status,
       201,
@@ -345,6 +374,17 @@ async function main() {
     assert.equal(afterRestart.body.initialized, true, 'a restart must find the instance initialized');
     console.log('[criterion 2] a restart finds the instance initialized');
 
+    // The restart is also where the sample assets appear: the seed writes
+    // them into the tenant the installation already has, and this boot
+    // found one.
+    const afterBoot = await call('/api/v1/assets?page_size=200', {
+      headers: { authorization: `Bearer ${token}`, 'x-tenant': tenantId },
+    });
+    assert.equal(afterBoot.status, 200, `the asset list must answer 200: ${JSON.stringify(afterBoot.body)}`);
+    const sampleAssets = Array.isArray(afterBoot.body.items) ? afterBoot.body.items : [];
+    assert.ok(sampleAssets.length > 0, 'the seeded instance must show the sample assets');
+    console.log(`[criterion 2] the library shows ${sampleAssets.length} sample asset(s)`);
+
     /* ---------------------------------------------------------------------
      * Criterion 3 — an external system pushes an image with the API key.
      * ------------------------------------------------------------------- */
@@ -359,7 +399,7 @@ async function main() {
     console.log('[criterion 3] the API key pushed an image into the library');
 
     const afterPush = await call('/api/v1/assets?page_size=200', {
-      headers: { authorization: `Bearer ${token}` },
+      headers: { authorization: `Bearer ${token}`, 'x-tenant': tenantId },
     });
     assert.equal(afterPush.status, 200, `the asset list after the push must answer 200: ${JSON.stringify(afterPush.body).slice(0, 400)}`);
     const afterPushItems = afterPush.body.items || [];
@@ -391,7 +431,7 @@ async function main() {
     console.log('[criterion 4] the ComfyUI door filed the asset');
 
     const found = await call(`/api/v1/jobs/by-comfyui/${jobId}`, {
-      headers: { authorization: `Bearer ${token}` },
+      headers: { authorization: `Bearer ${token}`, 'x-tenant': tenantId },
     });
     assert.equal(found.status, 200, `the job lookup must answer 200: ${JSON.stringify(found.body)}`);
     assert.equal(found.body.id, comfyAsset.id, 'the lookup must find the asset the door created');

@@ -12,9 +12,15 @@
  * that prefix. Contract (mirrored by `src/client/pages/init/initApi.ts`):
  *   GET  /status       -> { initialized, steps }
  *   POST /database     {host, port, user, password, database} -> { ok, database }
- *   POST /admin        {username, password, email?, tenantName} -> { ok, tenant_id, user_id }
+ *   POST /admin        {username, password, email?} -> { ok, tenant_id, user_id }
  *   POST /seed         -> { ok, jwt_secret_written }
  *   GET  /env-preview  -> { content }   (secrets masked)
+ *
+ * The administrator step creates a **platform administrator** — a user with
+ * the role `superadmin` on the wildcard tenant — and **no tenant**. A fresh
+ * installation has no tenants: the first one is created from the platform
+ * console, by that administrator, after they sign in. The wildcard tenant is
+ * a scope rather than a tenant row, so the account needs no tenant to exist.
  *
  * The seed step is the one that ends the wizard: it seeds the catalogue,
  * hot-reloads the running application onto the configured database, and only
@@ -37,7 +43,7 @@ const mysql = require('mysql2/promise');
 const { getConfig, DEV_PLACEHOLDER_SECRET } = require('../config');
 const { initSchema } = require('../lib/schema');
 const { seedDatabase } = require('../lib/seed');
-const { slugify } = require('../lib/util');
+const { ALL_TENANTS, SUPERADMIN_ROLE } = require('../lib/tenant');
 const { asyncHandler } = require('../lib/http');
 const {
   readEnvFile,
@@ -272,15 +278,13 @@ function createInitRouter({ db, checkToken, reload }) {
     return res.json({ ok: true, database });
   }));
 
-  // --- step 2: the administrator and the first tenant ------------------------
+  // --- step 2: the platform administrator -----------------------------------
   router.post('/admin', asyncHandler(async (req, res) => {
     const body = req.body || {};
     const username = String(body.username || '').trim();
     const password = String(body.password || '');
     const email = body.email ? String(body.email).trim() : null;
-    const tenantName = String(body.tenantName || '').trim();
     if (!username) return res.status(400).json({ detail: 'username required' });
-    if (!tenantName) return res.status(400).json({ detail: 'tenantName required' });
     if (!isStrongPassword(password)) {
       return res.status(400).json({
         detail: `password must be at least ${MIN_PASSWORD_LENGTH} characters and contain letters and digits`,
@@ -297,27 +301,28 @@ function createInitRouter({ db, checkToken, reload }) {
     const wizardDb = await connect(settings);
 
     try {
-      // The tenant: reuse the one an upgraded installation already has, or
-      // create the first one.
-      const existing = await wizardDb.prepare('SELECT id FROM tenants ORDER BY created_at ASC LIMIT 1').get();
-      let tenantId;
-      if (existing) {
-        tenantId = existing.id;
-        await wizardDb
-          .prepare('UPDATE tenants SET name = ?, slug = ? WHERE id = ?')
-          .run(tenantName, slugify(tenantName), tenantId);
-      } else {
-        tenantId = nanoid();
-        await wizardDb
-          .prepare('INSERT INTO tenants (id, name, slug, status) VALUES (?, ?, ?, ?)')
-          .run(tenantId, tenantName, slugify(tenantName), 'active');
-      }
-
+      // The account is a **platform administrator**: it lives on the wildcard
+      // tenant and it may act across every tenant.
+      //
+      // It needs no tenant row. The wildcard is a scope, not a tenant — a
+      // superadmin resolves to it (`resolveTenantFromUser`), so the account
+      // is usable on an installation that has no tenants at all. And an
+      // installation that has no tenants is the normal shape: the first
+      // tenant is created from the platform console, by this account, after
+      // they sign in.
+      //
+      // It used to be a tenant administrator in a tenant this step created
+      // or reused. That made a tenant the entry point — an operator who
+      // wanted the platform layer had to invent a tenant first, and the
+      // tenant that appeared was then the one that owned the catalogue, the
+      // sample assets and the first administrator. A tenant administrator
+      // cannot reach the platform console either, so the operator had to go
+      // and make a second account somewhere else.
       const taken = await wizardDb
         .prepare('SELECT id FROM users WHERE tenant_id = ? AND username = ?')
-        .get(tenantId, username);
+        .get(ALL_TENANTS, username);
       if (taken) {
-        return res.status(409).json({ detail: 'That username is taken in this tenant' });
+        return res.status(409).json({ detail: 'That username is taken' });
       }
 
       const userId = nanoid();
@@ -325,9 +330,9 @@ function createInitRouter({ db, checkToken, reload }) {
         .prepare(
           'INSERT INTO users (id, tenant_id, username, email, password_hash, role, is_active) VALUES (?, ?, ?, ?, ?, ?, 1)',
         )
-        .run(userId, tenantId, username, email, bcrypt.hashSync(password, 10), 'admin');
+        .run(userId, ALL_TENANTS, username, email, bcrypt.hashSync(password, 10), SUPERADMIN_ROLE);
 
-      return res.json({ ok: true, tenant_id: tenantId, user_id: userId });
+      return res.json({ ok: true, tenant_id: ALL_TENANTS, user_id: userId });
     } finally {
       await wizardDb.pool.end().catch(() => {});
     }
@@ -380,19 +385,36 @@ function createInitRouter({ db, checkToken, reload }) {
 
     try {
       await initSchema(wizardDb);
-      const firstTenant = await wizardDb
-        .prepare('SELECT id FROM tenants ORDER BY created_at ASC LIMIT 1')
-        .get();
-      if (!firstTenant) {
+      // The seed writes into a tenant: the catalogue, the sample assets, the
+      // rows that hang off them. A fresh installation has **no tenant** — the
+      // platform administrator creates the first one from the platform
+      // console, after they sign in. So there is nothing to seed yet, and
+      // the seed step says so instead of making a tenant nobody asked for.
+      //
+      // The administrator step has to have run before this one: it is what
+      // makes the platform administrator, and without that account there is
+      // nobody who can create the first tenant.
+      const platformAdmin = await wizardDb
+        .prepare('SELECT id FROM users WHERE role = ? AND tenant_id = ? LIMIT 1')
+        .get(SUPERADMIN_ROLE, ALL_TENANTS);
+      if (!platformAdmin) {
         const error = new Error('The administrator step has not run yet');
         error.status = 400;
         throw error;
       }
-      await seedDatabase(
-        wizardDb,
-        process.env.STORAGE_DIR || getConfig().storageDir,
-        { tenantId: firstTenant.id },
-      );
+
+      const firstTenant = await wizardDb
+        .prepare('SELECT id FROM tenants ORDER BY created_at ASC LIMIT 1')
+        .get();
+      if (firstTenant) {
+        await seedDatabase(
+          wizardDb,
+          process.env.STORAGE_DIR || getConfig().storageDir,
+          { tenantId: firstTenant.id },
+        );
+      } else {
+        console.log('[init] no tenant yet — the catalogue is written when the first tenant is created');
+      }
     } finally {
       await wizardDb.pool.end().catch(() => {});
     }

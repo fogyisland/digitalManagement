@@ -3,9 +3,15 @@
 /**
  * First-boot seeding.
  *
- * A fresh installation needs a tenant to hang everything from, the starter
- * categories and tags, and (unless it is turned off) a handful of sample
- * images so the library is not empty on the first visit.
+ * A fresh installation has **no tenant**: the platform administrator creates
+ * the first one from the platform console, after they sign in. So the seed
+ * has no tenant of its own to write into.
+ *
+ * It therefore seeds **the tenant that already exists**, and only that one:
+ * the starter categories and tags, and (unless it is turned off) a handful
+ * of sample images so the library is not empty on the first visit. An
+ * installation with no tenant gets nothing written — the catalogue belongs
+ * to a tenant, and there is none yet.
  *
  * It does **not** create an account. That is the setup wizard's job: the
  * wizard asks the operator for the password, and an account nobody chose is
@@ -25,7 +31,6 @@ const path = require('path');
 const crypto = require('crypto');
 const { nanoid } = require('nanoid');
 const { getConfig } = require('../config');
-const { DEFAULT_TENANT_ID } = require('./tenant-schema');
 
 /**
  * Seed the minimum data a fresh installation needs to be usable.
@@ -37,21 +42,23 @@ const { DEFAULT_TENANT_ID } = require('./tenant-schema');
  *   them itself so it can wait for them instead of letting them finish in
  *   the background. `tenantId` names the tenant the seed data belongs to;
  *   it defaults to the tenant an upgraded installation lands in.
- * @returns {Promise<{tenantId: string}>}
+ * @returns {Promise<{tenantId: string|null, seeded: boolean}>}
+ *   `tenantId` is `null` and `seeded` is `false` when there was no tenant
+ *   to write into.
  */
 async function seedDatabase(db, storageDir, options = {}) {
   const tenantId = options.tenantId || (await resolveSeedTenant(db));
 
-  // The tenant must exist before any row is written, because every business
-  // table's `tenant_id` points at it.
-  const tenantCount = await db
-    .prepare('SELECT COUNT(*) AS c FROM tenants WHERE id = ?')
-    .get([tenantId]);
-  if (tenantCount.c === 0) {
-    await db
-      .prepare('INSERT INTO tenants (id, name, slug, status) VALUES (?, ?, ?, ?)')
-      .run([tenantId, '默认租户', tenantId, 'active']);
-    console.log('[seed] default tenant created');
+  // No tenant, nothing to seed.
+  //
+  // The seed used to make a `default` tenant when there was none, so a
+  // fresh installation came up with a tenant nobody asked for — one that
+  // owned the catalogue, the sample assets and the first administrator. The
+  // first tenant is the platform administrator's to create, from the
+  // platform console; the seed does not get ahead of them.
+  if (!tenantId) {
+    console.log('[seed] no tenant yet — nothing to seed');
+    return { tenantId: null, seeded: false };
   }
 
   // Every block below is scoped to the tenant, and writes the tenant
@@ -78,24 +85,24 @@ async function seedDatabase(db, storageDir, options = {}) {
     });
   }
 
-  return { tenantId };
+  return { tenantId, seeded: true };
 }
 
 /**
  * Which tenant the seed writes into when the caller did not name one.
  *
- * On an upgraded installation that is the migration's `default` tenant. On
- * one the setup wizard created, it is the tenant the operator named — the
- * boot must seed *that* tenant, not add a second one beside it.
+ * It is the tenant an upgraded installation already has — the first one,
+ * by age. When there is none, the answer is `null`: the seed does not make
+ * a tenant, and there is nothing for it to write into.
  *
  * @param {object} db
- * @returns {Promise<string>}
+ * @returns {Promise<string|null>}
  */
 async function resolveSeedTenant(db) {
   const existing = await db
     .prepare('SELECT id FROM tenants ORDER BY created_at ASC LIMIT 1')
     .get();
-  return existing ? existing.id : DEFAULT_TENANT_ID;
+  return existing ? existing.id : null;
 }
 
 /**
@@ -197,10 +204,10 @@ function renderSampleSvg(def, index) {
  *
  * @param {object} db
  * @param {string} storageDir
- * @param {string} [tenantId] the tenant the samples belong to
+ * @param {string} tenantId the tenant the samples belong to
  * @returns {Promise<void>}
  */
-async function seedSampleAssets(db, storageDir, tenantId = DEFAULT_TENANT_ID) {
+async function seedSampleAssets(db, storageDir, tenantId) {
   try {
     const sharp = require('sharp');
     const categories = await db
@@ -259,4 +266,4 @@ async function seedSampleAssets(db, storageDir, tenantId = DEFAULT_TENANT_ID) {
   }
 }
 
-module.exports = { seedDatabase, seedSampleAssets, SAMPLE_DEFS };
+module.exports = { seedDatabase, seedCatalogue, seedSampleAssets, SAMPLE_DEFS };

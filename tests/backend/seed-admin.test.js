@@ -316,6 +316,10 @@ async function main() {
 
       // And the way out really is open: the wizard's administrator step
       // creates the account, on this very instance.
+      //
+      // The account is a **platform administrator** — a superadmin on the
+      // wildcard tenant. It needs no tenant to exist, so it works on an
+      // instance whose only tenant is the one the seed made.
       const created = await fetch(`http://127.0.0.1:${port}/api/init/admin`, {
         method: 'POST',
         headers: {
@@ -325,12 +329,16 @@ async function main() {
         body: JSON.stringify({
           username: 'made-by-wizard',
           password: 'Wizard@123456',
-          tenantName: '种子租户',
         }),
       });
       report(
         'the wizard can make the administrator on this instance',
         created.status === 200,
+      );
+      const createdBody = await created.json();
+      report(
+        'the wizard made a platform administrator on the wildcard tenant',
+        createdBody.tenant_id === '*',
       );
     } finally {
       empty.child.kill();

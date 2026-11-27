@@ -121,13 +121,26 @@ async function main() {
     // table is empty, so this never duplicates anything. The **account** is
     // not seeded — an account is the setup wizard's job, and the wizard
     // asks the operator for the password.
-    await seedDatabase(db, config.storageDir, { skipSamples: true });
+    //
+    // The result says which tenant the seed wrote into — and `null` when
+    // there was no tenant to write into. A fresh installation has none:
+    // the first tenant is the platform administrator's to create, from the
+    // platform console.
+    const seeded = await seedDatabase(db, config.storageDir, { skipSamples: true });
 
     const assetCount = await db.prepare('SELECT COUNT(*) AS c FROM assets').get();
     if (assetCount.c === 0) {
       if (config.seedSampleAssets) {
-        await seedSampleAssets(db, config.storageDir);
-        console.log('[seed] sample assets generated');
+        if (!seeded.tenantId) {
+          // There is no tenant to put the samples in. Writing them with an
+          // empty tenant would make rows nobody can read, so this says so
+          // rather than failing quietly.
+          console.log('[seed] sample assets skipped — there is no tenant yet');
+          console.log('[seed] create a tenant from the platform console, then run this again');
+        } else {
+          await seedSampleAssets(db, config.storageDir, seeded.tenantId);
+          console.log('[seed] sample assets generated');
+        }
       } else {
         console.log('[seed] sample assets skipped (set SEED_SAMPLE_ASSETS=1 to generate them)');
       }

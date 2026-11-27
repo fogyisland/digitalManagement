@@ -306,10 +306,10 @@ async function main() {
       `the database step expected 200, got ${databaseStep.status}: ${databaseStep.raw}`,
     );
 
-    // The administrator step, so a tenant exists.
+    // The administrator step, so a platform administrator exists.
     const adminStep = await request(port, 'POST', '/api/init/admin', {
       headers: initHeaders,
-      body: { username: 'owner', password: 'Owner@123456', tenantName: '占位符租户' },
+      body: { username: 'owner', password: 'Owner@123456' },
     });
     assert.strictEqual(
       adminStep.status,
