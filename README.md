@@ -368,9 +368,13 @@ curl -X POST http://localhost:8000/mcp \
 
 | 角色 | 令牌能拿到的工具 |
 | --- | --- |
-| `viewer` | 读：`list_assets`、`get_asset`、`list_categories`、`list_tags`、`get_library_stats` |
-| `editor` | 读 + 写：再加 `upload_asset`、`update_asset` |
-| `admin` / `superadmin` | 读 + 写 + 删：再加 `delete_asset` |
+| `viewer` | 读：`list_assets`、`get_asset`、`get_asset_workflow`、`list_categories`、`list_tags`、`get_library_stats` |
+| `editor` | 读 + 写：再加 `upload_asset`、`update_asset`、`create_category`、`update_category`、`create_tag`、`update_tag` |
+| `admin` / `superadmin` | 读 + 写 + 删：再加 `delete_asset`、`restore_asset`、`delete_category`、`delete_tag` |
+
+分类和标签的写入走的是和 HTTP 那扇门**同一套规则**：名字是身份（slug 唯一，重了要报错），删之前先把引用摘干净（删分类会先把资产和子分类的引用置空，删标签会先删 `asset_tags` 关联），改动都会写进审计轨迹（`category.*` 和 `tag.*`）。产出流程的读取（`get_asset_workflow`）和 HTTP 的 `GET /api/v1/assets/:id/workflow` 是同一个动作。
+
+工具清单是**服务端的一份声明**，接口页面和 `/api/v1/mcp/tools` 都从它出——所以清单不会承诺一个并不存在的工具，也不会藏起一个已经存在的工具。
 
 平台管理员的令牌默认覆盖所有租户，用 `X-Tenant` 收窄到某一个——和它在界面里做的事是同一条规则。
 
