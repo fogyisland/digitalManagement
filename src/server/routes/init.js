@@ -335,6 +335,17 @@ function createInitRouter({ db, checkToken, reload }) {
 
   // --- step 3: the seed, the hot reload and the secret -----------------------
   router.post('/seed', asyncHandler(async (_req, res) => {
+    // The seed writes to the database the wizard is pointed at, so it needs
+    // one. The `/database` step is what names it — without that step there is
+    // no schema to seed, and the step has to say so rather than crash on a
+    // missing name.
+    //
+    // The check lives here, in the route, rather than inside `runSeed`,
+    // because `runSeed` has no way to answer: it is the one doing the
+    // connecting. The `/admin` step above guards the same way.
+    if (!wizardDatabaseSettings()) {
+      return res.status(400).json({ detail: 'The database step has not run yet' });
+    }
     if (!seedInFlight) {
       seedInFlight = runSeed().finally(() => {
         seedInFlight = null;
@@ -355,6 +366,15 @@ function createInitRouter({ db, checkToken, reload }) {
   async function runSeed() {
     const envFile = envFileOf();
     const settings = wizardDatabaseSettings();
+    if (!settings) {
+      // The route above checks this too, but `runSeed` is what actually
+      // connects — and `connect(null)` would fail deep inside the pool with
+      // a message about a property of null. The wizard's own wording is the
+      // useful one: the step that is missing is named.
+      const error = new Error('The database step has not run yet');
+      error.status = 400;
+      throw error;
+    }
     const { connect } = require('../lib/db');
     const wizardDb = await connect(settings);
 

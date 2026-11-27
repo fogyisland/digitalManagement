@@ -63,6 +63,10 @@ const SUITES = [
   // by the administrator step, one step later. Each step waits for the
   // other, and the operator is stuck.
   'init-resume.test.js',
+  // The seed step writes to the database the wizard is pointed at. Before the
+  // database step has run, nothing points anywhere — and the step used to
+  // connect anyway, answering 500 or creating a schema named "undefined".
+  'init-seed-guard.test.js',
   // The project ships a public signing key so a fresh checkout boots. It is
   // in the repository, so an instance that keeps it signs tokens anybody can
   // forge — the wizard has to replace it, and the status it shows has to
