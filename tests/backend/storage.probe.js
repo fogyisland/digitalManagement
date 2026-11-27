@@ -68,7 +68,11 @@ async function dropSchema(schema) {
  * server's own database handle — it opens its own connection, the same way
  * an outside tool would.
  *
- * @returns {Promise<object>} a `db.prepare(...)` handle
+ * The pool has to be closed explicitly. A live socket keeps the event loop
+ * busy, so a pool that is left open keeps the process alive after the last
+ * statement — and the suite waits for the process to leave.
+ *
+ * @returns {Promise<{db: object, close: () => Promise<void>}>}
  */
 async function openProbeDb() {
   const { createPool, createDb } = require('../../src/server/lib/db');
@@ -80,12 +84,10 @@ async function openProbeDb() {
     dbName: SCHEMA,
   });
   const db = createDb(pool);
-  // The handle has to stay open while the caller uses it, and the probe
-  // ends right after — so the pool is closed when the process leaves.
-  process.on('exit', () => {
-    pool.end().catch(() => {});
-  });
-  return db;
+  return {
+    db,
+    close: () => pool.end(),
+  };
 }
 
 /**
@@ -188,13 +190,14 @@ async function main() {
   child.stdout.on('data', (chunk) => process.stdout.write(`[backend] ${chunk}`));
   child.stderr.on('data', (chunk) => process.stdout.write(`[backend] ${chunk}`));
 
+  const probeDb = await openProbeDb();
   try {
     await waitForHealth(port);
 
     // The seed creates the catalogue, not an account — so the booted
     // instance has no way in until somebody asks for one. The probe makes
     // its own administrator, the way the setup wizard does.
-    await createTestAdministrator(await openProbeDb());
+    await createTestAdministrator(probeDb.db);
 
     // Log in as the administrator and upload one file.
     const login = await call('/api/v1/auth/login', {
@@ -265,6 +268,9 @@ async function main() {
         setTimeout(resolve, 3000);
       });
     }
+    // The probe's own connection goes before the schema does — a pool that
+    // is still open holds the schema, and the drop would wait for it.
+    await probeDb.close();
     await dropSchema(SCHEMA);
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
