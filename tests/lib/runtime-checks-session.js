@@ -11,11 +11,8 @@
  */
 
 import assert from 'node:assert/strict';
-import { expectStatus, rawRequest } from './runtime.js';
+import { ADMIN_PASSWORD, ADMIN_USERNAME, expectStatus, rawRequest } from './runtime.js';
 
-/** The account the backend seeds on first boot. */
-const ADMIN_USERNAME = 'admin';
-const ADMIN_PASSWORD = 'Admin@123456';
 
 /**
  * @typedef {import('./runtime-checks.js').RuntimeCheck} RuntimeCheck

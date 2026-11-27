@@ -117,8 +117,10 @@ async function main() {
       console.log(`[seed] removed ${removed.rows} asset row(s) and ${removed.files + cleared} file(s)`);
     }
 
-    // The basic rows (admin, categories, tags) are inserted
-    // only when their table is empty, so this never duplicates anything.
+    // The catalogue rows (categories, tags) are inserted only when their
+    // table is empty, so this never duplicates anything. The **account** is
+    // not seeded — an account is the setup wizard's job, and the wizard
+    // asks the operator for the password.
     await seedDatabase(db, config.storageDir, { skipSamples: true });
 
     const assetCount = await db.prepare('SELECT COUNT(*) AS c FROM assets').get();

@@ -3,11 +3,15 @@
 /**
  * First-boot seeding.
  *
- * A fresh installation needs a tenant to hang everything from, an
- * administrator to log in as, the starter categories and tags, and (unless
- * it is turned off) a handful of sample images so the library is not empty
- * on the first visit. API keys are not seeded: the only source of one is
- * `POST /api/v1/api-keys`, so nothing hands out a secret nobody asked for.
+ * A fresh installation needs a tenant to hang everything from, the starter
+ * categories and tags, and (unless it is turned off) a handful of sample
+ * images so the library is not empty on the first visit.
+ *
+ * It does **not** create an account. That is the setup wizard's job: the
+ * wizard asks the operator for the password, and an account nobody chose is
+ * not an account worth having. API keys are not seeded either — the only
+ * source of one is `POST /api/v1/api-keys`, so nothing hands out a secret
+ * nobody asked for.
  *
  * Nothing here overwrites existing data. Every block checks its own table
  * first, so restarting the server never duplicates or resets anything.
@@ -19,19 +23,9 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const bcrypt = require('bcryptjs');
 const { nanoid } = require('nanoid');
 const { getConfig } = require('../config');
 const { DEFAULT_TENANT_ID } = require('./tenant-schema');
-
-/**
- * The password the seeded administrator gets.
- *
- * It lives here rather than being written out at every place that mentions
- * it, because the startup banner has to quote exactly the password the seed
- * used. Two copies of a default are two chances to print one that is wrong.
- */
-const DEFAULT_ADMIN_PASSWORD = 'Admin@123456';
 
 /**
  * Seed the minimum data a fresh installation needs to be usable.
@@ -43,7 +37,7 @@ const DEFAULT_ADMIN_PASSWORD = 'Admin@123456';
  *   them itself so it can wait for them instead of letting them finish in
  *   the background. `tenantId` names the tenant the seed data belongs to;
  *   it defaults to the tenant an upgraded installation lands in.
- * @returns {Promise<{tenantId: string, admin: {created: boolean, username: string, password: string|null}}>}
+ * @returns {Promise<{tenantId: string}>}
  */
 async function seedDatabase(db, storageDir, options = {}) {
   const tenantId = options.tenantId || (await resolveSeedTenant(db));
@@ -63,7 +57,16 @@ async function seedDatabase(db, storageDir, options = {}) {
   // Every block below is scoped to the tenant, and writes the tenant
   // explicitly. A row that relies on the column's `DEFAULT` would have its
   // owner decided by the DDL rather than by the seed.
-  const admin = await seedAdmin(db, tenantId);
+  //
+  // The **account** is not seeded. It used to be: a fixed administrator
+  // with a fixed password, published in this repository, created whenever
+  // the tenant had no users. So a fresh instance came up with a door
+  // anybody could open, with a password that was in the source code.
+  //
+  // The setup wizard creates the administrator, with the password the
+  // operator chooses — that is what the wizard is for. An installation that
+  // boots without the wizard has no administrator, and the startup banner
+  // says where to make one.
   await seedCatalogue(db, tenantId);
 
   const assetCount = await db
@@ -75,7 +78,7 @@ async function seedDatabase(db, storageDir, options = {}) {
     });
   }
 
-  return { tenantId, admin };
+  return { tenantId };
 }
 
 /**
@@ -93,42 +96,6 @@ async function resolveSeedTenant(db) {
     .prepare('SELECT id FROM tenants ORDER BY created_at ASC LIMIT 1')
     .get();
   return existing ? existing.id : DEFAULT_TENANT_ID;
-}
-
-/**
- * Create the default administrator if the tenant has none.
- *
- * The outcome comes back to the caller because the startup banner has to
- * tell the operator which accounts really exist. A tenant that already had
- * users skips the seed, and then there is no `admin` account and no default
- * password to advertise — printing one anyway sends people to a door that
- * does not open.
- *
- * @param {object} db
- * @param {string} tenantId
- * @returns {Promise<{created: boolean, username: string, password: string|null}>}
- */
-async function seedAdmin(db, tenantId) {
-  const adminCount = await db
-    .prepare('SELECT COUNT(*) AS c FROM users WHERE tenant_id = ?')
-    .get([tenantId]);
-  if (adminCount.c > 0) {
-    return { created: false, username: 'admin', password: null };
-  }
-  await db
-    .prepare(
-      'INSERT INTO users (id, tenant_id, username, email, password_hash, role) VALUES (?, ?, ?, ?, ?, ?)',
-    )
-    .run([
-      nanoid(),
-      tenantId,
-      'admin',
-      'admin@dam.local',
-      bcrypt.hashSync(DEFAULT_ADMIN_PASSWORD, 10),
-      'admin',
-    ]);
-  console.log(`[seed] default admin: admin / ${DEFAULT_ADMIN_PASSWORD}`);
-  return { created: true, username: 'admin', password: DEFAULT_ADMIN_PASSWORD };
 }
 
 /**
@@ -292,4 +259,4 @@ async function seedSampleAssets(db, storageDir, tenantId = DEFAULT_TENANT_ID) {
   }
 }
 
-module.exports = { seedDatabase, seedSampleAssets, SAMPLE_DEFS, DEFAULT_ADMIN_PASSWORD };
+module.exports = { seedDatabase, seedSampleAssets, SAMPLE_DEFS };

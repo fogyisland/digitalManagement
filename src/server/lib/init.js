@@ -262,12 +262,35 @@ function hasConfiguration(envFile) {
  *     step's whole job.
  *   - `seed` — there is a signing key. The seed step's whole job.
  *
+ * ## And `initialized` asks for all three
+ *
+ * `initialized` used to be `hasSecret && hasTenant`, on the reasoning that
+ * a tenant implied an administrator — because the seed created one
+ * whenever the tenant had no users.
+ *
+ * The seed does not create accounts any more. So a tenant can exist
+ * without an administrator, and such an instance is a locked door: a
+ * database, a signing key, and no way in. The wizard was closed on it, so
+ * the only way out — the wizard's administrator step — was closed too.
+ *
+ * So `initialized` asks for an administrator as well. Until there is one,
+ * the wizard stays open, and the operator can walk through the
+ * administrator step to make one.
+ *
  * @param {{envFile: string, db?: object}} input
  * @returns {Promise<{initialized: boolean, steps: {database: boolean, admin: boolean, seed: boolean}}>}
  */
 async function initStatus({ envFile, db }) {
   const env = readEnvFile(envFile);
-  const hasDatabase = Boolean(env.DB_NAME && env.DB_NAME.trim());
+  // The same precedence the wizard's own connection uses: the process
+  // environment first, the file as the fallback. A deployment that hands the
+  // schema to the process — a container, a service manager — has named its
+  // database, and the wizard has to know it is the same database the server
+  // is serving. Reading only the file made the wizard offer to repoint a
+  // live instance at whatever the file happened to say.
+  const hasDatabase = Boolean(
+    String(process.env.DB_NAME || env.DB_NAME || '').trim(),
+  );
   // The same answer the boot gives — see `effectiveSecret`. A deployment
   // that configures through the environment has a signing key whether or not
   // a file was ever written, and an instance with one is not a fresh
@@ -295,7 +318,20 @@ async function initStatus({ envFile, db }) {
   }
 
   return {
-    initialized: hasSecret && hasTenant,
+    // An instance is finished when it has a signing key, a tenant **and an
+    // administrator**. The administrator used to be the last thing missing:
+    // the seed created one whenever the tenant had no users, so a tenant
+    // implied an administrator.
+    //
+    // The seed does not create accounts any more — the wizard does, with the
+    // password the operator chooses. So a tenant can exist without an
+    // administrator: a boot that skipped the wizard, or a wizard that got
+    // as far as the tenant and no further. And such an instance is a locked
+    // door: it has a database and a signing key, and no way in.
+    //
+    // So the gate asks for all three. Without an administrator the wizard
+    // stays open, which is the only way to make one.
+    initialized: hasSecret && hasTenant && hasAdmin,
     steps: {
       database: hasDatabase,
       admin: hasTenant && hasAdmin,

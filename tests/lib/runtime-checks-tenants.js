@@ -17,7 +17,7 @@
 import assert from 'node:assert/strict';
 import bcrypt from 'bcryptjs';
 import { queryTestDb } from './runtime.js';
-import { ADMIN_PASSWORD, ADMIN_USERNAME } from './runtime-checks-identity.js';
+import { ADMIN_PASSWORD, ADMIN_USERNAME } from './runtime.js';
 
 /** The platform administrator the check signs in as. */
 const SUPERADMIN_USERNAME = 'contract-root';

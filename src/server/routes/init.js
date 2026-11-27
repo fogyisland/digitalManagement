@@ -85,21 +85,53 @@ let cachedDb = { key: '', handle: null };
  */
 let seedInFlight = null;
 
+/**
+ * The database the wizard writes to.
+ *
+ * The values come from the **process environment first**, and only then from
+ * the environment file. The order matters: the process environment is what
+ * the operator's service manager, container or shell handed to this boot,
+ * and it is the one the server's own connection uses. A wizard that read
+ * only the file would write the administrator into a *different* schema
+ * than the one the server is serving — the instance would keep answering
+ * "no administrator" while an account sat in a database nobody is looking
+ * at.
+ *
+ * The same precedence the signing key uses (`effectiveSecret` in
+ * `../lib/init.js`): the process wins, the file is the fallback.
+ *
+ * @returns {{dbHost: string, dbPort: number, dbUser: string, dbPassword: string, dbName: string}|null}
+ *   null when no schema has been named at all
+ */
+function wizardDatabaseSettings() {
+  const env = readEnvFile(envFileOf());
+  const dbName = String(process.env.DB_NAME || env.DB_NAME || '').trim();
+  if (!dbName) return null;
+  return {
+    dbHost: String(process.env.DB_HOST || env.DB_HOST || '127.0.0.1').trim(),
+    dbPort: parseInt(process.env.DB_PORT || env.DB_PORT || '3306', 10),
+    dbUser: String(process.env.DB_USER || env.DB_USER || 'root').trim(),
+    dbPassword: process.env.DB_PASSWORD !== undefined
+      ? String(process.env.DB_PASSWORD)
+      : String(env.DB_PASSWORD || ''),
+    dbName,
+  };
+}
+
 async function usableDb(serverDb) {
   if (serverDb) return serverDb;
-  const env = readEnvFile(envFileOf());
-  if (!env.DB_NAME) return null;
-  const key = [env.DB_HOST, env.DB_PORT, env.DB_USER, env.DB_NAME].join('|');
+  const settings = wizardDatabaseSettings();
+  if (!settings) return null;
+  const key = [
+    settings.dbHost,
+    settings.dbPort,
+    settings.dbUser,
+    settings.dbName,
+  ].join('|');
   if (cachedDb.key === key && cachedDb.handle) return cachedDb.handle;
   if (cachedDb.handle) await cachedDb.handle.pool.end().catch(() => {});
   const { connect } = require('../lib/db');
-  const handle = await connect({
-    dbHost: env.DB_HOST || '127.0.0.1',
-    dbPort: parseInt(env.DB_PORT || '3306', 10),
-    dbUser: env.DB_USER || 'root',
-    dbPassword: env.DB_PASSWORD || '',
-    dbName: env.DB_NAME,
-  });
+  const handle = await connect(settings);
   cachedDb = { key, handle };
   return handle;
 }
@@ -255,20 +287,14 @@ function createInitRouter({ db, checkToken, reload }) {
       });
     }
 
-    // Connect with the values the wizard just wrote. The server's own handle
+    // Connect with the values this boot was given. The server's own handle
     // still points at the old schema until the restart.
-    const env = readEnvFile(envFileOf());
-    if (!env.DB_NAME) {
+    const settings = wizardDatabaseSettings();
+    if (!settings) {
       return res.status(400).json({ detail: 'The database step has not run yet' });
     }
     const { connect } = require('../lib/db');
-    const wizardDb = await connect({
-      dbHost: env.DB_HOST || '127.0.0.1',
-      dbPort: parseInt(env.DB_PORT || '3306', 10),
-      dbUser: env.DB_USER || 'root',
-      dbPassword: env.DB_PASSWORD || '',
-      dbName: env.DB_NAME,
-    });
+    const wizardDb = await connect(settings);
 
     try {
       // The tenant: reuse the one an upgraded installation already has, or
@@ -328,15 +354,9 @@ function createInitRouter({ db, checkToken, reload }) {
    */
   async function runSeed() {
     const envFile = envFileOf();
-    const env = readEnvFile(envFile);
+    const settings = wizardDatabaseSettings();
     const { connect } = require('../lib/db');
-    const wizardDb = await connect({
-      dbHost: env.DB_HOST || '127.0.0.1',
-      dbPort: parseInt(env.DB_PORT || '3306', 10),
-      dbUser: env.DB_USER || 'root',
-      dbPassword: env.DB_PASSWORD || '',
-      dbName: env.DB_NAME,
-    });
+    const wizardDb = await connect(settings);
 
     try {
       await initSchema(wizardDb);
@@ -348,9 +368,11 @@ function createInitRouter({ db, checkToken, reload }) {
         error.status = 400;
         throw error;
       }
-      await seedDatabase(wizardDb, env.STORAGE_DIR || getConfig().storageDir, {
-        tenantId: firstTenant.id,
-      });
+      await seedDatabase(
+        wizardDb,
+        process.env.STORAGE_DIR || getConfig().storageDir,
+        { tenantId: firstTenant.id },
+      );
     } finally {
       await wizardDb.pool.end().catch(() => {});
     }

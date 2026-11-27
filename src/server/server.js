@@ -50,6 +50,7 @@ const { startSweep } = require('./lib/sweeps');
 const { replayPendingManifestWrites, writeManifestIndex } = require('./lib/manifest');
 const { adminRouters, standaloneRouters } = require('./lib/router-assembly');
 const { installSignalHandlers } = require('./lib/shutdown');
+const { listLoginAccounts, printBanner } = require('./lib/banner');
 
 const createInitRouter = require('./routes/init');
 
@@ -83,7 +84,6 @@ const db = createDb(createPool(config));
 // wizard's third step writes. Everything below reads `app.locals.pendingInit`
 // to decide whether to skip the boot work.
 const isConfigured = hasConfiguration(ENV_FILE);
-const initToken = resolveInitToken();
 
 // Whether the request log may write. The table the log writes into is created
 // with the rest of the schema, so before that — while the setup wizard is
@@ -91,9 +91,10 @@ const initToken = resolveInitToken();
 // way instead of failing on every call.
 let requestLogReady = false;
 
-// What the seed did on this boot. The startup banner quotes it: only a seed
-// that actually created the administrator knows its password.
-let seededAdmin = null;
+// The signing key this boot chose. The banner quotes it when the instance
+// has no administrator and the operator needs the wizard's token to make
+// one.
+const initToken = resolveInitToken();
 
 const ready = (async () => {
   if (!isConfigured) {
@@ -108,7 +109,10 @@ const ready = (async () => {
   }
   await ensureDatabase(config);
   await initSchema(db);
-  seededAdmin = (await seedDatabase(db, config.storageDir)).admin;
+  // The seed creates the catalogue and the sample assets — not an account.
+  // The account is the setup wizard's job, and the wizard asks the operator
+  // for the password.
+  await seedDatabase(db, config.storageDir);
   // The platform's own settings: the address this instance is reached at and
   // the origins allowed to call it. The CORS check reads them from memory, so
   // they have to be in memory before the first request arrives.
@@ -372,52 +376,6 @@ app.use((err, _req, res, _next) => {
 // schema exists — a request that arrives earlier would hit a table that is
 // not there yet.
 
-/**
- * The accounts that can open a door on this instance.
- *
- * The banner used to advertise `admin / Admin@123456` on every boot. That
- * password only exists when the seed created the account itself: an instance
- * that came through the setup wizard, or one whose tenant already had users,
- * has a different administrator and a password nobody here knows. Printing
- * the default anyway sends the operator to a door that does not open.
- *
- * @param {object} db
- * @returns {Promise<Array<{tenant_id: string, username: string, role: string}>>}
- */
-async function listLoginAccounts(db) {
-  return db
-    .prepare(
-      `SELECT tenant_id, username, role FROM users
-       WHERE is_active = 1
-       ORDER BY tenant_id, username`,
-    )
-    .all();
-}
-
-/**
- * Print the accounts that exist, and the password only when it is known.
- *
- * @param {Array<{tenant_id: string, username: string, role: string}>} accounts
- * @param {{created: boolean, username: string, password: string|null}|null} seeded
- */
-function printAccounts(accounts, seeded) {
-  if (!accounts.length) {
-    console.log('  Accounts: none yet — finish the setup wizard to create one');
-    return;
-  }
-  console.log('  Accounts:');
-  for (const account of accounts) {
-    console.log(
-      `    tenant=${account.tenant_id.padEnd(12)}${account.username.padEnd(16)}${account.role}`,
-    );
-  }
-  if (seeded && seeded.created) {
-    console.log(`  New administrator: ${seeded.username} / ${seeded.password}`);
-  } else if (seeded) {
-    console.log('  (this boot did not create an administrator — no default password to show)');
-  }
-}
-
 if (require.main === module) {
   (async () => {
     try {
@@ -439,23 +397,7 @@ if (require.main === module) {
     // install it prints no accounts, which is the truth.
     const accounts = isConfigured ? await listLoginAccounts(db) : [];
     const server = app.listen(config.port, config.host, () => {
-      console.log(`\nDAM backend listening on http://localhost:${config.port}`);
-      console.log(`  Database: ${config.dbUser}@${config.dbHost}:${config.dbPort}/${config.dbName}`);
-      console.log('  API:    /api/v1/* (admin JWT)');
-      console.log('  Public: /api/public/v1/* (API Key)');
-      console.log('  Files:  /storage/*  (signed URLs)');
-      printAccounts(accounts, seededAdmin);
-      console.log('');
-      if (config.usesDefaultSecret) {
-        // The signing key the project ships with is public. An instance that
-        // still uses it signs tokens anybody can forge, so it is worth a
-        // line on the console that says so.
-        console.warn('');
-        console.warn('  [security] JWT_SECRET is still the placeholder the project ships with.');
-        console.warn('  [security] Every token this instance signs can be forged. Set a');
-        console.warn('  [security] real one in .env (or the environment) before exposing it.');
-        console.warn('');
-      }
+      printBanner({ config, accounts, initToken, usesDefaultSecret: config.usesDefaultSecret });
     });
 
     // The listener is put where the shutdown door can find it: the door is

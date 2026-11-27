@@ -67,6 +67,7 @@ import {
 } from './lib/backend-routes.js';
 import { parseFrontendCallSites } from './lib/frontend-calls.js';
 import {
+  createContractAdministrator,
   installBrowserGlobals,
   installTypeScriptResolver,
   loadFrontendApis,
@@ -1257,6 +1258,12 @@ async function runRuntimeIntegration() {
   const server = await startBackend({ backendEntry: BACKEND_SRC });
   try {
     await waitForHealth(server.port, server.child);
+
+    // The instance has a database and a signing key, but no administrator:
+    // the seed creates the catalogue, not an account. The guard makes its
+    // own account, the way the setup wizard does, so every check after this
+    // one has somebody to sign in as.
+    await createContractAdministrator(server.dbName);
 
     const apis = await loadFrontendApis(SRC_DIR);
     // The browser resolves the relative baseURL against the page origin; in

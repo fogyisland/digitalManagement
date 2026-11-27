@@ -20,6 +20,7 @@ const path = require('node:path');
 const { spawn } = require('node:child_process');
 
 const { fixtureSchema } = require('./fixture-schema');
+const { createTestAdministrator } = require('./test-admin');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const SERVER = path.join(ROOT, 'src', 'server', 'server.js');
@@ -58,6 +59,33 @@ async function dropSchema(schema) {
   } finally {
     await connection.end();
   }
+}
+
+/**
+ * Open a handle over the probe's own schema.
+ *
+ * The probe boots the server as a separate process, so it cannot reach the
+ * server's own database handle — it opens its own connection, the same way
+ * an outside tool would.
+ *
+ * @returns {Promise<object>} a `db.prepare(...)` handle
+ */
+async function openProbeDb() {
+  const { createPool, createDb } = require('../../src/server/lib/db');
+  const pool = createPool({
+    dbHost: DB_HOST,
+    dbPort: DB_PORT,
+    dbUser: DB_USER,
+    dbPassword: DB_PASSWORD,
+    dbName: SCHEMA,
+  });
+  const db = createDb(pool);
+  // The handle has to stay open while the caller uses it, and the probe
+  // ends right after — so the pool is closed when the process leaves.
+  process.on('exit', () => {
+    pool.end().catch(() => {});
+  });
+  return db;
 }
 
 /**
@@ -163,7 +191,12 @@ async function main() {
   try {
     await waitForHealth(port);
 
-    // Log in as the seeded administrator and upload one file.
+    // The seed creates the catalogue, not an account — so the booted
+    // instance has no way in until somebody asks for one. The probe makes
+    // its own administrator, the way the setup wizard does.
+    await createTestAdministrator(await openProbeDb());
+
+    // Log in as the administrator and upload one file.
     const login = await call('/api/v1/auth/login', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },

@@ -22,6 +22,22 @@ import { registerHooks } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import dotenv from 'dotenv';
 import mysql from 'mysql2/promise';
+import bcrypt from 'bcryptjs';
+
+/**
+ * The account the contract run signs in as.
+ *
+ * The seed does **not** create accounts any more — the setup wizard does,
+ * with the password the operator chooses. So the contract run has to make
+ * its own administrator, the same way a real installation does: it writes
+ * the tenant and the account into the throw-away schema itself.
+ *
+ * These are the values the runtime checks sign in with. They are not a
+ * published default — they are this run's own account, in this run's own
+ * throw-away schema, and the schema is dropped when the run ends.
+ */
+export const ADMIN_USERNAME = 'admin';
+export const ADMIN_PASSWORD = 'Admin@123456';
 
 /**
  * The repository root — two levels above `tests/lib/`.
@@ -175,6 +191,59 @@ export async function waitForHealth(port, child, timeoutMs = 60000) {
     await sleep(150);
   }
   throw new Error(`backend did not become healthy within ${timeoutMs}ms: ${lastError}`);
+}
+
+/**
+ * Give the throw-away instance its tenant and its administrator.
+ *
+ * The seed creates the catalogue, not an account: an account is the setup
+ * wizard's job, and the wizard asks the operator for the password. A
+ * contract run is not an operator — it has no wizard to walk through, and
+ * the instance it boots is already configured — so it makes the account
+ * itself, the way the wizard's administrator step does.
+ *
+ * The point of doing it here rather than letting the seed do it is exactly
+ * the point of the change: **no account exists until somebody asks for
+ * one.** A guard that got its administrator from the seed would not notice
+ * a seed that grew an account back.
+ *
+ * @param {string} dbName the throw-away schema
+ * @returns {Promise<{tenantId: string}>}
+ */
+export async function createContractAdministrator(dbName) {
+  const connection = await mysql.createConnection({
+    host: process.env.DB_HOST || '127.0.0.1',
+    port: parseInt(process.env.DB_PORT || '3306', 10),
+    user: process.env.DB_USER || 'root',
+    password: process.env.DB_PASSWORD || '',
+    database: dbName,
+    charset: 'utf8mb4_unicode_ci',
+  });
+  try {
+    await connection.query("SET time_zone = '+00:00'");
+    const tenantId = 'default';
+    await connection.query(
+      'INSERT INTO tenants (id, name, slug, status) VALUES (?, ?, ?, ?) ' +
+        'ON DUPLICATE KEY UPDATE name = VALUES(name)',
+      [tenantId, '默认租户', tenantId, 'active'],
+    );
+    await connection.query(
+      'INSERT INTO users (id, tenant_id, username, email, password_hash, role, is_active) ' +
+        'VALUES (?, ?, ?, ?, ?, ?, 1) ' +
+        'ON DUPLICATE KEY UPDATE password_hash = VALUES(password_hash), is_active = 1',
+      [
+        'contract-admin',
+        tenantId,
+        ADMIN_USERNAME,
+        'admin@contract.test',
+        bcrypt.hashSync(ADMIN_PASSWORD, 10),
+        'admin',
+      ],
+    );
+    return { tenantId };
+  } finally {
+    await connection.end();
+  }
 }
 
 /**

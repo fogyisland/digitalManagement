@@ -19,6 +19,7 @@ const assert = require('assert');
 const mysql = require('mysql2/promise');
 
 const { getConfig } = require('../../src/server/config');
+const { createTestAdministrator } = require('./test-admin');
 
 const testDbName = `dam_test_manifest_startup_${process.pid}`;
 const testStoragePath = path.join(__dirname, 'test-storage-manifest-startup');
@@ -58,7 +59,11 @@ async function dropTestDatabase() {
 }
 
 /**
- * Log in as the seeded administrator and return the access token.
+ * Log in as the administrator and return the access token.
+ *
+ * The administrator is made by the suite, not by the seed: an account is
+ * the setup wizard's job, and a booted instance has no way in until
+ * somebody asks for one.
  *
  * @param {string} baseUrl
  * @returns {Promise<string>}
@@ -99,6 +104,10 @@ const server = serverApp.listen(port, '127.0.0.1', async () => {
     // The schema and the seed data are created in the background; the
     // manifest can only be written once the database is there.
     await serverApp.locals.ready;
+
+    // The seed creates the catalogue, not an account. The suite makes its
+    // own administrator, the way the setup wizard does.
+    await createTestAdministrator(serverApp.locals.db, 'default');
 
     // The index is written to disk on boot.
     const indexPath = path.join(testStoragePath, 'manifests', 'index.json');

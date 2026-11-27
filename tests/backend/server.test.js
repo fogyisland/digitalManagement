@@ -52,6 +52,7 @@ const {
   tenantScope,
 } = require('../../src/server/lib/tenant');
 const { TENANT_OWNED_TABLES } = require('../../src/server/lib/tenant-registry');
+const { createTestAdministrator } = require('./test-admin');
 
 const TESTS_DIR = __dirname;
 const JWT_SECRET = 'test-secret-key';
@@ -247,6 +248,11 @@ async function waitFor(predicate, timeoutMs, label) {
  * reusing the previous phase's configuration. The returned promise resolves
  * once the schema exists, so the first request never races the migration.
  *
+ * The administrator is made here, the way the setup wizard makes one: the
+ * seed creates the catalogue, not an account, so a booted instance has no
+ * way in until somebody asks for one. The tests sign in as `admin`, and
+ * they make that account themselves.
+ *
  * @param {string} name fixture prefix
  * @param {Record<string, string>} [env] extra environment variables
  * @returns {Promise<{app: import('express').Express, dbName: string, storagePath: string}>}
@@ -267,6 +273,7 @@ async function bootServer(name, env) {
   delete require.cache[require.resolve('../../src/server/server')];
   const app = require('../../src/server/server');
   await app.locals.ready;
+  await createTestAdministrator(app.locals.db, DEFAULT_TENANT_ID);
   return { app, dbName, storagePath };
 }
 
@@ -350,7 +357,7 @@ async function closeDb(app) {
 }
 
 /**
- * Mint an admin access token for the seeded admin user.
+ * Mint an admin access token for the test's administrator.
  *
  * @param {string} dbName
  * @returns {Promise<string>}
@@ -366,7 +373,7 @@ async function mintAdminToken(dbName) {
   });
   try {
     const [rows] = await pool.execute("SELECT id, tenant_id FROM users WHERE username = 'admin'");
-    if (rows.length === 0) throw new Error('admin user not seeded');
+    if (rows.length === 0) throw new Error('the test administrator is missing');
     // The token carries the tenant it was issued for, like a real one.
     return jwt.sign(
       { sub: rows[0].id, role: 'admin', tid: rows[0].tenant_id },
@@ -786,12 +793,12 @@ async function phaseTenantCredential() {
       '/auth/me must report the tenant of the credential',
     );
 
-    // --- 3) the seeded administrator belongs to the default tenant ---------
+    // --- 3) the administrator belongs to the default tenant ---------------------
     const adminSession = await login('admin', 'Admin@123456');
     assert.strictEqual(
       jwt.decode(adminSession.access_token).tid,
       DEFAULT_TENANT_ID,
-      'the seeded administrator must speak for the default tenant',
+      'the administrator must speak for the default tenant',
     );
 
     // --- 4) a suspended tenant is refused ----------------------------------
@@ -2222,7 +2229,7 @@ async function phaseLifecycle() {
     assert.ok(session.refresh_token, 'login must return a refresh_token');
     assert.strictEqual(session.token_type, 'bearer', 'login must return token_type=bearer');
     assert.strictEqual(session.user.username, 'admin', 'login must echo the user');
-    assert.strictEqual(session.user.status, 'active', 'seeded admin must be active');
+    assert.strictEqual(session.user.status, 'active', 'the administrator must be active');
 
     const authHeaders = (extra) => Object.assign({ Authorization: `Bearer ${session.access_token}` }, extra || {});
 

@@ -163,7 +163,12 @@ paths:
               schema:
                 type: object
                 properties:
-                  initialized: { type: boolean, description: 实例是不是已经配好了 }
+                  initialized:
+                    type: boolean
+                    description: >
+                      实例是不是已经配好了——有签名密钥、有租户，而且**有管理员**。
+                      缺管理员时向导保持打开：那是一个有库有密钥却进不去的实例，
+                      而做出管理员的唯一办法就是向导本身。
                   steps:
                     type: object
                     properties:

@@ -52,8 +52,8 @@ echo "║  访问地址：http://localhost:8000                              ║
 echo "║  API 前缀：http://localhost:8000/api/v1                       ║"
 echo "║  交付接口：http://localhost:8000/api/public/v1                 ║"
 echo "║                                                              ║"
-echo "║  默认账号：admin                                              ║"
-echo "║  默认密码：Admin@123456                                       ║"
+echo "║  没有默认账号。首次使用请打开 http://localhost:8000/init      ║"
+echo "║  按控制台打印的令牌走一遍初始化，管理员密码由你自己定。       ║"
 echo "╚══════════════════════════════════════════════════════════════╝"
 echo ""
 
