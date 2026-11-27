@@ -340,8 +340,8 @@ export default function Login(): JSX.Element {
             fontFamily: tokens.font.mono,
           }}
         >
-          <div>账号由管理员创建 · 默认账号凭据见服务启动日志</div>
-          <div style={{ marginTop: tokens.space[1] }}>首次使用后请立即修改密码</div>
+          <div>账号由管理员创建 · 没有默认账号</div>
+          <div style={{ marginTop: tokens.space[1] }}>首次使用请先走一遍初始化向导</div>
         </div>
       </div>
 
