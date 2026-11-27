@@ -32,6 +32,11 @@ const SUITES = [
   // serves user-uploaded files back from its own origin, so the headers are
   // what keeps a stored SVG's `<script>` from running here.
   'security-headers.test.js',
+  // The build output is cached for a year and the shell is not. The names
+  // carry a content hash, so the hashed products never change under their
+  // own names — the one-hour cache the server used meant every visitor
+  // downloaded 1.5 MB again every hour, forever.
+  'frontend-static.test.js',
   // The library stores what it is given and serves it back from this
   // origin. A file the browser parses as a document is a page the uploader
   // wrote, so there is a list of what may be stored at all.

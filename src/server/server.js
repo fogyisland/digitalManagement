@@ -46,6 +46,7 @@ const { mountDocs } = require('./lib/openapi');
 const { asyncHandler } = require('./lib/http');
 const { errorBody } = require('./lib/error-response');
 const { securityHeaders } = require('./lib/security-headers');
+const { staticOptions } = require('./lib/frontend-static');
 const { startSweep } = require('./lib/sweeps');
 const { replayPendingManifestWrites, writeManifestIndex } = require('./lib/manifest');
 const { adminRouters, standaloneRouters } = require('./lib/router-assembly');
@@ -317,18 +318,10 @@ app.use('/api', (_req, res) => res.status(404).json({ detail: 'Not found' }));
 // --- Static: frontend build (if exists) -------------------------------------
 const FRONTEND_DIST = path.join(config.rootDir, 'dist');
 if (fs.existsSync(FRONTEND_DIST)) {
-  app.use(express.static(FRONTEND_DIST, {
-    maxAge: '1h',
-    setHeaders(res, filePath) {
-      // The shell names the hashed chunks. A cached copy of it points at files
-      // the next build deleted, and the application then breaks with "Failed
-      // to fetch dynamically imported module" — so the shell is never cached.
-      // The chunks themselves may be cached: their name changes when they do.
-      if (path.basename(filePath) === 'index.html') {
-        res.setHeader('Cache-Control', 'no-cache');
-      }
-    },
-  }));
+  // The cache policy lives in `lib/frontend-static.js`: the shell is never
+  // cached, and the content-hashed products are cached forever. The rules
+  // are explained there.
+  app.use(express.static(FRONTEND_DIST, staticOptions()));
   // The fallback answers the application's own routes. A path that looks like
   // a file is not a route: answering it with the shell would turn a missing
   // chunk into a 200 carrying HTML, and the browser would report a failed
