@@ -427,7 +427,7 @@ async function main() {
     report(
       'a viewer is offered the reads and nothing else',
       viewerTools.join(',') ===
-        'get_asset,get_library_stats,list_assets,list_categories,list_tags',
+        'get_asset,get_asset_workflow,get_library_stats,list_assets,list_categories,list_tags',
     );
     report(
       'an editor is offered the writes as well',

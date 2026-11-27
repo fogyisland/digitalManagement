@@ -70,6 +70,15 @@ const MCP_TOOL_CATALOGUE = [
       'How many assets the library holds, broken down by type and status.',
   },
   {
+    name: 'get_asset_workflow',
+    title: '读取产出流程',
+    scope: 'read',
+    description:
+      'Read the ComfyUI workflow that produced an asset — the graph of nodes ' +
+      'and the parameters it was run with. The asset detail says whether there ' +
+      'is one (`has_workflow`); this tool says what it is.',
+  },
+  {
     name: 'upload_asset',
     title: '上传资产',
     scope: 'write',
@@ -87,6 +96,39 @@ const MCP_TOOL_CATALOGUE = [
       'The fields that are not given keep their value.',
   },
   {
+    name: 'create_category',
+    title: '新建分类',
+    scope: 'write',
+    description:
+      'Add a category to the library. The name is what identifies it, so two ' +
+      'categories cannot share one. A category may sit under another with ' +
+      '`parent_id`.',
+  },
+  {
+    name: 'update_category',
+    title: '修改分类',
+    scope: 'write',
+    description:
+      "Change a category's name, parent, description or order. The fields " +
+      'that are not given keep their value.',
+  },
+  {
+    name: 'create_tag',
+    title: '新建标签',
+    scope: 'write',
+    description:
+      'Add a tag to the library. The name is what identifies it, so two tags ' +
+      'cannot share one. A tag may carry a colour and a description.',
+  },
+  {
+    name: 'update_tag',
+    title: '修改标签',
+    scope: 'write',
+    description:
+      "Change a tag's name, colour or description. The fields that are not " +
+      'given keep their value.',
+  },
+  {
     name: 'delete_asset',
     title: '删除资产',
     scope: 'delete',
@@ -102,6 +144,22 @@ const MCP_TOOL_CATALOGUE = [
     description:
       'Bring an asset back out of the trash. The row and the file were kept when ' +
       'the asset was deleted, so restoring it puts it back in the library as it was.',
+  },
+  {
+    name: 'delete_category',
+    title: '删除分类',
+    scope: 'delete',
+    description:
+      'Delete a category. The assets that were in it and the categories under ' +
+      'it lose the link rather than pointing at something that is gone.',
+  },
+  {
+    name: 'delete_tag',
+    title: '删除标签',
+    scope: 'delete',
+    description:
+      'Delete a tag. The assets that carried it lose the tag rather than ' +
+      'pointing at something that is gone.',
   },
 ];
 

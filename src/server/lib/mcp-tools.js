@@ -40,6 +40,7 @@ const { isAllTenants } = require('./tenant');
 const { toolsForScopes } = require('./mcp-tool-catalogue');
 const mcpWriteTools = require('./mcp-write-tools');
 const { registerWriteTools, jsonResult, errorResult } = mcpWriteTools;
+const { registerOrganizeTools } = require('./mcp-organize-tools');
 
 /**
  * The tool set of one account.
@@ -135,6 +136,60 @@ function createMcpServer(db, principal) {
         const asset = await findAssetById(db, scope, args.id);
         if (!asset) return errorResult(`There is no asset '${args.id}'`);
         return jsonResult(toAsset(asset));
+      } catch (error) {
+        return errorResult(error.message);
+      }
+    },
+  );
+
+  server.registerTool(
+    'get_asset_workflow',
+    {
+      title: catalogueFor('get_asset_workflow').title,
+      description: catalogueFor('get_asset_workflow').description,
+      inputSchema: { id: z.string().describe('资产 id') },
+    },
+    async (args) => {
+      try {
+        const asset = await findAssetById(db, scope, args.id);
+        if (!asset) return errorResult(`There is no asset '${args.id}'`);
+        // The asset's own tenant is the condition, not the caller's scope: a
+        // platform administrator who is looking at another tenant's asset
+        // reads that tenant's workflow, and nobody else's.
+        //
+        // The workflow lives in the database rather than on disk — it is a
+        // document that came with the asset, not a file that was uploaded —
+        // so it is read here as the document it is.
+        const row = await db
+          .prepare('SELECT workflow_json FROM assets WHERE id = ? AND tenant_id = ?')
+          .get(String(asset.id), String(asset.tenant_id));
+        const workflow = row && row.workflow_json ? String(row.workflow_json) : null;
+        // An asset with no workflow is not a failure — it is an asset with no
+        // workflow. Saying so is what lets the model ask a different
+        // question instead of assuming the tool is broken.
+        if (!workflow) return errorResult('This asset has no workflow');
+        // The workflow is a document, and the document is what the tool
+        // answers with. Most of them are JSON, and a JSON document the model
+        // has to parse out of a string is a document the model will ask
+        // about badly — so it is parsed here when it can be.
+        //
+        // It does not have to be JSON. The HTTP door serves the bytes as
+        // they came (`application/octet-stream` when they are not JSON),
+        // and a workflow that is not JSON is still the asset's history. So
+        // the answer carries the text either way, and says which it is.
+        let parsed = null;
+        try {
+          parsed = JSON.parse(workflow);
+        } catch {
+          parsed = null;
+        }
+        return jsonResult({
+          id: asset.id,
+          title: asset.title,
+          source_tool: asset.source_tool,
+          is_json: parsed !== null,
+          workflow: parsed === null ? workflow : parsed,
+        });
       } catch (error) {
         return errorResult(error.message);
       }
@@ -258,6 +313,13 @@ function createMcpServer(db, principal) {
   // registered from the same catalogue and behind the same gate as the
   // reads above — the split is where the code lives, not how it is decided.
   registerWriteTools({ server, mayUse, catalogueFor, scope, principal, db });
+
+  // --- Organise ------------------------------------------------------------
+  //
+  // The tools that shape the library's shape — the categories and the tags.
+  // They live in `mcp-organize-tools.js`, behind the same catalogue and the
+  // same gate.
+  registerOrganizeTools({ server, mayUse, catalogueFor, scope, principal, db });
 
   return server;
 }

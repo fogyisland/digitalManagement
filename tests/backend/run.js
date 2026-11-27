@@ -122,6 +122,11 @@ const SUITES = [
   // The MCP endpoint: the tool set follows the account's role, and the data
   // follows the account's tenant.
   'mcp.probe.js',
+  // The MCP door can organise the library, not only read it: the workflow
+  // of an asset, and the categories and the tags it is sorted into. The
+  // tools have to do what the HTTP door does — the same slug rules, the
+  // same "detach before deleting", the same entries in the trail.
+  'mcp-organize.test.js',
   // The storage door: a file is served only through a signed URL. An
   // unsigned request must be refused, or any anonymous caller can read
   // another tenant's originals.
