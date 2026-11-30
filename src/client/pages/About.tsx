@@ -20,17 +20,19 @@ import { tokens } from '@/theme/tokens';
 
 const { Title, Paragraph, Text } = Typography;
 
-const panelStyle: React.CSSProperties = {
+// Read the palette at render time — a module constant would keep the dark
+// colours after the reader switches theme without a reload.
+const panelStyle = (): React.CSSProperties => ({
   borderRadius: tokens.radius.lg,
   border: `1px solid ${tokens.color.border}`,
   background: tokens.color.panel,
   padding: tokens.space[5],
-};
+});
 
-const muted = {
+const muted = () => ({
   color: tokens.color.textMuted,
   lineHeight: 1.8,
-} as const;
+});
 
 /** Replace every bracketed placeholder with real information. */
 const PROFILE = [
@@ -104,7 +106,7 @@ export default function About(): JSX.Element {
           </Paragraph>
         </section>
 
-        <section style={panelStyle}>
+        <section style={panelStyle()}>
           <div style={{ display: 'flex', alignItems: 'center', gap: tokens.space[2], marginBottom: tokens.space[4] }}>
             <UserOutlined style={{ color: tokens.color.accent }} />
             <Title level={4} style={{ margin: 0, color: tokens.color.text }}>
@@ -144,27 +146,27 @@ export default function About(): JSX.Element {
           </div>
         </section>
 
-        <section style={{ marginTop: tokens.space[4], ...panelStyle }}>
+        <section style={{ marginTop: tokens.space[4], ...panelStyle() }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: tokens.space[2], marginBottom: tokens.space[3] }}>
             <TeamOutlined style={{ color: tokens.color.accent }} />
             <Title level={4} style={{ margin: 0, color: tokens.color.text }}>
               我能提供什么
             </Title>
           </div>
-          <Paragraph style={muted}>
+          <Paragraph style={muted()}>
             架构咨询与方案设计、系统部署与集成、ComfyUI / MCP 工作流接入、定制开发与长期维护。
             如果你有具体的落地场景，欢迎直接联系，我们可以一起把流程拆开来看。
           </Paragraph>
         </section>
 
-        <section style={{ marginTop: tokens.space[4], ...panelStyle }}>
+        <section style={{ marginTop: tokens.space[4], ...panelStyle() }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: tokens.space[2], marginBottom: tokens.space[3] }}>
             <MailOutlined style={{ color: tokens.color.accent }} />
             <Title level={4} style={{ margin: 0, color: tokens.color.text }}>
               商务合作
             </Title>
           </div>
-          <Paragraph style={muted}>
+          <Paragraph style={muted()}>
             邮箱：【business@example.com】 · 电话：【待填写】 · 微信 / 公众号：【待填写】
           </Paragraph>
           <div style={{ display: 'flex', gap: tokens.space[3], flexWrap: 'wrap', marginTop: tokens.space[3] }}>

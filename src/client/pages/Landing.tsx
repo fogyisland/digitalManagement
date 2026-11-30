@@ -73,22 +73,24 @@ const SERVICES = [
   { title: '私有化部署与运维', detail: '单机或容器部署、反向代理、备份与上线自检。' },
 ];
 
-const panelStyle: React.CSSProperties = {
+// These are functions, not module constants: the palette is swapped at
+// runtime, so a constant would freeze the dark colours until a page reload.
+const panelStyle = (): React.CSSProperties => ({
   borderRadius: tokens.radius.lg,
   border: `1px solid ${tokens.color.border}`,
   background: tokens.color.panel,
   padding: tokens.space[5],
-};
+});
 
-const sectionTitle = {
+const sectionTitle = () => ({
   color: tokens.color.text,
   fontWeight: tokens.fontWeight.semibold,
-} as const;
+});
 
-const muted = {
+const muted = () => ({
   color: tokens.color.textMuted,
   lineHeight: 1.8,
-} as const;
+});
 
 export default function Landing(): JSX.Element {
   return (
@@ -216,10 +218,10 @@ export default function Landing(): JSX.Element {
         </section>
 
         <section id="features" style={{ marginTop: tokens.space[6] }}>
-          <Title level={3} style={sectionTitle}>
+          <Title level={3} style={sectionTitle()}>
             产品能力
           </Title>
-          <Paragraph style={muted}>从存储到分发，再到 AI 接入，一条链路打通。</Paragraph>
+          <Paragraph style={muted()}>从存储到分发，再到 AI 接入，一条链路打通。</Paragraph>
           <div
             style={{
               display: 'grid',
@@ -229,27 +231,27 @@ export default function Landing(): JSX.Element {
             }}
           >
             {FEATURES.map((feature) => (
-              <div key={feature.title} style={panelStyle}>
+              <div key={feature.title} style={panelStyle()}>
                 <div style={{ color: tokens.color.accent, fontSize: tokens.fontSize.xl, marginBottom: tokens.space[2] }}>
                   {feature.icon}
                 </div>
                 <Title level={5} style={{ margin: `0 0 ${tokens.space[2]}`, color: tokens.color.text }}>
                   {feature.title}
                 </Title>
-                <Text style={muted}>{feature.detail}</Text>
+                <Text style={muted()}>{feature.detail}</Text>
               </div>
             ))}
           </div>
         </section>
 
-        <section style={{ marginTop: tokens.space[6], ...panelStyle, borderColor: tokens.color.accent }}>
+        <section style={{ marginTop: tokens.space[6], ...panelStyle(), borderColor: tokens.color.accent }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: tokens.space[2], marginBottom: tokens.space[3] }}>
             <BankOutlined style={{ color: tokens.color.accent }} />
-            <Title level={3} style={{ ...sectionTitle, margin: 0 }}>
+            <Title level={3} style={{ ...sectionTitle(), margin: 0 }}>
               商务推广与合作
             </Title>
           </div>
-          <Paragraph style={muted}>
+          <Paragraph style={muted()}>
             我们提供数字资产管理平台的部署、集成与定制服务。以下内容为默认模板，联系人与联系方式请替换为你的真实信息。
           </Paragraph>
           <div
@@ -276,7 +278,7 @@ export default function Landing(): JSX.Element {
                     {service.title}
                   </Text>
                 </div>
-                <Text style={{ ...muted, fontSize: tokens.fontSize.sm }}>{service.detail}</Text>
+                <Text style={{ ...muted(), fontSize: tokens.fontSize.sm }}>{service.detail}</Text>
               </div>
             ))}
           </div>
@@ -290,21 +292,21 @@ export default function Landing(): JSX.Element {
             }}
           >
             <MailOutlined style={{ color: tokens.color.accent }} />
-            <Text style={muted}>商务邮箱：【business@example.com】 · 电话：【待填写】 · 公司：【公司名称】</Text>
+            <Text style={muted()}>商务邮箱：【business@example.com】 · 电话：【待填写】 · 公司：【公司名称】</Text>
             <Link to="/about">
               <Button type="link">查看完整介绍</Button>
             </Link>
           </div>
         </section>
 
-        <section style={{ marginTop: tokens.space[6], ...panelStyle }}>
+        <section style={{ marginTop: tokens.space[6], ...panelStyle() }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: tokens.space[2] }}>
             <CodeOutlined style={{ color: tokens.color.accent }} />
-            <Title level={3} style={{ ...sectionTitle, margin: 0 }}>
+            <Title level={3} style={{ ...sectionTitle(), margin: 0 }}>
               技术栈
             </Title>
           </div>
-          <Paragraph style={muted}>
+          <Paragraph style={muted()}>
             后端 Node.js + Express + MySQL，前端 React + TypeScript + Ant Design。一个进程同时提供 API、界面与静态文件；
             图片处理使用 sharp，AI 客户端通过 MCP 协议接入。
           </Paragraph>

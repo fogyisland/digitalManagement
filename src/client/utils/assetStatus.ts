@@ -22,16 +22,17 @@ export function statusLabel(status: AssetStatus): string {
   return STATUS_LABELS[status] ?? status;
 }
 
-const STATUS_COLORS: Partial<Record<AssetStatus, string>> = {
+// Built per call so a theme switch is reflected without a page reload.
+const statusColors = (): Partial<Record<AssetStatus, string>> => ({
   ready: tokens.color.success,
   processing: tokens.color.jobBadge,
   failed: tokens.color.danger,
   deleted: tokens.color.textMuted,
-};
+});
 
 /** Token colour that stands for an asset status. */
 export function statusColor(status: AssetStatus): string {
-  return STATUS_COLORS[status] ?? tokens.color.textMuted;
+  return statusColors()[status] ?? tokens.color.textMuted;
 }
 
 const STATUS_TONES: Partial<Record<AssetStatus, PillTone>> = {

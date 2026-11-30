@@ -45,15 +45,16 @@ import { describeError } from '@/utils/errors';
 
 const { Text } = Typography;
 
-const LABEL_STYLE = {
+// Functions so a theme switch is visible without a page reload.
+const LABEL_STYLE = () => ({
   color: tokens.color.textMuted,
   fontSize: tokens.fontSize.sm,
-} as const;
+});
 
-const HELP_STYLE = {
+const HELP_STYLE = () => ({
   color: tokens.color.textMuted,
   fontSize: tokens.fontSize.xs,
-} as const;
+});
 
 /** 表单里的值形状。smtp_password 是纯写入字段，读取时始终置空。 */
 interface SettingsFormValues {
@@ -214,9 +215,9 @@ export default function Settings(): JSX.Element {
           >
             <Form.Item
               name="platform_name"
-              label={<span style={LABEL_STYLE}>平台名称</span>}
+              label={<span style={LABEL_STYLE()}>平台名称</span>}
               extra={
-                <span style={HELP_STYLE}>
+                <span style={HELP_STYLE()}>
                   显示在界面与通知邮件标题里的名字，例如「数字资产管理平台」。
                 </span>
               }
@@ -237,16 +238,16 @@ export default function Settings(): JSX.Element {
           >
             <Form.Item
               name="smtp_host"
-              label={<span style={LABEL_STYLE}>SMTP 服务器</span>}
-              extra={<span style={HELP_STYLE}>发件邮件服务器的主机名，例如 smtp.example.com。</span>}
+              label={<span style={LABEL_STYLE()}>SMTP 服务器</span>}
+              extra={<span style={HELP_STYLE()}>发件邮件服务器的主机名，例如 smtp.example.com。</span>}
             >
               <Input placeholder="smtp.example.com" aria-label="SMTP 服务器" allowClear />
             </Form.Item>
 
             <Form.Item
               name="smtp_port"
-              label={<span style={LABEL_STYLE}>端口</span>}
-              extra={<span style={HELP_STYLE}>常用端口：587（STARTTLS）或 465（SSL）。</span>}
+              label={<span style={LABEL_STYLE()}>端口</span>}
+              extra={<span style={HELP_STYLE()}>常用端口：587（STARTTLS）或 465（SSL）。</span>}
             >
               <InputNumber
                 min={1}
@@ -259,10 +260,10 @@ export default function Settings(): JSX.Element {
 
             <Form.Item
               name="smtp_secure"
-              label={<span style={LABEL_STYLE}>使用 SSL/TLS</span>}
+              label={<span style={LABEL_STYLE()}>使用 SSL/TLS</span>}
               valuePropName="checked"
               extra={
-                <span style={HELP_STYLE}>
+                <span style={HELP_STYLE()}>
                   开启表示连接时直接使用 SSL/TLS（通常配合 465 端口）；关闭则由服务器协商加密。
                 </span>
               }
@@ -272,18 +273,18 @@ export default function Settings(): JSX.Element {
 
             <Form.Item
               name="smtp_user"
-              label={<span style={LABEL_STYLE}>用户名</span>}
-              extra={<span style={HELP_STYLE}>登录 SMTP 服务器的用户名，一般是邮箱地址。</span>}
+              label={<span style={LABEL_STYLE()}>用户名</span>}
+              extra={<span style={HELP_STYLE()}>登录 SMTP 服务器的用户名，一般是邮箱地址。</span>}
             >
               <Input placeholder="noreply@example.com" aria-label="SMTP 用户名" allowClear />
             </Form.Item>
 
             <Form.Item
               name="smtp_password"
-              label={<span style={LABEL_STYLE}>密码</span>}
+              label={<span style={LABEL_STYLE()}>密码</span>}
               extra={
                 <div style={{ display: 'flex', flexDirection: 'column', gap: tokens.space[1] }}>
-                  <span style={HELP_STYLE}>
+                  <span style={HELP_STYLE()}>
                     {smtpPasswordSet
                       ? clearPassword
                         ? '保存后将清除已保存的密码。'
@@ -323,17 +324,17 @@ export default function Settings(): JSX.Element {
 
             <Form.Item
               name="smtp_from"
-              label={<span style={LABEL_STYLE}>发件人地址</span>}
-              extra={<span style={HELP_STYLE}>通知邮件显示的发件人，例如「平台 &lt;noreply@example.com&gt;」。</span>}
+              label={<span style={LABEL_STYLE()}>发件人地址</span>}
+              extra={<span style={HELP_STYLE()}>通知邮件显示的发件人，例如「平台 &lt;noreply@example.com&gt;」。</span>}
             >
               <Input placeholder="noreply@example.com" aria-label="发件人地址" allowClear />
             </Form.Item>
 
             <Form.Item
               name="admin_emails"
-              label={<span style={LABEL_STYLE}>管理员邮箱</span>}
+              label={<span style={LABEL_STYLE()}>管理员邮箱</span>}
               extra={
-                <span style={HELP_STYLE}>
+                <span style={HELP_STYLE()}>
                   这些邮箱会收到租户注册审批通知。输入邮箱后回车即可添加，可填多个。
                 </span>
               }
@@ -363,7 +364,7 @@ export default function Settings(): JSX.Element {
           >
             <Form.Item
               name="access_domain"
-              label={<span style={LABEL_STYLE}>对外地址</span>}
+              label={<span style={LABEL_STYLE()}>对外地址</span>}
               extra={
                 <span style={{ color: tokens.color.textMuted, fontSize: tokens.fontSize.xs }}>
                   这个实例被访问的地址。下载链接、MCP 客户端要填的地址、界面上的「API
@@ -392,7 +393,7 @@ export default function Settings(): JSX.Element {
           >
             <Form.Item
               name="cors_origins"
-              label={<span style={LABEL_STYLE}>来源</span>}
+              label={<span style={LABEL_STYLE()}>来源</span>}
               extra={
                 <span style={{ color: tokens.color.textMuted, fontSize: tokens.fontSize.xs }}>
                   这些来源的页面可以用浏览器直接调用这个实例的接口。访问域名本身永远在允许之列。

@@ -12,13 +12,15 @@ export interface PillProps {
   mono?: boolean;
 }
 
-const TONE_COLORS: Record<PillTone, { fg: string; bg: string }> = {
+// Read the palette at render time: a module constant would freeze the old
+// colours when the reader switches between dark and light.
+const toneColors = (): Record<PillTone, { fg: string; bg: string }> => ({
   neutral: { fg: tokens.color.textMuted, bg: tokens.color.bgAlt },
   accent: { fg: tokens.color.accent, bg: tokens.color.accentWash },
   success: { fg: tokens.color.success, bg: tokens.color.successSoft },
   danger: { fg: tokens.color.danger, bg: tokens.color.dangerWash },
   info: { fg: tokens.color.text, bg: tokens.color.panelAlt },
-};
+});
 
 /**
  * A small status/label chip.
@@ -32,7 +34,7 @@ export default function Pill({
   tone = 'neutral',
   mono = false,
 }: PillProps): JSX.Element {
-  const colors = TONE_COLORS[tone];
+  const colors = toneColors()[tone];
   return (
     <span
       style={{

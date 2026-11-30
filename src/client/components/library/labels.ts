@@ -32,14 +32,16 @@ export function statusLabel(status: AssetStatus | string | undefined): string {
   return STATUS_LABELS[status as AssetStatus] ?? String(status);
 }
 
-const STATUS_COLORS: Record<AssetStatus, string> = {
+// Build the table on each call: the palette changes at runtime when the
+// reader switches theme, and a module constant would keep the old colours.
+const statusColors = (): Record<AssetStatus, string> => ({
   ready: tokens.color.success,
   processing: tokens.color.jobBadge,
   failed: tokens.color.danger,
   deleted: tokens.color.textMuted,
-};
+});
 
 export function statusBadgeColor(status: AssetStatus | string | undefined): string {
   if (!status) return tokens.color.textMuted;
-  return STATUS_COLORS[status as AssetStatus] ?? tokens.color.textMuted;
+  return statusColors()[status as AssetStatus] ?? tokens.color.textMuted;
 }
