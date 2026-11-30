@@ -54,6 +54,32 @@
   --dam-content-max-width: 1600px;
 }
 
+/* Light palette — the JS tokens in theme/tokens.ts are the source of truth;
+   these mirrored values serve the CSS-only styles below. */
+[data-theme='light'] {
+  --dam-bg: #f6f8fa;
+  --dam-bg-alt: #eaeef3;
+  --dam-panel: #ffffff;
+  --dam-panel-alt: #f6f8fa;
+  --dam-border: #d8dee4;
+  --dam-border-strong: #afb8c1;
+  --dam-text: #1f2328;
+  --dam-muted: #59636e;
+  --dam-accent: #a84700;
+  --dam-accent-hover: #c05600;
+  --dam-success: #1a7f37;
+  --dam-danger: #cf222e;
+  --dam-comfyui: #bc4c2e;
+  --dam-job-badge: #a3407f;
+
+  --dam-accent-soft: rgba(168, 71, 0, 0.10);
+  --dam-accent-faint: rgba(168, 71, 0, 0.05);
+  --dam-danger-soft: rgba(207, 34, 46, 0.09);
+  --dam-danger-faint: rgba(207, 34, 46, 0.06);
+  --dam-success-soft: rgba(26, 127, 55, 0.10);
+  --dam-overlay: rgba(255, 255, 255, 0.86);
+}
+
 html,
 body,
 #root {
@@ -64,6 +90,10 @@ body,
 body {
   background: var(--dam-bg);
   color: var(--dam-text);
+  /* Make the day/night switch visible instead of an instant jump. */
+  transition:
+    background-color var(--dam-motion-base) ease,
+    color var(--dam-motion-base) ease;
   font-family: "Inter", -apple-system, "Segoe UI", "PingFang SC", sans-serif;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
@@ -79,12 +109,12 @@ body {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #30363d;
+  background: var(--dam-border);
   border-radius: 5px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #484f58;
+  background: var(--dam-border-strong);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -92,6 +122,13 @@ body {
     animation: none !important;
     transition: none !important;
   }
+}
+
+/* AntD Typography renders in a portal-free element but gets its colour from
+   the theme algorithm. Pin it to the mirrored token so a page-level inline
+   style that only sets size/spacing can never leave black text on a dark panel. */
+.ant-typography {
+  color: var(--dam-text);
 }
 
 /* ---------- shared utilities -------------------------------------- */

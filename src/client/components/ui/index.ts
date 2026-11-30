@@ -4,6 +4,7 @@ export { default as Panel } from './Panel';
 export { default as PageHeader } from './PageHeader';
 export { default as Pill } from './Pill';
 export { default as StateBlock, resolveDataStatus } from './StateBlock';
+export { default as ThemeToggle } from './ThemeToggle';
 
 export type { FormModalProps } from './FormModal';
 export type { HintProps } from './Hint';

@@ -14,6 +14,9 @@ RUN npm ci
 COPY index.html vite.config.ts tsconfig.json tsconfig.node.json ./
 COPY public/ ./public/
 COPY src/client/ ./src/client/
+# `npm run build` is `node scripts/build.mjs` — the build driver is a source
+# file too, and without it the image cannot build at all.
+COPY scripts/build.mjs ./scripts/build.mjs
 
 RUN npm run build
 
@@ -41,6 +44,6 @@ RUN mkdir -p /app/storage
 EXPOSE 8000
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-    CMD node -e "fetch('http://127.0.0.1:8000/api/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+    CMD node -e "fetch('http://127.0.0.1:8000/api/health/ready').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
 
 CMD ["node", "src/server/server.js"]

@@ -117,8 +117,8 @@ async function captureWarnings(run) {
   // 4. The same holds for the request-shaped helper.
   await auditAction(
     failingDb(),
-    { tenantScope: { tenantId: 't1' }, user: { id: 'u1' }, ip: '127.0.0.1' },
-    { action: 'user.created', resourceType: 'user', resourceId: 'u1' },
+    { tenantScope: { tenantId: 't1' }, user: { id: 1 }, ip: '127.0.0.1' },
+    { action: 'user.created', resourceType: 'user', resourceId: 1 },
   );
   console.log('a failed audit insert does not reject the request helper either');
 

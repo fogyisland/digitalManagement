@@ -34,7 +34,9 @@ import {
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuthStore } from '@/stores/authStore';
 import { useAppStore } from '@/stores/appStore';
+import { useThemeStore } from '@/stores/themeStore';
 import TenantSelect from '@/components/layout/TenantSelect';
+import { ThemeToggle } from '@/components/ui';
 import { tokens } from '@/theme/tokens';
 
 const { Sider, Header, Content } = Layout;
@@ -56,39 +58,42 @@ interface NavGroup {
   entries: NavEntry[];
 }
 
+/** The application lives under /app; / is the public landing page. */
+const APP_HOME = '/app';
+
 const NAV_GROUPS: NavGroup[] = [
   {
     key: 'create',
     label: '创作',
     entries: [
-      { key: 'dashboard', path: '/', label: '仪表盘', icon: <DashboardOutlined /> },
-      { key: 'library', path: '/library', label: '资产库', icon: <AppstoreOutlined /> },
-      { key: 'import', path: '/import', label: '导入', icon: <ImportOutlined /> },
-      { key: 'jobs', path: '/jobs', label: '任务', icon: <VideoCameraOutlined /> },
+      { key: 'dashboard', path: APP_HOME, label: '仪表盘', icon: <DashboardOutlined /> },
+      { key: 'library', path: `${APP_HOME}/library`, label: '资产库', icon: <AppstoreOutlined /> },
+      { key: 'import', path: `${APP_HOME}/import`, label: '导入', icon: <ImportOutlined /> },
+      { key: 'jobs', path: `${APP_HOME}/jobs`, label: '任务', icon: <VideoCameraOutlined /> },
     ],
   },
   {
     key: 'manage',
     label: '管理',
     entries: [
-      { key: 'organize', path: '/organize', label: '分类与标签', icon: <ClusterOutlined /> },
-      { key: 'audit', path: '/audit', label: '操作日志', icon: <HistoryOutlined /> },
-      { key: 'integrations', path: '/integrations', label: '集成', icon: <KeyOutlined /> },
-      { key: 'comfy-nodes', path: '/comfy-nodes', label: 'ComfyUI 节点', icon: <CloudServerOutlined /> },
+      { key: 'organize', path: `${APP_HOME}/organize`, label: '分类与标签', icon: <ClusterOutlined /> },
+      { key: 'audit', path: `${APP_HOME}/audit`, label: '操作日志', icon: <HistoryOutlined /> },
+      { key: 'integrations', path: `${APP_HOME}/integrations`, label: '集成', icon: <KeyOutlined /> },
+      { key: 'comfy-nodes', path: `${APP_HOME}/comfy-nodes`, label: 'ComfyUI 节点', icon: <CloudServerOutlined /> },
     ],
   },
   {
     key: 'settings',
     label: '设置',
     entries: [
-      { key: 'settings', path: '/settings', label: '偏好', icon: <SettingOutlined /> },
+      { key: 'settings', path: `${APP_HOME}/settings`, label: '偏好', icon: <SettingOutlined /> },
     ],
   },
 ];
 
 const ADMIN_ENTRY: NavEntry = {
   key: 'users',
-  path: '/users',
+  path: `${APP_HOME}/users`,
   label: '用户管理',
   icon: <TeamOutlined />,
 };
@@ -115,10 +120,10 @@ const TENANT_ENTRY: NavEntry = {
 function matchNavPath(pathname: string): { selectedKey: string; parentKey: string | null } {
   for (const group of NAV_GROUPS) {
     for (const entry of group.entries) {
-      if (entry.path === '/' && pathname === '/') {
+      if (entry.path === APP_HOME && pathname === APP_HOME) {
         return { selectedKey: entry.key, parentKey: group.key };
       }
-      if (entry.path !== '/' && (pathname === entry.path || pathname.startsWith(`${entry.path}/`))) {
+      if (entry.path !== APP_HOME && (pathname === entry.path || pathname.startsWith(`${entry.path}/`))) {
         return { selectedKey: entry.key, parentKey: group.key };
       }
     }
@@ -188,15 +193,19 @@ function findEntryByKey(key: string): { path: string; label: string } | null {
  * readable label for anything unknown.
  */
 function buildBreadcrumb(pathname: string): { label: string; path: string }[] {
-  const trail: { label: string; path: string }[] = [{ label: '首页', path: '/' }];
-  if (pathname === '/') return trail;
+  const trail: { label: string; path: string }[] = [{ label: '首页', path: APP_HOME }];
+  if (pathname === APP_HOME) return trail;
+  if (!pathname.startsWith(`${APP_HOME}/`)) {
+    trail.push({ label: '页面不存在', path: pathname });
+    return trail;
+  }
 
-  const segments = pathname.split('/').filter(Boolean);
-  const root = `/${segments[0]}`;
+  const segments = pathname.slice(APP_HOME.length).split('/').filter(Boolean);
+  const root = `${APP_HOME}/${segments[0]}`;
 
   // Asset detail is the only nested route: 资产库 / 资产详情.
-  if (root === '/library' && segments.length > 1) {
-    trail.push({ label: '资产库', path: '/library' });
+  if (root === `${APP_HOME}/library` && segments.length > 1) {
+    trail.push({ label: '资产库', path: `${APP_HOME}/library` });
     trail.push({ label: '资产详情', path: pathname });
     return trail;
   }
@@ -227,6 +236,7 @@ export default function MainLayout(): JSX.Element {
   const location = useLocation();
   const user = useAuthStore((s) => s.user);
   const logout = useAuthStore((s) => s.logout);
+  const themeMode = useThemeStore((s) => s.mode);
   // A platform administrator is at least an administrator: they may manage
   // every tenant, so they may manage the users of every tenant. Hiding the
   // entry from them would leave the role with an API it cannot reach.
@@ -306,8 +316,8 @@ export default function MainLayout(): JSX.Element {
     // when they clear it with the × and press Enter. Doing nothing here left
     // the reader on the old results with no word about it — the one side of
     // "is there a keyword" that had no answer.
-    if (trimmed) navigate(`/library?q=${encodeURIComponent(trimmed)}`);
-    else navigate('/library');
+    if (trimmed) navigate(`${APP_HOME}/library?q=${encodeURIComponent(trimmed)}`);
+    else navigate(`${APP_HOME}/library`);
   };
 
   const displayName = user?.display_name || user?.username || '未登录';
@@ -324,7 +334,7 @@ export default function MainLayout(): JSX.Element {
       key: 'settings',
       icon: <SettingOutlined />,
       label: '偏好设置',
-      onClick: () => navigate('/settings'),
+      onClick: () => navigate(`${APP_HOME}/settings`),
     },
     // The MCP tokens belong to the account itself, so every account gets the
     // entry — it is the account's own credential to manage.
@@ -332,7 +342,7 @@ export default function MainLayout(): JSX.Element {
       key: 'mcp',
       icon: <ApiOutlined />,
       label: 'MCP 接入',
-      onClick: () => navigate('/mcp-access'),
+      onClick: () => navigate('/app/mcp-access'),
     },
     // The user table is admin-only — offering the entry to a regular user
     // sent them to a route that bounced straight back to the dashboard.
@@ -342,7 +352,7 @@ export default function MainLayout(): JSX.Element {
             key: 'profile',
             icon: <ProfileOutlined />,
             label: '用户管理',
-            onClick: () => navigate('/users'),
+            onClick: () => navigate(`${APP_HOME}/users`),
           },
         ]
       : []),
@@ -354,11 +364,13 @@ export default function MainLayout(): JSX.Element {
    * 读者自己收起或展开——这是**偏好**，所以要写下来。
    */
   const toggleCollapsed = useCallback(() => {
-    setStoredCollapsed(!storedCollapsed);
-    // The reader's choice overrides the window's: a wide window means the
-    // sidebar shows even if the reader had it away.
+    // Flip what the reader can actually see, not just the stored preference.
+    // When the window had collapsed the sidebar, `storedCollapsed` was still
+    // false — flipping it alone left `collapsed` true and the first click
+    // appeared to do nothing.
+    setStoredCollapsed(!collapsed);
     setNarrow(false);
-  }, [storedCollapsed, setStoredCollapsed]);
+  }, [collapsed, setStoredCollapsed]);
 
   return (
     <Layout style={{ minHeight: '100vh', background: tokens.color.bg }}>
@@ -374,7 +386,7 @@ export default function MainLayout(): JSX.Element {
         }}
         onBreakpoint={(broken) => setNarrow(broken)}
         breakpoint="lg"
-        theme="dark"
+        theme={themeMode}
         trigger={null}
         style={{
           background: tokens.color.bgAlt,
@@ -410,7 +422,7 @@ export default function MainLayout(): JSX.Element {
                 alignItems: 'center',
                 justifyContent: 'center',
                 fontWeight: tokens.fontWeight.bold,
-                color: tokens.color.bg,
+                color: tokens.color.onAccent,
                 marginRight: tokens.space[3],
               }}
             >
@@ -429,7 +441,7 @@ export default function MainLayout(): JSX.Element {
         </div>
         <Menu
           mode="inline"
-          theme="dark"
+          theme={themeMode}
           items={menuItems}
           selectedKeys={selectedKey ? [selectedKey] : []}
           openKeys={openKeys}
@@ -468,6 +480,13 @@ export default function MainLayout(): JSX.Element {
               icon={collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
               onClick={toggleCollapsed}
             />
+            {/* The sider is zero-width when collapsed, so its picker is gone.
+                Keep the one control that unblocks writes in the top bar. */}
+            {collapsed && isSuperadmin ? (
+              <div style={{ width: 180, flexShrink: 0 }}>
+                <TenantSelect compact />
+              </div>
+            ) : null}
             <Breadcrumb
               items={breadcrumbItems.map((item, index) => {
                 const isLast = index === breadcrumbItems.length - 1;
@@ -505,6 +524,7 @@ export default function MainLayout(): JSX.Element {
               overflow: 'hidden',
             }}
           >
+            <ThemeToggle />
             <Input.Search
               placeholder="搜索资产、标签…"
               allowClear
@@ -524,7 +544,7 @@ export default function MainLayout(): JSX.Element {
                   size="small"
                   style={{
                     background: `linear-gradient(135deg, ${tokens.color.accent}, ${tokens.color.comfyui})`,
-                    color: tokens.color.bg,
+                    color: tokens.color.onAccent,
                     fontWeight: tokens.fontWeight.semibold,
                   }}
                 >

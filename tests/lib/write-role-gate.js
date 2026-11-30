@@ -97,9 +97,9 @@ export const WRITE_ROUTE_INVENTORY = [
   { method: 'PUT', path: '/webhooks/:id', level: 'write' },
   { method: 'DELETE', path: '/webhooks/:id', level: 'delete' },
 
-  // MCP tokens.
-  { method: 'POST', path: '/mcp/tokens', level: 'write' },
-  { method: 'DELETE', path: '/mcp/tokens/:id', level: 'delete' },
+  // MCP token decisions belong to the tenant administrator.
+  { method: 'POST', path: '/mcp/tokens/:id/approve', level: 'delete' },
+  { method: 'POST', path: '/mcp/tokens/:id/reject', level: 'delete' },
 ];
 
 /**
@@ -175,10 +175,35 @@ export const OTHERLY_GATED_WRITE_ROUTES = [
   { method: 'POST', path: '/auth/logout', gate: 'authRequired' },
   { method: 'POST', path: '/auth/change-password', gate: 'authRequired' },
 
-  // The install wizard — the init token is the door.
-  { method: 'POST', path: '/database', gate: 'init token' },
-  { method: 'POST', path: '/admin', gate: 'init token' },
-  { method: 'POST', path: '/seed', gate: 'init token' },
+  // Tenant self-registration is public; the decision belongs to the platform.
+  { method: 'POST', path: '/auth/tenant-register', gate: '公开（申请）' },
+  {
+    method: 'POST',
+    path: '/platform/tenant-registrations/:id/approve',
+    gate: 'superadminRequired',
+  },
+  {
+    method: 'POST',
+    path: '/platform/tenant-registrations/:id/reject',
+    gate: 'superadminRequired',
+  },
+
+  // MCP tokens. Any signed-in account may apply; the tenant administrator
+  // decides applications of their own tenant, and a platform administrator
+  // decides every tenant's. Reverse lookup stays platform-only.
+  { method: 'POST', path: '/mcp/tokens', gate: 'authRequired（申请，审批才是门禁）' },
+  { method: 'POST', path: '/mcp/tokens/:id/reveal', gate: 'authRequired + 本人/本租户归属判定' },
+  {
+    method: 'DELETE',
+    path: '/mcp/tokens/:id',
+    gate: 'authRequired + 本人/本租户归属判定',
+  },
+  { method: 'POST', path: '/mcp/tokens/resolve', gate: 'superadminRequired' },
+
+  // The setup wizard — open only until the instance is initialized.
+  { method: 'POST', path: '/database', gate: '实例未初始化' },
+  { method: 'POST', path: '/admin', gate: '实例未初始化' },
+  { method: 'POST', path: '/seed', gate: '实例未初始化' },
 
   // The API Key doors — a key is not an account, so a role says nothing
   // about it. Its scope is the whole answer.

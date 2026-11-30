@@ -11,17 +11,23 @@
  * themed via `labelStyle` to match the muted eyebrow tone.
  */
 import { useEffect, useState, type ReactNode } from 'react';
-import { App, Button, Form, Input, Space, Typography } from 'antd';
-import { KeyOutlined, LockOutlined, ApiOutlined } from '@ant-design/icons';
+import { App, Button, Form, Input, Space, Table, Typography } from 'antd';
+import { KeyOutlined, LockOutlined, ApiOutlined, DatabaseOutlined } from '@ant-design/icons';
+import { assetsApi } from '@/api/assets';
 import { authApi } from '@/api/auth';
 import { settingsApi } from '@/api/settings';
 import { useAuthStore } from '@/stores/authStore';
 import { useTenantStore } from '@/stores/tenantStore';
 import { PageHeader, Panel, Pill } from '@/components/ui';
+import { assetTypeLabel } from '@/components/library/labels';
+import type { AssetManifestEntry, AssetManifestPage } from '@/types';
 import { tokens } from '@/theme/tokens';
 import { describeError } from '@/utils/errors';
+import { formatDate } from '@/utils/format';
 
 const { Text } = Typography;
+
+const MANIFEST_PAGE_SIZE = 20;
 
 interface PasswordFormValues {
   old_password: string;
@@ -97,6 +103,12 @@ export default function Settings(): JSX.Element {
   // first means we do not know, the second means we know it is empty. The
   // page says which one it is.
   const [accessDomain, setAccessDomain] = useState<string | null>(null);
+  // The manifest index is read on demand: loading a whole library unprompted
+  // is expensive, so the reader asks for it and then pages through it.
+  const [manifestPage, setManifestPage] = useState<AssetManifestPage | null>(null);
+  const [manifestPageNo, setManifestPageNo] = useState<number>(1);
+  const [manifestLoading, setManifestLoading] = useState<boolean>(false);
+  const [manifestError, setManifestError] = useState<string | null>(null);
 
   // A platform administrator belongs to no tenant, so the page shows the one
   // they are currently acting in — the name if the registry has been read,
@@ -132,6 +144,31 @@ export default function Settings(): JSX.Element {
       cancelled = true;
     };
   }, [message]);
+
+  /**
+   * Load one page of the whole-library manifest index. The request, the
+   * state updates and the failure path all live inside this async function,
+   * so every await is handled and no rejection escapes the click handler.
+   */
+  const loadManifest = async (page: number): Promise<void> => {
+    if (manifestLoading) return;
+    setManifestLoading(true);
+    setManifestError(null);
+    try {
+      const data = await assetsApi.manifestPage({
+        page,
+        page_size: MANIFEST_PAGE_SIZE,
+      });
+      setManifestPage(data);
+      setManifestPageNo(data.page);
+    } catch (e: unknown) {
+      const text = describeError(e, '加载资产清单失败');
+      setManifestError(text);
+      message.error(text);
+    } finally {
+      setManifestLoading(false);
+    }
+  };
 
   const onChangePassword = async (): Promise<void> => {
     let values: PasswordFormValues;
@@ -322,6 +359,140 @@ export default function Settings(): JSX.Element {
           </Field>
         </Panel>
       </div>
+
+      {/* 资产清单索引 — GET /manifest, loaded on demand and paged locally. */}
+      <Panel
+        as="section"
+        title={
+          <Space size="small" align="center">
+            <DatabaseOutlined style={{ color: tokens.color.accent }} />
+            <span style={{ color: tokens.color.text }}>资产清单索引</span>
+          </Space>
+        }
+      >
+        <Space wrap style={{ marginBottom: tokens.space[3] }}>
+          <Button
+            type="primary"
+            loading={manifestLoading}
+            onClick={() => void loadManifest(1)}
+          >
+            加载清单
+          </Button>
+          {manifestPage ? (
+            <Text style={{ color: tokens.color.textMuted, fontSize: tokens.fontSize.sm }}>
+              共 {manifestPage.total.toLocaleString()} 条 · 第 {manifestPageNo} /{' '}
+              {Math.max(1, Math.ceil(manifestPage.total / manifestPage.page_size))} 页
+            </Text>
+          ) : null}
+        </Space>
+
+        {manifestError ? (
+          <div
+            role="alert"
+            style={{
+              marginBottom: tokens.space[3],
+              padding: tokens.space[3],
+              color: tokens.color.danger,
+              background: tokens.color.dangerFaint,
+              border: `1px solid ${tokens.color.danger}`,
+              borderRadius: tokens.radius.md,
+              fontSize: tokens.fontSize.sm,
+            }}
+          >
+            {manifestError}
+          </div>
+        ) : null}
+
+        {manifestPage ? (
+          <>
+            <Table<AssetManifestEntry>
+              rowKey="id"
+              size="small"
+              dataSource={manifestPage.assets}
+              loading={manifestLoading}
+              scroll={{ x: 720 }}
+              pagination={false}
+              locale={{ emptyText: '清单为空' }}
+              columns={[
+                {
+                  title: 'ID',
+                  dataIndex: 'id',
+                  width: 130,
+                  render: (value: string) => (
+                    <Text
+                      style={{
+                        color: tokens.color.textMuted,
+                        fontFamily: tokens.font.mono,
+                        fontSize: tokens.fontSize.xs,
+                      }}
+                    >
+                      {value}
+                    </Text>
+                  ),
+                },
+                {
+                  title: '标题',
+                  dataIndex: 'title',
+                  ellipsis: true,
+                },
+                {
+                  title: '类型',
+                  dataIndex: 'asset_type',
+                  width: 80,
+                  render: (value: string) => assetTypeLabel(value),
+                },
+                {
+                  title: '原始文件名',
+                  dataIndex: 'original_name',
+                  ellipsis: true,
+                  render: (value: string) => (
+                    <Text style={{ color: tokens.color.textMuted, fontSize: tokens.fontSize.sm }}>
+                      {value}
+                    </Text>
+                  ),
+                },
+                {
+                  title: '创建时间',
+                  dataIndex: 'created_at',
+                  width: 150,
+                  render: (value: string) => (
+                    <Text
+                      style={{
+                        color: tokens.color.textMuted,
+                        fontFamily: tokens.font.mono,
+                        fontSize: tokens.fontSize.xs,
+                      }}
+                    >
+                      {formatDate(value)}
+                    </Text>
+                  ),
+                },
+              ]}
+            />
+            {manifestPage.total > manifestPage.page_size ? (
+              <Space style={{ marginTop: tokens.space[3] }}>
+                <Button
+                  size="small"
+                  disabled={manifestPageNo <= 1 || manifestLoading}
+                  onClick={() => void loadManifest(manifestPageNo - 1)}
+                >
+                  上一页
+                </Button>
+                <Button
+                  size="small"
+                  disabled={
+                    manifestPageNo * manifestPage.page_size >= manifestPage.total ||
+                    manifestLoading
+                  }
+                  onClick={() => void loadManifest(manifestPageNo + 1)}
+                >
+                  下一页
+                </Button>
+              </Space>
+            ) : null}
+          </>
+        ) : null}
+      </Panel>
     </div>
   );
 }

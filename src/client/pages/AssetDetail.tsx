@@ -2,8 +2,10 @@ import { useMemo, useState } from 'react';
 import {
   App,
   Button,
+  Descriptions,
   Form,
   Input,
+  Modal,
   Select,
   Space,
 } from 'antd';
@@ -11,12 +13,13 @@ import {
   ArrowLeftOutlined,
   CopyOutlined,
   EditOutlined,
+  FileSearchOutlined,
   FileTextOutlined,
   LinkOutlined,
 } from '@ant-design/icons';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { apiClient } from '@/api/client';
-import { downloadAssetWorkflow } from '@/api/assets';
+import { assetsApi, downloadAssetWorkflow } from '@/api/assets';
 import { useApi } from '@/api/hooks';
 import {
   FormModal,
@@ -26,11 +29,12 @@ import {
   resolveDataStatus,
 } from '@/components/ui';
 import AssetSidebar from '@/components/asset/AssetSidebar';
-import type { Asset, Category, Tag } from '@/types';
-import { useAuthStore } from '@/stores/authStore';
+import type { Asset, AssetManifest, Category, Tag } from '@/types';
+import { useRoleWrite } from '@/hooks/useRoleWrite';
 import { tokens } from '@/theme/tokens';
 import { assetOriginalUrl, assetPreviewUrl } from '@/utils/assetUrls';
 import { describeError } from '@/utils/errors';
+import { formatDate, formatDuration } from '@/utils/format';
 import { safeParseJson } from '@/utils/parseMetadata';
 
 /**
@@ -125,13 +129,18 @@ export default function AssetDetail(): JSX.Element {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const { message } = App.useApp();
-  const canWrite = useAuthStore((s) => s.canWrite());
-  // Throwing an asset away is the tenant administrator's work — the same
-  // answer the backend gives (see `role-gate.js`).
-  const canDelete = useAuthStore((s) => s.canDelete());
+  // Both gates, not just the role: a platform administrator must also have
+  // picked a tenant before a write has somewhere to land.
+  const { canWrite, canDelete } = useRoleWrite();
   const [editOpen, setEditOpen] = useState<boolean>(false);
   const [downloading, setDownloading] = useState<boolean>(false);
   const [downloadingWorkflow, setDownloadingWorkflow] = useState<boolean>(false);
+  const [manifestOpen, setManifestOpen] = useState<boolean>(false);
+  const [manifestLoading, setManifestLoading] = useState<boolean>(false);
+  const [manifest, setManifest] = useState<AssetManifest | null>(null);
+  // The raw throwable is kept so `StateBlock` can render the backend's own
+  // wording through `describeError`; the toast below uses the same helper.
+  const [manifestError, setManifestError] = useState<unknown>(null);
   const [form] = Form.useForm<EditFormValues>();
 
   // Path is null until the router hands us an id — useApi treats null
@@ -230,6 +239,29 @@ export default function AssetDetail(): JSX.Element {
     }
   };
 
+  /**
+   * Open the asset manifest (the paged index's single-asset view). Every
+   * await lives inside this try/catch, so a rejected request can never
+   * escape as an unhandled promise rejection — the modal shows the failure
+   * and a retry button, and the toast says the same thing in one line.
+   */
+  const openManifest = async (): Promise<void> => {
+    if (!asset) return;
+    setManifest(null);
+    setManifestError(null);
+    setManifestLoading(true);
+    setManifestOpen(true);
+    try {
+      const data = await assetsApi.manifest(asset.id);
+      setManifest(data);
+    } catch (e: unknown) {
+      setManifestError(e);
+      message.error(describeError(e, '读取资产清单失败'));
+    } finally {
+      setManifestLoading(false);
+    }
+  };
+
   const openEdit = (): void => {
     if (!asset) return;
     form.setFieldsValue({
@@ -303,7 +335,7 @@ export default function AssetDetail(): JSX.Element {
     try {
       await apiClient.delete(`/assets/${asset.id}`);
       message.success('已删除');
-      navigate('/library', { replace: true });
+      navigate('/app/library', { replace: true });
     } catch (e: unknown) {
       message.error(describeError(e, '删除失败'));
     }
@@ -336,12 +368,18 @@ export default function AssetDetail(): JSX.Element {
             <Space size="small" wrap>
               <Button
                 icon={<ArrowLeftOutlined />}
-                onClick={() => navigate('/library')}
+                onClick={() => navigate('/app/library')}
               >
                 返回资产库
               </Button>
               <Button loading={downloading} onClick={() => void onDownload()}>
                 下载
+              </Button>
+              <Button
+                icon={<FileSearchOutlined />}
+                onClick={() => void openManifest()}
+              >
+                查看资产清单
               </Button>
               {/* The workflow is only there when the asset came with one —
                   a button that always sits there and always fails is worse
@@ -392,7 +430,7 @@ export default function AssetDetail(): JSX.Element {
               justifyContent: 'center',
             }}
           >
-            <Button icon={<ArrowLeftOutlined />} onClick={() => navigate('/library')}>
+            <Button icon={<ArrowLeftOutlined />} onClick={() => navigate('/app/library')}>
               返回资产库
             </Button>
           </div>
@@ -408,7 +446,7 @@ export default function AssetDetail(): JSX.Element {
             action={
               <Button
                 icon={<ArrowLeftOutlined />}
-                onClick={() => navigate('/library')}
+                onClick={() => navigate('/app/library')}
               >
                 返回资产库
               </Button>
@@ -531,6 +569,88 @@ export default function AssetDetail(): JSX.Element {
           </Panel>
         </>
       )}
+
+      {/* Asset manifest — GET /assets/:id/manifest. Dimensions and duration
+          live on the asset row, not on the manifest payload; everything else
+          comes from the manifest itself. */}
+      <Modal
+        open={manifestOpen}
+        title="资产清单"
+        width={640}
+        onCancel={() => setManifestOpen(false)}
+        footer={<Button onClick={() => setManifestOpen(false)}>关闭</Button>}
+      >
+        {manifestLoading && !manifest ? (
+          <StateBlock status="loading" rows={6} bare />
+        ) : manifestError ? (
+          <StateBlock
+            status="error"
+            title="资产清单加载失败"
+            error={manifestError}
+            errorFallback="无法读取资产清单"
+            bare
+            onRetry={() => void openManifest()}
+          />
+        ) : manifest ? (
+          <>
+            <Descriptions column={1} size="small" bordered>
+              <Descriptions.Item label="标题">{manifest.title}</Descriptions.Item>
+              <Descriptions.Item label="原始尺寸">
+                {asset?.width != null && asset?.height != null
+                  ? `${asset.width} × ${asset.height}`
+                  : '—'}
+              </Descriptions.Item>
+              <Descriptions.Item label="时长">
+                {formatDuration(asset?.duration) || '—'}
+              </Descriptions.Item>
+              <Descriptions.Item label="来源工具">
+                {manifest.source_tool ?? '—'}
+              </Descriptions.Item>
+              <Descriptions.Item label="任务 ID">
+                {manifest.job_id ?? '—'}
+              </Descriptions.Item>
+              <Descriptions.Item label="提示词">
+                {manifest.prompt ?? '—'}
+              </Descriptions.Item>
+              <Descriptions.Item label="种子">
+                {manifest.seed ?? '—'}
+              </Descriptions.Item>
+              <Descriptions.Item label="生成时间">
+                {formatDate(manifest.created_at) || manifest.created_at}
+              </Descriptions.Item>
+            </Descriptions>
+            <div style={{ marginTop: tokens.space[4] }}>
+              <div
+                style={{
+                  marginBottom: tokens.space[1],
+                  color: tokens.color.textMuted,
+                  fontSize: tokens.fontSize.sm,
+                }}
+              >
+                签名下载地址
+              </div>
+              <div style={{ display: 'flex', alignItems: 'flex-start', gap: tokens.space[2] }}>
+                <Input.TextArea
+                  readOnly
+                  value={manifest.public_url}
+                  autoSize={{ minRows: 2, maxRows: 4 }}
+                  aria-label="签名下载地址"
+                  style={{
+                    fontFamily: tokens.font.mono,
+                    fontSize: tokens.fontSize.sm,
+                  }}
+                />
+                <Button
+                  icon={<CopyOutlined />}
+                  onClick={() => void onCopy(manifest.public_url, '签名下载地址')}
+                >
+                  复制
+                </Button>
+              </div>
+            </div>
+          </>
+        ) : null}
+      </Modal>
 
       {/* Edit modal — the fields the backend's `updateAsset` honours:
           title, description, category and tags. `status` is not here on

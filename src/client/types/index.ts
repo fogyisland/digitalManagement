@@ -54,6 +54,8 @@ export type WebhookEvent =
 
 export interface Asset {
   id: string
+  /** 资产归属的租户 id；平台管理员跨租户查看时用它标明来源。 */
+  tenant_id: string | null
   title: string
   description: string | null
   /** 落盘文件名（`<id>.<ext>`）。 */
@@ -98,7 +100,7 @@ export interface Asset {
   updated_at: string
 }
 
-/** `PUT /assets/:id` 可接受的字段白名单（后端只认这五个）。 */
+/** `PUT /assets/:id` 可接受的字段白名单（与后端 `updateAsset` 对齐）。 */
 export interface AssetUpdatePayload {
   title?: string
   description?: string | null
@@ -113,6 +115,8 @@ export interface AssetUpdatePayload {
    */
   tag_names?: string
   status?: Exclude<AssetStatus, 'deleted'>
+  /** 原始生成参数；后端按原文存进 `metadata_json`，不传则保持原值。 */
+  metadata?: unknown
 }
 
 /** `GET /assets/:id/manifest` 的响应形状。 */
@@ -130,6 +134,42 @@ export interface AssetManifest {
   thumbnail_path: string | null
   public_url: string
   created_at: string
+}
+
+/** `GET /manifest` 的一条资产索引。 */
+export interface AssetManifestEntry {
+  id: string
+  tenant_id: string | null
+  title: string
+  asset_type: AssetType
+  file_size: number
+  original_name: string
+  mime_type: string
+  width: number | null
+  height: number | null
+  duration: number | null
+  source_tool: string | null
+  prompt: string | null
+  seed: number | null
+  model_name: string | null
+  job_id: string | null
+  metadata: Record<string, unknown> | null
+  status: string
+  original_path: string
+  thumbnail_path: string | null
+  created_at: string
+  updated_at: string
+}
+
+/** `GET /manifest` 的响应。 */
+export interface AssetManifestPage {
+  version: number
+  updated_at: string
+  count: number
+  total: number
+  page: number
+  page_size: number
+  assets: AssetManifestEntry[]
 }
 
 /** `POST /assets/:id/download` 的响应形状。 */
@@ -173,7 +213,8 @@ export interface AssetListParams {
    -------------------------------------------------------------------------- */
 
 export interface User {
-  id: string
+  /** MySQL 自增用户编号，从 1 开始。 */
+  id: number
   username: string
   email: string | null
   display_name: string | null
@@ -450,8 +491,34 @@ export interface PlatformSettings {
   access_domain: string
   /** 允许跨域调用的来源。 */
   cors_origins: string[]
+  /** 平台名称，用于界面与通知邮件标题。 */
+  platform_name: string
+  smtp_host: string
+  smtp_port: number
+  smtp_secure: boolean
+  smtp_user: string
+  /** 只读标志：密码是否配置过；明文永不回传给浏览器。 */
+  smtp_password_set: boolean
+  smtp_from: string
+  /** 接收租户注册审批通知的平台管理员邮箱。 */
+  admin_emails: string[]
   /** 最后一次修改时间。 */
   updated_at: string | null
+}
+
+/** 平台设置的写入载荷；不传的字段保持原值。 */
+export interface PlatformSettingsUpdate {
+  access_domain?: string
+  cors_origins?: string[]
+  platform_name?: string
+  smtp_host?: string
+  smtp_port?: number
+  smtp_secure?: boolean
+  smtp_user?: string
+  /** 留空串表示清除已保存的密码；不传表示保持原值。 */
+  smtp_password?: string
+  smtp_from?: string
+  admin_emails?: string[]
 }
 
 /**
@@ -462,6 +529,38 @@ export interface PlatformSettings {
  */
 export interface InstanceSettings {
   access_domain: string
+}
+
+/** 租户注册申请的审批状态。 */
+export type TenantRegistrationStatus = 'pending' | 'approved' | 'rejected'
+
+/**
+ * 一条租户注册申请。
+ *
+ * 未登录的人提交申请，平台管理员批准之后才会真正建出租户。审批前 `tenant_id`
+ * 为空，审批后指向建出的租户；被拒绝时 `reject_reason` 记下原因。
+ */
+export interface TenantRegistration {
+  id: string
+  name: string
+  slug: string
+  /** 申请人的账号名。 */
+  admin_username: string
+  /** 申请人的邮箱，用于接收审批结果。 */
+  admin_email: string
+  status: TenantRegistrationStatus
+  /** 拒绝原因；未被拒绝时为 null。 */
+  reject_reason: string | null
+  /** 批准后建出的租户 id；未批准时为 null。 */
+  tenant_id: string | null
+  created_at: string
+  /** 审批时间；尚未审批时为 null。 */
+  reviewed_at: string | null
+}
+
+/** `GET /platform/tenant-registrations` 的响应。 */
+export interface TenantRegistrationListResponse {
+  items: TenantRegistration[]
 }
 
 /* --------------------------------------------------------------------------
@@ -477,6 +576,8 @@ export type McpScope = 'read' | 'write' | 'delete'
  * 令牌属于一个账户，代表那个账户说话：它的租户和角色就是账户的租户和
  * 角色。清单里只有前缀 —— 明文只在签发的那一次出现。
  */
+export type McpTokenStatus = 'pending' | 'approved' | 'rejected'
+
 export interface McpToken {
   id: string
   name: string
@@ -484,21 +585,45 @@ export interface McpToken {
   token_masked: string
   scopes: McpScope[]
   is_active: boolean
+  /** 审批状态：申请、已批准、已拒绝。pending 的令牌不能使用。 */
+  status: McpTokenStatus
+  approved_by: number | null
+  approved_at: string | null
+  reject_reason: string | null
+  /** 审批列表里带着申请人信息。 */
+  user_name: string | null
+  user_role: UserRole | null
   last_used_at: string | null
   created_at: string
-  user_id: string | null
+  /** 令牌绑定的自增用户编号；可据此反查账号。 */
+  user_id: number | null
   tenant_id: string | null
 }
 
-/** 签发时的那一次回答：带着明文令牌。 */
+/** 提交申请的回答：此时还没有明文令牌。 */
 export interface McpTokenCreated extends McpToken {
-  token: string
   warning: string
 }
 
-/** `GET /mcp/tokens` 的响应。 */
+/** 批准之后由本人领取一次明文令牌的回答。 */
+export interface McpTokenRevealed {
+  token: string
+}
+
+/** `GET /mcp/tokens` 与审批列表的响应。 */
 export interface McpTokenListResponse {
   items: McpToken[]
+}
+
+/** `POST /mcp/tokens/resolve` 的响应：Token 反向绑定的账号。 */
+export interface McpTokenBinding {
+  token_id: string
+  user_id: number
+  username: string
+  role: UserRole
+  tenant_id: string
+  scopes: McpScope[]
+  status: McpTokenStatus
 }
 
 /**
@@ -539,6 +664,29 @@ export interface TokenPair {
 /** `POST /auth/login` 的响应 = TokenPair + 当前用户。 */
 export interface LoginResponse extends TokenPair {
   user: User
+}
+
+/**
+ * `POST /auth/tenant-register` 的请求体 —— 公开的租户申请，没有会话。
+ *
+ * 这不是开户：提交后只登记一份待审申请，由平台管理员审核。
+ */
+export interface TenantRegisterPayload {
+  name: string
+  slug: string
+  admin_username: string
+  admin_email: string
+  password: string
+}
+
+/** `POST /auth/tenant-register` 的响应 —— 只登记申请，不签发令牌。 */
+export interface TenantRegisterResponse {
+  ok: boolean
+  status: 'pending'
+  id: string
+  message: string
+  /** 邮件通知是否送出；邮件故障不影响申请的登记。 */
+  notification: 'sent' | 'failed'
 }
 
 /* --------------------------------------------------------------------------

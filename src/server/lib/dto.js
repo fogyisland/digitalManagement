@@ -201,6 +201,13 @@ function toMcpToken(row) {
       .map((scope) => scope.trim())
       .filter((scope) => scope.length > 0),
     is_active: !!row.is_active,
+    // Rows written before the approval step are already usable.
+    status: row.status || 'approved',
+    approved_by: row.approved_by ?? null,
+    approved_at: row.approved_at ?? null,
+    reject_reason: row.reject_reason ?? null,
+    user_name: row.user_name ?? null,
+    user_role: row.user_role ?? null,
     last_used_at: row.last_used_at ?? null,
     created_at: row.created_at,
     user_id: row.user_id ?? null,

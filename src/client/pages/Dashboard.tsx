@@ -11,20 +11,22 @@
  * defensively (the legacy shape had extra fields we no longer render) and
  * trim the recent list to 10 for the compact row.
  */
-import { useMemo } from 'react';
-import { Space, Typography } from 'antd';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Button, Space, Typography } from 'antd';
 import {
   AppstoreOutlined,
   PictureOutlined,
   PlayCircleOutlined,
   HddOutlined,
 } from '@ant-design/icons';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
+import { assetsApi } from '@/api/assets';
 import { useApi } from '@/api/hooks';
 import { PageHeader, Panel, StateBlock, resolveDataStatus } from '@/components/ui';
-import type { DashboardData } from '@/types';
+import type { AssetStats, DashboardData } from '@/types';
 import { tokens } from '@/theme/tokens';
 import { formatBytes, formatDate } from '@/utils/format';
+import { describeError } from '@/utils/errors';
 import { assetPreviewUrl } from '@/utils/assetUrls';
 import { assetTypeLabel } from '@/components/library/labels';
 
@@ -41,6 +43,32 @@ interface NumberCard {
 export default function Dashboard(): JSX.Element {
   const navigate = useNavigate();
   const state = useApi<DashboardData>('/stats/dashboard');
+
+  // A second, independent read: `GET /stats` answers with the overall totals
+  // and a short recent list. It is kept separate from the dashboard payload
+  // so a failure here only darkens this panel, not the whole page.
+  const [stats, setStats] = useState<AssetStats | null>(null);
+  const [statsLoading, setStatsLoading] = useState<boolean>(false);
+  const [statsError, setStatsError] = useState<unknown>(null);
+
+  const loadStats = useCallback(async (): Promise<void> => {
+    setStatsLoading(true);
+    setStatsError(null);
+    try {
+      const data = await assetsApi.stats();
+      setStats(data);
+    } catch (e: unknown) {
+      // Wrap with the backend's own wording so `StateBlock` shows a useful
+      // reason instead of a generic axios status line.
+      setStatsError(new Error(describeError(e, '总体统计加载失败')));
+    } finally {
+      setStatsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadStats();
+  }, [loadStats]);
 
   const summary = state.data?.summary;
   const recentAssets = useMemo(
@@ -180,6 +208,95 @@ export default function Dashboard(): JSX.Element {
         ))}
       </section>
 
+      {/* 总体统计 — GET /stats: totals plus a compact recent list. */}
+      <Panel as="section">
+        <Title
+          level={4}
+          style={{
+            margin: 0,
+            marginBottom: tokens.space[3],
+            color: tokens.color.text,
+            fontWeight: tokens.fontWeight.semibold,
+          }}
+        >
+          总体统计
+        </Title>
+        {statsLoading && !stats ? (
+          <StateBlock status="loading" rows={3} />
+        ) : statsError ? (
+          <StateBlock
+            status="error"
+            title="总体统计加载失败"
+            error={statsError}
+            errorFallback="无法读取总体统计"
+            onRetry={() => void loadStats()}
+          />
+        ) : stats ? (
+          <>
+            <Space size="large" wrap>
+              <Text style={{ color: tokens.color.textMuted, fontSize: tokens.fontSize.base }}>
+                总资产 <Text strong style={{ color: tokens.color.text }}>{stats.total.toLocaleString()}</Text>
+              </Text>
+              <Text style={{ color: tokens.color.textMuted, fontSize: tokens.fontSize.base }}>
+                图片 <Text strong style={{ color: tokens.color.text }}>{stats.images.toLocaleString()}</Text>
+              </Text>
+              <Text style={{ color: tokens.color.textMuted, fontSize: tokens.fontSize.base }}>
+                视频 <Text strong style={{ color: tokens.color.text }}>{stats.videos.toLocaleString()}</Text>
+              </Text>
+              <Text style={{ color: tokens.color.textMuted, fontSize: tokens.fontSize.base }}>
+                总大小 <Text strong style={{ color: tokens.color.text }}>{formatBytes(stats.total_size)}</Text>
+              </Text>
+            </Space>
+            <div style={{ marginTop: tokens.space[4] }}>
+              <Text style={{ color: tokens.color.textMuted, fontSize: tokens.fontSize.sm }}>
+                最近资产
+              </Text>
+              {stats.recent.length === 0 ? (
+                <div style={{ marginTop: tokens.space[2], color: tokens.color.textMuted }}>
+                  暂无资产
+                </div>
+              ) : (
+                <Space direction="vertical" size="small" style={{ width: '100%', marginTop: tokens.space[2] }}>
+                  {stats.recent.slice(0, 5).map((asset) => (
+                    <Link
+                      key={asset.id}
+                      to={`/library/${asset.id}`}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: tokens.space[3],
+                        padding: `${tokens.space[2]}px ${tokens.space[3]}px`,
+                        background: tokens.color.bgAlt,
+                        borderRadius: tokens.radius.md,
+                        textDecoration: 'none',
+                      }}
+                    >
+                      <Text
+                        ellipsis
+                        style={{ color: tokens.color.text, fontSize: tokens.fontSize.base }}
+                      >
+                        {asset.title || asset.original_name || '(无标题)'}
+                      </Text>
+                      <Text
+                        style={{
+                          flexShrink: 0,
+                          color: tokens.color.textMuted,
+                          fontSize: tokens.fontSize.xs,
+                          fontFamily: tokens.font.mono,
+                        }}
+                      >
+                        {assetTypeLabel(asset.asset_type)} · {formatBytes(asset.file_size)} · {formatDate(asset.created_at)}
+                      </Text>
+                    </Link>
+                  ))}
+                </Space>
+              )}
+            </div>
+          </>
+        ) : null}
+      </Panel>
+
       {/* Recent 10 assets — compact mono-typed row list */}
       <Panel>
         <div
@@ -197,10 +314,10 @@ export default function Dashboard(): JSX.Element {
             最近 10 条资产
           </Title>
           <a
-            href="/library"
+            href="/app/library"
             onClick={(e) => {
               e.preventDefault();
-              navigate('/library');
+              navigate('/app/library');
             }}
             style={{ color: tokens.color.accent, fontSize: tokens.fontSize.base, textDecoration: 'none' }}
           >

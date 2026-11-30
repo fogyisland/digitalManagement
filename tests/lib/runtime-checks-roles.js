@@ -52,11 +52,11 @@ const WRITE_ROUTES = [
   { method: 'POST', path: '/api/v1/api-keys', body: { name: 'role-probe-key' } },
   { method: 'POST', path: '/api/v1/webhooks', body: { name: 'role-probe-hook', url: 'https://example.test/hook' } },
   { method: 'POST', path: '/api/v1/upload/init', body: { filename: 'role-probe.bin', file_size: 4 } },
-  // Signing a credential is a write. A viewer that may mint an API key
-  // could sign itself one, and the key's scopes would be the account's own
-  // — so the key would be as strong as the viewer is, which is not what
-  // "viewer" means.
-  { method: 'POST', path: '/api/v1/mcp/tokens', body: { name: 'role-probe-mcp' } },
+  // Applying for an MCP token is deliberately not here: every signed-in
+  // account may ask for a credential. The gate is the platform administrator's
+  // approval, not the application. The viewer check below asserts the other
+  // side of that contract — that the application succeeds and carries no
+  // clear token.
 ];
 
 /**
@@ -68,7 +68,8 @@ const DELETE_ROUTES = [
   { method: 'DELETE', path: '/api/v1/tags/role-probe-missing' },
   { method: 'DELETE', path: '/api/v1/categories/role-probe-missing' },
   { method: 'DELETE', path: '/api/v1/api-keys/role-probe-missing' },
-  { method: 'DELETE', path: '/api/v1/mcp/tokens/role-probe-missing' },
+  // Revoking an MCP token is not on this list: a token belongs to the account
+  // that issued it, and its owner may cut it off. The owner check is below.
 ];
 
 /**
@@ -162,6 +163,17 @@ export const roleChecks = [
         });
         assert.equal(read.status, 200, 'a viewer must still be able to read');
 
+        // Applying for a credential is not a write: the platform
+        // administrator's approval is the gate. A viewer may apply, but the
+        // answer is a pending application with no clear token.
+        const applied = await rawRequest(ctx.origin, 'POST', '/api/v1/mcp/tokens', {
+          headers: { Authorization: `Bearer ${token}` },
+          body: { name: 'contract-role-viewer-mcp' },
+        });
+        assert.equal(applied.status, 201, `a viewer must be able to apply for a token — ${applied.status}`);
+        assert.equal(applied.body.status, 'pending', 'a new application must be pending');
+        assert.ok(!('token' in applied.body), 'an application must not carry a clear token');
+
         for (const route of WRITE_ROUTES) {
           const status = await statusOf(ctx, token, route);
           assert.equal(
@@ -214,6 +226,22 @@ export const roleChecks = [
           headers: { Authorization: `Bearer ${token}` },
         });
         assert.equal(restore.status, 403, 'an editor must not be able to restore from the trash');
+
+        // An editor owns the application it submits, so it must be able to
+        // revoke it without an administrator — no approval or reveal needed.
+        // The route opens at login; the ownership check lives in
+        // `revokeMcpToken`. The application carries an id but no clear token.
+        const issued = await rawRequest(ctx.origin, 'POST', '/api/v1/mcp/tokens', {
+          headers: { Authorization: `Bearer ${token}` },
+          body: { name: 'contract-role-editor-token' },
+        });
+        assert.equal(issued.status, 201, `an editor must be able to apply for its own token — ${issued.status}`);
+        assert.ok(issued.body.id, 'the application must carry an id');
+        assert.ok(!('token' in issued.body), 'the application must not carry a clear token');
+        const revoked = await rawRequest(ctx.origin, 'DELETE', `/api/v1/mcp/tokens/${issued.body.id}`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        assert.equal(revoked.status, 204, `an editor must be able to revoke its own token — ${revoked.status}`);
       } finally {
         await removeCreatedAccounts(ctx);
       }

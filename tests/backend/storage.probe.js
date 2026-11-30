@@ -25,7 +25,7 @@ const { createTestAdministrator } = require('./test-admin');
 const ROOT = path.resolve(__dirname, '..', '..');
 const SERVER = path.join(ROOT, 'src', 'server', 'server.js');
 const DB_HOST = process.env.DB_HOST || '127.0.0.1';
-const DB_PORT = parseInt(process.env.DB_PORT || '3307', 10);
+const DB_PORT = parseInt(process.env.DB_PORT || '3306', 10);
 const DB_USER = process.env.DB_USER || 'dam';
 const DB_PASSWORD = process.env.DB_PASSWORD || '';
 

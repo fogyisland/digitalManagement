@@ -142,7 +142,7 @@ function createApiKeysRouter({ db }) {
       if (!key) return res.status(404).json({ detail: 'Not found' });
       const { name, scopes, expires_at, is_active, description } = req.body || {};
 
-      let nextScopes = key.scopes;
+      let nextScopes;
       if (scopes !== undefined && scopes !== null) {
         const unknown = unknownScopes(scopes);
         if (unknown.length > 0) {
@@ -151,6 +151,12 @@ function createApiKeysRouter({ db }) {
         // The clamp belongs here as well as on create: a key that may not be
         // minted strong may not be widened into one.
         nextScopes = clampScopes(scopes, req.user.role).join(',');
+      } else {
+        // A request that only re-enables a key still has to be clamped by the
+        // caller's role. Otherwise an editor could disable a key minted by a
+        // platform administrator and switch it back on with its `'*'` scope
+        // intact — a credential stronger than its holder.
+        nextScopes = clampScopes(key.scopes, req.user.role).join(',');
       }
 
       // The same conversion as on create: MySQL's DATETIME does not accept

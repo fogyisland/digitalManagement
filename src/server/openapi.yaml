@@ -431,6 +431,53 @@ paths:
                 type: array
                 items: { $ref: '#/components/schemas/Tenant' }
 
+  /api/v1/auth/tenant-register:
+    post:
+      tags: [认证]
+      summary: 申请开通租户
+      description: |
+        公开的**租户自助注册**：未登录的人也能提交申请。这里只登记一份 `pending`
+        的申请——**不建租户、不建账号、不签发令牌**。密码在提交时就写好，但只有
+        批准之后才会用它建出租户管理员账号。
+
+        平台管理员会收到通知邮件（收件人来自平台设置的「管理员通知邮件」）；邮件
+        发不出去不妨碍申请登记，`notification` 会如实说 `failed`。管理员在平台
+        控制台的「租户 → 注册申请」里批准后，租户与申请里指定的管理员账号一起建
+        出来，申请人收到结果通知；驳回时也通知，并带上原因。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, slug, admin_username, admin_email, password]
+              properties:
+                name: { type: string, minLength: 2, maxLength: 191, description: 租户名称 }
+                slug:
+                  type: string
+                  pattern: '^[a-z0-9]+(?:-[a-z0-9]+)*$'
+                  description: 租户标识，小写字母、数字与连字符；批准后也就是租户 id
+                admin_username: { type: string, description: 批准之后建出的租户管理员用户名 }
+                admin_email: { type: string, format: email, description: 管理员邮箱，接收审批结果 }
+                password:
+                  type: string
+                  format: password
+                  minLength: 10
+                  description: 租户管理员密码；至少 10 位，且同时包含字母和数字
+      responses:
+        '201':
+          description: 申请已登记，等待审批（此时没有租户，也没有账号）
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TenantRegistrationSubmitted' }
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          description: 同名租户已存在，或同名的申请还在待审
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
   /api/v1/auth/change-password:
     post:
       tags: [认证]
@@ -1185,8 +1232,61 @@ paths:
           $ref: '#/components/responses/Unauthorized'
     post:
       tags: [账号与密钥]
-      summary: 签发一个 MCP 令牌
-      description: AI 客户端用的凭证。明文只在这一次返回。 需要 **editor 及以上**的角色。
+      summary: 申请一个 MCP 令牌
+      description: |
+        AI 客户端用的凭证。这里只是**申请**：任何登录账号都可以提交，连 viewer 也可以。
+        申请落在 `pending` 状态，此时令牌还不能用，响应里也没有明文。
+        **本租户管理员**（或平台管理员）批准（`POST /mcp/tokens/{id}/approve`）之后，
+        本人才可以用 `POST /mcp/tokens/{id}/reveal` 领取一次明文令牌。
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string }
+                scopes: { type: array, items: { type: string, enum: [read, write, delete] } }
+      responses:
+        '201':
+          description: 申请已提交，等待审批（此时没有明文令牌）
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/McpTokenCreated' }
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+  /api/v1/mcp/tokens/requests:
+    get:
+      tags: [账号与密钥]
+      summary: 待审批的 MCP 令牌申请
+      description: |
+        **租户管理员**看得到本租户的申请队列，平台管理员看得到全部；普通成员看不到
+        别人的申请。列表里带着申请人信息（`user_name`、`user_role`、`user_id`）。
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: 申请列表
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/McpToken' }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/v1/mcp/tokens/resolve:
+    post:
+      tags: [账号与密钥]
+      summary: 反查令牌绑定的账号
+      description: |
+        外部系统拿着一个明文令牌，问它代表的是谁。只有平台管理员可以问——令牌是
+        凭证，凭证背后是谁不能让任何持有者查。令牌必须是已批准且未吊销的，否则答 404。
       security: [{ bearerAuth: [] }]
       requestBody:
         required: true
@@ -1194,18 +1294,99 @@ paths:
           application/json:
             schema:
               type: object
-              required: [name]
+              required: [token]
               properties:
-                name: { type: string }
-                scopes: { type: array, items: { type: string, enum: [read, write, delete] } }
+                token: { type: string, description: 待反查的完整明文令牌 }
       responses:
-        '201':
-          description: 签好了
+        '200':
+          description: 令牌绑定的账号
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/McpTokenIssued' }
-        '400':
-          $ref: '#/components/responses/BadRequest'
+              schema: { $ref: '#/components/schemas/McpTokenBinding' }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/v1/mcp/tokens/{id}/approve:
+    post:
+      tags: [账号与密钥]
+      summary: 批准一个 MCP 令牌申请
+      description: |
+        **本租户管理员**（或平台管理员）批准 `pending` 的申请。`scopes` 可以收紧令牌
+        的权限，但令牌不会比申请人自己的角色更强。批准后由本人在
+        `POST /mcp/tokens/{id}/reveal` 领取明文；审批人始终看不到明文。
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                scopes:
+                  type: array
+                  items: { type: string, enum: [read, write, delete] }
+      responses:
+        '200':
+          description: 批准后的令牌（不含明文）
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/McpToken' }
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/v1/mcp/tokens/{id}/reject:
+    post:
+      tags: [账号与密钥]
+      summary: 驳回一个 MCP 令牌申请
+      description: |
+        **本租户管理员**（或平台管理员）驳回 `pending` 的申请，可以带 `reason` 说明
+        原因。行仍保留在清单里，`status` 变成 `rejected`，`reject_reason` 记下原因。
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason: { type: string, description: 驳回原因 }
+      responses:
+        '200':
+          description: 驳回后的令牌
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/McpToken' }
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/v1/mcp/tokens/{id}/reveal:
+    post:
+      tags: [账号与密钥]
+      summary: 领取 MCP 令牌的明文
+      description: |
+        令牌的拥有者（或本租户管理员）在批准之后领取一次明文。领取后服务端只留哈希，
+        再次领取会答 404。
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: 明文令牌，只在这里出现一次
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/McpTokenRevealed' }
+        '404':
+          $ref: '#/components/responses/NotFound'
 
   /api/v1/mcp/tokens/{id}:
     delete:
@@ -1505,7 +1686,7 @@ paths:
     post:
       tags: [资产]
       summary: 开一个分片上传
-      description: 大文件用分片传。先在这里拿到 `upload_id` 和分片总数。 需要 **editor 及以上**的角色。
+      description: 大文件用分片传。先在这里拿到 `session_id` 和分片总数。 需要 **editor 及以上**的角色。
       security: [{ bearerAuth: [] }]
       requestBody:
         required: true
@@ -1513,28 +1694,36 @@ paths:
           application/json:
             schema:
               type: object
-              required: [filename, total_size]
+              required: [filename, file_size]
               properties:
                 filename: { type: string }
-                total_size: { type: integer }
-                total_chunks: { type: integer }
+                file_size: { type: integer, description: 文件总字节数；必须小于单文件上限 }
+                chunk_size: { type: integer, description: 期望的每片字节数；服务器会按文件总大小收紧 }
                 mime_type: { type: string }
+                file_hash: { type: string }
                 title: { type: string }
+                description: { type: string }
+                category_id: { type: string }
+                tag_names: { type: string }
       responses:
-        '200':
+        '201':
           description: 会话开了
           content:
             application/json:
               schema:
                 type: object
                 properties:
-                  upload_id: { type: string }
+                  session_id: { type: string }
                   chunk_size: { type: integer }
                   total_chunks: { type: integer }
+                  received_chunks:
+                    type: array
+                    items: { type: integer }
+                  expires_at: { type: string }
         '400':
           $ref: '#/components/responses/BadRequest'
 
-  /api/v1/upload/chunk/{upload_id}:
+  /api/v1/upload/chunk/{session_id}:
     put:
       tags: [资产]
       summary: 传一个分片
@@ -1591,10 +1780,11 @@ paths:
           application/json:
             schema:
               type: object
-              required: [upload_id]
+              required: [session_id]
               properties:
-                upload_id: { type: string }
+                session_id: { type: string }
                 title: { type: string }
+                description: { type: string }
                 tag_names: { type: string }
                 category_id: { type: string }
       responses:
@@ -1699,7 +1889,7 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
     delete:
-      tags: [租户]
+      tags: [平台层]
       summary: 拆掉一个租户
       description: |
         把这个租户和它里面的东西一起拆掉。**不能撤销。**
@@ -1931,11 +2121,104 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
 
+  /api/v1/platform/tenant-registrations:
+    get:
+      tags: [平台层]
+      summary: 租户注册申请列表
+      description: |
+        平台管理员看的注册申请队列，按提交时间倒序。默认列出全部申请，`status`
+        可以只挑某一种状态。**批准之前一条申请不是租户**：它还没有 `tenant_id`，
+        也没有任何账号。
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: status
+          in: query
+          description: |
+            按审批状态筛：`pending`（待审）、`approved`（已批准）或 `rejected`
+            （已驳回）；不给就是全部。
+          schema: { type: string }
+      responses:
+        '200':
+          description: 申请列表
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/TenantRegistration' }
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/v1/platform/tenant-registrations/{id}/approve:
+    post:
+      tags: [平台层]
+      summary: 批准一份租户注册申请
+      description: |
+        只能批准 `pending` 的申请。批准是一次做成两件事：按申请里的 slug 建出
+        **租户**（连同初始分类与标签），并用申请时提交的用户名、邮箱和密码建出
+        该租户的**管理员账号**——所以服务端不再需要谁另选一个密码。
+        申请状态变成 `approved`，`tenant_id` 指向建出的租户，`reviewed_at` 记下
+        审批时间。结果会邮件通知申请人；邮件发不出去不影响这次批准。
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: 批准后的申请（带租户 id 与通知结果）
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TenantRegistrationDecided' }
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: 没有这条待审申请
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /api/v1/platform/tenant-registrations/{id}/reject:
+    post:
+      tags: [平台层]
+      summary: 驳回一份租户注册申请
+      description: |
+        只能驳回 `pending` 的申请，可以带 `reason` 说明原因（最长 255 字；不给时
+        记成「申请被拒绝」）。不建租户，也不建账号：状态变成 `rejected`，原因记在
+        `reject_reason`，`reviewed_at` 记下审批时间。结果会邮件通知申请人；邮件
+        发不出去不影响这次驳回。
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason: { type: string, maxLength: 255, description: 驳回原因（可选） }
+      responses:
+        '200':
+          description: 驳回后的申请（带原因与通知结果）
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TenantRegistrationDecided' }
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: 没有这条待审申请
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
   /api/v1/platform/settings:
     get:
       tags: [平台层]
       summary: 平台设置
-      description: 实例的访问域名与跨域白名单。
+      description: |
+        实例自己的设置：对外地址与跨域白名单，加上平台名称、SMTP 邮件配置和接收
+        注册审批通知的管理员邮箱。SMTP 密码是**只写**的：这里只回一个
+        `smtp_password_set` 布尔值说明配没配过，明文永不回传。
       security: [{ bearerAuth: [] }]
       responses:
         '200':
@@ -1950,9 +2233,10 @@ paths:
       summary: 改平台设置
       description: |
         **只改请求里带了的字段**：传 `access_domain` 不会顺手清掉白名单，传空串
-        才是清空。
+        才是清空；SMTP 密码不传就是保持原值，传空串才是清掉。
 
-        保存**立即生效**，不用重启。CORS 是每个请求现查的。
+        保存**立即生效**，不用重启。CORS 是每个请求现查的。SMTP 密码是**只写字段**：
+        写入后读取接口只回 `smtp_password_set`，任何读取接口都不回明文。
       security: [{ bearerAuth: [] }]
       requestBody:
         content:
@@ -1968,6 +2252,24 @@ paths:
                   type: array
                   description: 允许跨域调用的来源。访问域名本身永远在允许之列。
                   items: { type: string, format: uri }
+                platform_name:
+                  type: string
+                  description: 平台名称，用在界面与通知邮件标题里；传空串会回到默认值。
+                  example: 数字资产管理系统
+                smtp_host: { type: string, description: SMTP 服务器地址 }
+                smtp_port: { type: integer, default: 587, description: SMTP 端口，缺省 587 }
+                smtp_secure: { type: boolean, description: 是否用 TLS 直连 SMTP 服务器 }
+                smtp_user: { type: string, description: SMTP 登录用户名 }
+                smtp_password:
+                  type: string
+                  format: password
+                  writeOnly: true
+                  description: SMTP 登录密码。只写不读：不传保持原值，传空串清掉；读取接口只回 `smtp_password_set`。
+                smtp_from: { type: string, description: 通知邮件的发件地址 }
+                admin_emails:
+                  type: array
+                  description: 接收租户注册审批通知的管理员邮箱；无效地址会被忽略。
+                  items: { type: string, format: email }
       responses:
         '200':
           description: 改好了
@@ -2637,6 +2939,9 @@ components:
 
     McpToken:
       type: object
+      description: |
+        一个令牌申请。审批前 `status` 是 `pending`，令牌还不能用；明文令牌永远不在
+        这个结构里，只由领取接口单独返回。
       properties:
         id: { type: string }
         name: { type: string }
@@ -2646,9 +2951,15 @@ components:
           type: array
           items: { type: string, enum: [read, write, delete] }
         is_active: { type: boolean }
+        status: { type: string, enum: [pending, approved, rejected] }
+        approved_by: { type: integer, nullable: true, description: 批准它的管理员编号（租户管理员或平台管理员） }
+        approved_at: { type: string, nullable: true }
+        reject_reason: { type: string, nullable: true }
+        user_name: { type: string, nullable: true, description: 申请人账号名，审批列表里带着 }
+        user_role: { type: string, nullable: true, enum: [superadmin, admin, editor, viewer] }
         last_used_at: { type: string, nullable: true }
         created_at: { type: string }
-        user_id: { type: string, nullable: true }
+        user_id: { type: integer, nullable: true, description: 令牌绑定的自增用户编号 }
         tenant_id: { type: string, nullable: true }
 
     McpTool:
@@ -2659,13 +2970,31 @@ components:
         scope: { type: string, enum: [read, write, delete], description: 需要哪个权限 }
         description: { type: string, description: 这个工具做什么 }
 
-    McpTokenIssued:
+    McpTokenCreated:
       allOf:
         - $ref: '#/components/schemas/McpToken'
         - type: object
           properties:
-            token: { type: string, description: 明文，只在签发这一次返回 }
-            warning: { type: string }
+            warning: { type: string, description: 告诉申请人还要等审批，此时没有明文令牌 }
+
+    McpTokenRevealed:
+      type: object
+      properties:
+        token: { type: string, description: 明文令牌，只在领取这一次返回 }
+
+    McpTokenBinding:
+      type: object
+      description: 反查得到的账号——令牌代表谁说话。
+      properties:
+        token_id: { type: string }
+        user_id: { type: integer }
+        username: { type: string }
+        role: { type: string, enum: [superadmin, admin, editor, viewer] }
+        tenant_id: { type: string }
+        scopes:
+          type: array
+          items: { type: string, enum: [read, write, delete] }
+        status: { type: string, enum: [pending, approved, rejected] }
 
     Webhook:
       type: object
@@ -2690,6 +3019,46 @@ components:
         created_at: { type: string }
         asset_count: { type: integer }
         user_count: { type: integer }
+
+    TenantRegistration:
+      type: object
+      description: |
+        一条租户注册申请。批准之前它只是申请：没有租户，也没有账号；批准之后
+        `tenant_id` 指向建出的租户，管理员账号也一起建好了。
+      properties:
+        id: { type: string }
+        name: { type: string }
+        slug: { type: string }
+        admin_username: { type: string, description: 申请指定的租户管理员用户名 }
+        admin_email: { type: string, format: email, description: 接收审批结果的邮箱 }
+        status: { type: string, enum: [pending, approved, rejected] }
+        reject_reason: { type: string, nullable: true, description: 驳回原因；未被驳回时为 null }
+        tenant_id: { type: string, nullable: true, description: 批准后建出的租户 id；未批准时为 null }
+        created_at: { type: string }
+        reviewed_at: { type: string, nullable: true, description: 审批时间；尚未审批时为 null }
+
+    TenantRegistrationSubmitted:
+      type: object
+      description: 提交申请的回答：只登记申请，不建租户、不建账号，也不签发令牌。
+      properties:
+        ok: { type: boolean, example: true }
+        status: { type: string, enum: [pending], example: pending }
+        id: { type: string }
+        message: { type: string, example: 申请已提交，等待平台管理员审批 }
+        notification:
+          type: string
+          enum: [sent, failed]
+          description: 给平台管理员的通知邮件是否送出；邮件故障不影响申请登记
+
+    TenantRegistrationDecided:
+      allOf:
+        - $ref: '#/components/schemas/TenantRegistration'
+        - type: object
+          properties:
+            notification:
+              type: string
+              enum: [sent, failed]
+              description: 给申请人的结果通知邮件是否送出；邮件故障不影响审批结果
 
     AuditEntry:
       type: object
@@ -2805,11 +3174,28 @@ components:
 
     PlatformSettings:
       type: object
+      description: |
+        平台设置。**`smtp_password` 不在这个结构里**：密码只写不读，读取时只回
+        `smtp_password_set` 这个布尔值。
       properties:
         access_domain: { type: string, description: 对外地址；空表示按请求推导 }
         cors_origins:
           type: array
           items: { type: string }
+          description: 允许跨域调用的来源；访问域名本身永远在允许之列
+        platform_name: { type: string, description: 平台名称，用在界面与通知邮件标题里 }
+        smtp_host: { type: string, description: SMTP 服务器地址 }
+        smtp_port: { type: integer, default: 587, description: SMTP 端口 }
+        smtp_secure: { type: boolean, description: 是否用 TLS 直连 SMTP 服务器 }
+        smtp_user: { type: string, description: SMTP 登录用户名 }
+        smtp_password_set:
+          type: boolean
+          description: 是否配置过 SMTP 密码；这是唯一会回传的密码相关信息，明文永不回传
+        smtp_from: { type: string, description: 通知邮件的发件地址 }
+        admin_emails:
+          type: array
+          items: { type: string, format: email }
+          description: 接收租户注册审批通知的管理员邮箱
         updated_at: { type: string, nullable: true }
 
     InstanceSettings:

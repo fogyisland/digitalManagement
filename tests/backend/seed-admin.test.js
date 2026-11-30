@@ -55,7 +55,7 @@ const SERVER = path.join(ROOT, 'src', 'server', 'server.js');
 dotenv.config({ path: path.join(ROOT, '.env') });
 
 const DB_HOST = process.env.DB_HOST || '127.0.0.1';
-const DB_PORT = parseInt(process.env.DB_PORT || '3307', 10);
+const DB_PORT = parseInt(process.env.DB_PORT || '3306', 10);
 const DB_USER = process.env.DB_USER || 'dam';
 const DB_PASSWORD = process.env.DB_PASSWORD || '';
 
@@ -306,8 +306,8 @@ async function main() {
         log.includes(`/init`) && log.includes(String(port)),
       );
       report(
-        'the banner prints the wizard token',
-        log.includes('seed-admin-init-token'),
+        'the banner does not print a wizard token',
+        !log.includes('seed-admin-init-token'),
       );
       report(
         'the banner does not advertise a password',
@@ -324,7 +324,6 @@ async function main() {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
-          'x-init-token': 'seed-admin-init-token',
         },
         body: JSON.stringify({
           username: 'made-by-wizard',

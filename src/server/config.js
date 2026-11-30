@@ -36,6 +36,12 @@ const DEFAULT_REFRESH_TOKEN_TTL = '30d';
  * signs tokens anybody can forge. The boot says so loudly.
  */
 const DEV_PLACEHOLDER_SECRET = 'dam-dev-secret-change-me-in-production';
+/**
+ * Every signing key shipped in a checked-in config. A key in this list is
+ * public, so it must never be treated as a configured secret — the compose
+ * file used to ship one that looked strong enough to skip the boot warning.
+ */
+const PLACEHOLDER_SECRETS = [DEV_PLACEHOLDER_SECRET, 'please-change-me-in-production-32chars-minimum'];
 
 /**
  * Resolve a configured path against the repository root.
@@ -135,7 +141,7 @@ function getConfig() {
     port: parseInt(process.env.PORT || '8000', 10),
     host: process.env.HOST || '0.0.0.0',
     jwtSecret,
-    usesDefaultSecret: jwtSecret === DEV_PLACEHOLDER_SECRET,
+    usesDefaultSecret: PLACEHOLDER_SECRETS.includes(jwtSecret),
     dbHost: process.env.DB_HOST || '127.0.0.1',
     dbPort: parseInt(process.env.DB_PORT || '3306', 10),
     dbUser: process.env.DB_USER || 'root',
@@ -173,4 +179,10 @@ function getConfig() {
   };
 }
 
-module.exports = { getConfig, ttlToSeconds, parseTrustProxy, DEV_PLACEHOLDER_SECRET };
+module.exports = {
+  getConfig,
+  ttlToSeconds,
+  parseTrustProxy,
+  DEV_PLACEHOLDER_SECRET,
+  PLACEHOLDER_SECRETS,
+};

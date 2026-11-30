@@ -216,7 +216,7 @@ export default function Users(): JSX.Element {
     await load(keyword, roleFilter, statusFilter);
   };
 
-  const onDelete = async (id: string): Promise<void> => {
+  const onDelete = async (id: number): Promise<void> => {
     try {
       await usersApi.remove(id);
     } catch (e: unknown) {
@@ -254,7 +254,7 @@ export default function Users(): JSX.Element {
       <Panel>
         <Text style={{ color: tokens.color.text }}>当前账号没有访问用户管理的权限。</Text>
         <div style={{ marginTop: tokens.space[3] }}>
-          <Button onClick={() => navigate('/')}>返回首页</Button>
+          <Button onClick={() => navigate('/app')}>返回首页</Button>
         </div>
       </Panel>
     );

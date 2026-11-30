@@ -382,7 +382,10 @@ function removeStoredFiles(files, storageDir) {
       if (!relative) continue;
       const target = path.resolve(storageDir, String(relative));
       // A path that points outside the storage root is not this tenant's file.
-      if (!target.startsWith(path.resolve(storageDir))) continue;
+      // The separator matters: `/data/storage-other` must not pass as inside
+      // `/data/storage` just because it shares the prefix.
+      const root = path.resolve(storageDir);
+      if (target !== root && !target.startsWith(root + path.sep)) continue;
       try {
         fs.unlinkSync(target);
       } catch (error) {

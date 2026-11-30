@@ -62,7 +62,18 @@ function createMcpServer(db, principal) {
   // to filter by hand, so a tool that is not in the catalogue cannot be
   // registered, and a tool that is registered is in the catalogue.
   const catalogue = toolsForScopes(principal.scopes);
-  const catalogueFor = (name) => catalogue.find((tool) => tool.name === name);
+  /**
+   * Metadata for a tool. A token may carry only `write` (no `read`), so a read
+   * tool can be absent from the catalogue. The fallback keeps a missing entry
+   * from throwing while the tool is being described; `mayUse` is what decides
+   * whether the tool is registered at all.
+   */
+  const catalogueFor = (name) =>
+    catalogue.find((tool) => tool.name === name) || {
+      name,
+      title: name,
+      description: '',
+    };
 
   // The scope a tool needs, read from the catalogue rather than written out
   // here. The gates below ask *for a tool* — "may this account use
@@ -72,11 +83,22 @@ function createMcpServer(db, principal) {
   //
   // `catalogueFor` answers `undefined` for a tool the account may not use,
   // so `mayUse` is false for exactly the tools that are not in the catalogue.
-  const mayUse = (name) => Boolean(catalogueFor(name));
+  const mayUse = (name) => catalogue.some((tool) => tool.name === name);
+
+  /**
+   * Register a read tool only when the token's scopes include it. A tool that
+   * is not in the catalogue must not appear in `tools/list` at all — not just
+   * refuse to run — so the gate lives at registration, where it cannot be
+   * forgotten by an individual handler.
+   */
+  const registerReadTool = (name, config, handler) => {
+    if (!mayUse(name)) return;
+    server.registerTool(name, config, handler);
+  };
 
   // --- Read -----------------------------------------------------------------
 
-  server.registerTool(
+  registerReadTool(
     'list_assets',
     {
       title: catalogueFor('list_assets').title,
@@ -124,7 +146,7 @@ function createMcpServer(db, principal) {
     },
   );
 
-  server.registerTool(
+  registerReadTool(
     'get_asset',
     {
       title: catalogueFor('get_asset').title,
@@ -142,7 +164,7 @@ function createMcpServer(db, principal) {
     },
   );
 
-  server.registerTool(
+  registerReadTool(
     'get_asset_workflow',
     {
       title: catalogueFor('get_asset_workflow').title,
@@ -196,7 +218,7 @@ function createMcpServer(db, principal) {
     },
   );
 
-  server.registerTool(
+  registerReadTool(
     'list_categories',
     {
       title: catalogueFor('list_categories').title,
@@ -230,7 +252,7 @@ function createMcpServer(db, principal) {
     },
   );
 
-  server.registerTool(
+  registerReadTool(
     'list_tags',
     {
       title: catalogueFor('list_tags').title,
@@ -260,7 +282,7 @@ function createMcpServer(db, principal) {
     },
   );
 
-  server.registerTool(
+  registerReadTool(
     'get_library_stats',
     {
       title: catalogueFor('get_library_stats').title,

@@ -45,23 +45,30 @@ npm ci --omit=dev
 
 `sharp`（缩略图）和 `bcryptjs`（密码哈希）带原生二进制，这一步会在目标机上编译/下载对应平台的版本，所以**必须在服务器上做**，不能从别处拷 `node_modules` 过来。
 
-### 服务器上不需要构建前端
+### 两种选择：直接用 dist，或在服务器上重建
 
-包里已经带了 `dist/`（构建好的前端）。**服务器上不要跑 `npm run build`**：
+包里已经带了 `dist/`（构建好的前端）和前端源码、构建配置，**两种方式都支持**。
 
-- 它需要开发依赖（`typescript`、`vite`），而服务器上装的是 `npm ci --omit=dev`，跑起来只会报「找不到 vite」；
-- 前端构建的内存峰值约 **527 MB**（实测），在 1 GB 的机器上和 MySQL 抢内存会非常紧张；
-- 包里的 `package.json` 也**故意不提供** `build` 脚本——它在这里跑不起来，与其留一个跑不通的入口，不如没有。
-
-需要改前端时，在**开发机**上构建，再把新的 `up/` 传上来：
+**选择 A：直接运行（推荐，最省内存）**
 
 ```bash
-# 开发机上
-npm run release          # 构建前端并打包到 up/
-# 然后把 up/ 整个传上去，服务器上只需要重跑 npm ci --omit=dev
+npm ci --omit=dev
 ```
 
-> **内存太小怎么办？** 前端构建的堆下限实测是 384 MB（384 能过、320 失败）。`npm run build` 会自动给每个阶段设上限并在不够时给出明确提示，而不是让内核把它悄悄杀掉。想要更省内存，可以 `npm run build:fast`（跳过类型检查）——但那样就没人保证类型是对的，**发布前至少跑一次 `npm run type-check`**。
+不用构建；`dist/` 已经在包里。前端构建的内存峰值约 **527 MB**（实测），在 1 GB 的机器上和 MySQL 抢内存会很紧张。
+
+**选择 B：在服务器上改前端后重新构建**
+
+包里现在带有 `src/client/`、`scripts/build.mjs`、`index.html`、`vite.config.ts`、`tsconfig*.json` 和 `public/`，`package.json` 也带回了 `build` 脚本与开发依赖。先完整安装依赖，再构建：
+
+```bash
+npm ci                   # 注意：不要加 --omit=dev，否则没有 vite/typescript
+npm run build            # 分阶段构建，结果写进 dist/
+```
+
+> `npm ci` 会同时装生产与开发依赖。`sharp` 与 `bcryptjs` 的原生二进制仍会在目标机编译，这一点两种方式都一样。
+
+> **内存太小怎么办？** 前端构建的堆下限实测是 384 MB（384 能过、320 失败）。`npm run build` 会自动给每个阶段设上限并在不够时给出明确提示，而不是让内核把它悄悄杀掉。只想重新打包、跳过类型检查时用 `npm run build:assets`，但那样就没人保证类型是对的，**发布前至少跑一次 `npm run type-check`**。
 
 ### 运行起来占多少内存
 
@@ -309,7 +316,7 @@ cd /srv/dam && npm ci --omit=dev && sudo systemctl restart dam
 
 见 `MANIFEST.txt`（含每个文件的 SHA-256）。几个要点：
 
-- `dist/` —— 前端构建产物，已构建好，服务器上不用再 `npm run build`（那需要开发依赖）
+- `dist/` —— 前端构建产物，默认直接用；源码也在包里，需要时可在服务器上 `npm ci && npm run build` 重建
 - `src/server/` —— 服务端运行时，含 `openapi.yaml`（`/docs` 与 `/redoc` 靠它）
 - `package.json` + `package-lock.json` —— `npm ci --omit=dev` 会装出**和测试时同一棵**依赖树
 - `storage/` —— 只有目录骨架，空的

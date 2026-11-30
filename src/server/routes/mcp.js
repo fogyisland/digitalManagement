@@ -26,6 +26,7 @@ const {
 } = require('@modelcontextprotocol/sdk/server/streamableHttp.js');
 const { resolveMcpPrincipal, touchMcpToken } = require('../lib/mcp-tokens');
 const { createMcpServer } = require('../lib/mcp-tools');
+const { asyncHandler } = require('../lib/http');
 
 /**
  * The bearer token the client sent.
@@ -63,7 +64,7 @@ function rpcError(code, message) {
 function createMcpRouter({ db }) {
   const router = express.Router();
 
-  router.post('/', async (req, res) => {
+  router.post('/', asyncHandler(async (req, res) => {
     const presented = bearerToken(req);
     if (!presented) {
       return res.status(401).json(rpcError(-32001, 'Missing MCP token'));
@@ -83,14 +84,17 @@ function createMcpRouter({ db }) {
       return res.status(401).json(rpcError(-32001, 'Invalid MCP token'));
     }
 
-    await touchMcpToken(db, principal.token.id, principal.token.tenant_id);
-
-    const server = createMcpServer(db, principal);
-    // No session id generator: the transport keeps no session, so a request
-    // ends with its own server and its own tool set.
-    const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
-
+    let server;
+    let transport;
     try {
+      await touchMcpToken(db, principal.token.id, principal.token.tenant_id);
+      // Building the tool set reads the token's scopes. It belongs inside the
+      // guard: a malformed scope combination must become a JSON-RPC error,
+      // never an unhandled rejection that takes the whole process down.
+      server = createMcpServer(db, principal);
+      // No session id generator: the transport keeps no session, so a request
+      // ends with its own server and its own tool set.
+      transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
       await server.connect(transport);
       res.on('close', () => {
         transport.close();
@@ -104,7 +108,7 @@ function createMcpRouter({ db }) {
       }
     }
     return undefined;
-  });
+  }));
 
   // The transport is POST-only in the stateless mode. Saying so plainly is
   // better than letting the client discover it from a 404.

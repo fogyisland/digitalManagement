@@ -47,14 +47,12 @@ async function listLoginAccounts(db) {
  * one.
  *
  * @param {Array<{tenant_id: string, username: string, role: string}>} accounts
- * @param {{token: string}} initToken the wizard's token
  * @param {number} port the port the instance listens on
  */
-function printAccounts(accounts, initToken, port) {
+function printAccounts(accounts, port) {
   if (!accounts.length) {
     console.log('  Accounts: none yet — this instance has no administrator');
-    console.log(`[init] open http://localhost:${port}/init and use this token:`);
-    console.log(`[init]   ${initToken.token}`);
+    console.log(`[init] open http://localhost:${port}/init to set it up`);
     console.log('  (no account is created for you — the wizard does it)');
     return;
   }
@@ -78,17 +76,16 @@ function printAccounts(accounts, initToken, port) {
  * @param {object} input
  * @param {object} input.config the instance's configuration
  * @param {Array<{tenant_id: string, username: string, role: string}>} input.accounts
- * @param {{token: string}} input.initToken the wizard's token
  * @param {boolean} input.usesDefaultSecret whether the signing key is the
  *   one the project publishes — a key anybody can forge a token with
  */
-function printBanner({ config, accounts, initToken, usesDefaultSecret }) {
+function printBanner({ config, accounts, usesDefaultSecret }) {
   console.log(`\nDAM backend listening on http://localhost:${config.port}`);
   console.log(`  Database: ${config.dbUser}@${config.dbHost}:${config.dbPort}/${config.dbName}`);
   console.log('  API:    /api/v1/* (admin JWT)');
   console.log('  Public: /api/public/v1/* (API Key)');
   console.log('  Files:  /storage/*  (signed URLs)');
-  printAccounts(accounts, initToken, config.port);
+  printAccounts(accounts, config.port);
   console.log('');
   if (usesDefaultSecret) {
     // The signing key the project ships with is public. An instance that

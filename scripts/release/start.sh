@@ -25,12 +25,12 @@ echo ""
 # --- 1/4 Node ----------------------------------------------------------------
 echo "[1/4] 检查 Node.js ..."
 if ! command -v node >/dev/null 2>&1; then
-  echo "[错误] 没有找到 node，请先安装 Node.js 18 或更高版本。"
+  echo "[错误] 没有找到 node，请先安装 Node.js 20 或更高版本。"
   exit 1
 fi
 NODE_MAJOR="$(node -p 'process.versions.node.split(".")[0]')"
-if [ "$NODE_MAJOR" -lt 18 ]; then
-  echo "[错误] Node.js 版本过低（当前 $(node --version)），需要 18 或更高。"
+if [ "$NODE_MAJOR" -lt 20 ]; then
+  echo "[错误] Node.js 版本过低（当前 $(node --version)），需要 20 或更高。"
   exit 1
 fi
 node --version

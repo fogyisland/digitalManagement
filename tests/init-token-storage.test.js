@@ -34,5 +34,5 @@ const real = findInitTokenStorageProblems({ initDir: INIT_DIR, repoRoot: REPO_RO
 assert.deepEqual(real, [], `the wizard must stay clean:\n${real.join('\n')}`);
 
 console.log(
-  `init-token storage: OK (${INIT_TOKEN_STORAGE_CASES.length} fixtures + the wizard)`,
+  `wizard storage: OK (${INIT_TOKEN_STORAGE_CASES.length} fixtures + the wizard)`,
 );

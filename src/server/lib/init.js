@@ -14,9 +14,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const crypto = require('crypto');
-
-const { DEV_PLACEHOLDER_SECRET } = require('../config');
+const { PLACEHOLDER_SECRETS } = require('../config');
 const { SUPERADMIN_ROLE } = require('./tenant');
 
 /**
@@ -178,12 +176,12 @@ function mergeEnv(file, patch) {
  */
 function effectiveSecret(envFile) {
   const fromProcess = String(process.env.JWT_SECRET || '').trim();
-  if (fromProcess.length > 0 && fromProcess !== DEV_PLACEHOLDER_SECRET) {
+  if (fromProcess.length > 0 && !PLACEHOLDER_SECRETS.includes(fromProcess)) {
     return fromProcess;
   }
   const env = readEnvFile(envFile);
   const fromFile = typeof env.JWT_SECRET === 'string' ? env.JWT_SECRET.trim() : '';
-  if (fromFile.length === 0 || fromFile === DEV_PLACEHOLDER_SECRET) return '';
+  if (fromFile.length === 0 || PLACEHOLDER_SECRETS.includes(fromFile)) return '';
   return fromFile;
 }
 
@@ -362,21 +360,6 @@ async function initStatus({ envFile, db }) {
 }
 
 /**
- * The token a wizard request has to present.
- *
- * A wizard that answers to any caller is a way to take over an instance
- * before its owner reaches it, so the token comes from `INIT_TOKEN` or is
- * generated once per boot and printed to the console.
- *
- * @returns {{token: string, source: 'environment'|'generated'}}
- */
-function resolveInitToken() {
-  const fromEnv = String(process.env.INIT_TOKEN || '').trim();
-  if (fromEnv) return { token: fromEnv, source: 'environment' };
-  return { token: crypto.randomBytes(24).toString('hex'), source: 'generated' };
-}
-
-/**
  * A strong-enough administrator password: at least ten characters, with at
  * least one letter and one digit.
  *
@@ -433,6 +416,5 @@ module.exports = {
   applyEnvToProcess,
   isInitialized,
   initStatus,
-  resolveInitToken,
   isStrongPassword,
 };

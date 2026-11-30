@@ -70,7 +70,7 @@ const SERVER_ENTRY = process.env.DAM_SERVER_ENTRY
 
 /** The database the suite runs against — the throw-away instance, never the live one. */
 const DB_HOST = process.env.DB_HOST || '127.0.0.1';
-const DB_PORT = parseInt(process.env.DB_PORT || '3307', 10);
+const DB_PORT = parseInt(process.env.DB_PORT || '3306', 10);
 const DB_USER = process.env.DB_USER || 'dam';
 const DB_PASSWORD = process.env.DB_PASSWORD || '';
 
@@ -229,7 +229,7 @@ async function platformToken(port) {
     const password = await bcrypt.hash('ShutdownProbe@123456', 10);
     await connection.query(
       'INSERT INTO users (id, tenant_id, username, email, password_hash, role) VALUES (?, ?, ?, ?, ?, ?)',
-      ['u-shutdown', '*', 'shutdown-probe', 'shutdown@dam.local', password, 'superadmin'],
+      [1, '*', 'shutdown-probe', 'shutdown@dam.local', password, 'superadmin'],
     );
   } finally {
     await connection.end();
@@ -280,7 +280,7 @@ async function tenantAdminToken(port) {
     await connection.query(
       'INSERT INTO users (id, tenant_id, username, email, password_hash, role) VALUES (?, ?, ?, ?, ?, ?)',
       [
-        'u-shutdown-tenant',
+        2,
         't-shutdown',
         'tenant-shutdown-probe',
         'tenant-shutdown@dam.local',

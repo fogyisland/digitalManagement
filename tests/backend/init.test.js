@@ -266,19 +266,10 @@ async function main() {
     );
     assert.ok(status.body.steps, 'the status must report the step state');
 
-    // --- 2) the wizard endpoints refuse a request without the token -------
-    const unauthenticated = await request(port, 'POST', '/api/init/database', {
-      body: { host: '127.0.0.1', port: 3306, user: 'root', password: '', database: dbName },
-    });
-    assert.strictEqual(
-      unauthenticated.status,
-      403,
-      `a wizard call without the token must be refused, got ${unauthenticated.status}`,
-    );
-    assert.ok(
-      !fs.existsSync(envFile),
-      'a refused wizard call must not write the environment file',
-    );
+    // --- 2) the wizard needs no boot-time token -----------------------------
+    // The setup flow is the ordinary three pages: no token to paste and no
+    // credential to read from the console.
+    assert.ok(!fs.existsSync(envFile), 'the environment file must not exist before setup');
 
     // --- 3) the database step writes the connection values ----------------
     const dbPassword = process.env.DB_PASSWORD || '';
@@ -688,7 +679,7 @@ async function main() {
     fs.rmSync(reloadDir, { recursive: true, force: true });
     const reloadEnv = {
       DB_HOST: process.env.DB_HOST || '127.0.0.1',
-      DB_PORT: process.env.DB_PORT || '3307',
+      DB_PORT: process.env.DB_PORT || '3306',
       DB_USER: process.env.DB_USER || 'dam',
       DB_PASSWORD: process.env.DB_PASSWORD || '',
       DB_NAME: dbName,

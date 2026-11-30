@@ -1,27 +1,16 @@
 /**
- * The setup wizard's init token must never reach browser storage.
+ * The setup wizard must not persist setup values in browser storage.
  *
- * `X-Init-Token` is minted per boot and is the *only* thing standing between
- * an anonymous caller and the creation of the platform administrator. It is
- * deliberately one-shot: the backend prints it to the console, the operator
- * pastes it into the wizard, and the wizard stops being reachable once the
- * instance is initialised.
+ * The wizard now has no boot-time token: it is the ordinary three-page setup
+ * flow, open only while the instance is uninitialized. That makes it more
+ * important, not less, that nothing it collects — database credentials, the
+ * administrator password, the preview of `.env` — outlives the page in
+ * `localStorage`, `sessionStorage`, `indexedDB` or a cookie.
  *
- * `localStorage`, `sessionStorage`, `indexedDB` and `document.cookie` are all
- * readable by any script that ever runs on the origin, and all of them outlive
- * the tab. A token parked there is a token that can still be found after the
- * operator closes the browser — which turns a credential that expires with
- * the boot into a credential that waits on disk for the next person to open
- * devtools.
- *
- * `src/client/api/client.ts` stores the *session* tokens on purpose; they are
- * bound to a real account and are rotated. The init token is a different
- * animal, so the rule is scoped to the wizard's own directory rather than to
- * the whole client tree.
- *
- * The scan runs on the masked source, so a comment that names `localStorage`
- * — including the one in `initApi.ts` that promises never to use it — is not a
- * violation and not a false pass.
+ * `src/client/api/client.ts` stores *session* tokens on purpose; they are
+ * bound to a real account and are rotated. This rule is scoped to the
+ * wizard's own directory, and runs on masked source so a comment that merely
+ * names a storage sink is not a violation.
  */
 
 import fs from 'node:fs';
@@ -79,8 +68,8 @@ export function findInitTokenStorageProblems({ initDir, repoRoot }) {
       while ((match = scan.exec(masked)) !== null) {
         problems.push(
           `${relative}:${lineOf(masked, match.index)} — the setup wizard touches ${sink.name}; ` +
-            'the init token grants the creation of the platform administrator, so it stays ' +
-            'in memory for the length of the page and is never written to browser storage',
+            'setup values (database credentials and the administrator password) must stay ' +
+            'in memory for the length of the page and never reach browser storage',
         );
       }
     }

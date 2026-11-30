@@ -12,21 +12,27 @@
  *
  * ## The empty directory
  *
- * A fresh installation has **no tenant**: the platform administrator creates
- * the first one from the platform console. So the directory can come back
- * empty, and this page has to say so rather than showing a select with
- * nothing in it and a form that cannot be submitted. The way in is then the
- * platform door, and the page says that.
+ * A fresh installation has **no tenant**. That is not an error and it is not
+ * a form with every field disabled: it is a state of its own. The card
+ * becomes a short onboarding surface that says "当前没有租户", explains the
+ * three steps, and offers the two ways forward — apply for a tenant, or
+ * enter the platform console to create one. A failed directory read is a
+ * different state with a retry, so a network error is never mistaken for an
+ * empty platform.
  *
  * Design tokens only — no legacy classes, no raw colours.
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { App, Button, Form, Input, Select, Typography } from 'antd';
+import type { ReactNode } from 'react';
+import { App, Button, Form, Input, Select, Spin, Typography } from 'antd';
 import {
   ArrowRightOutlined,
   BankOutlined,
+  CheckOutlined,
   LockOutlined,
+  PlusOutlined,
   ReloadOutlined,
+  SafetyCertificateOutlined,
   UserOutlined,
 } from '@ant-design/icons';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
@@ -84,16 +90,12 @@ export default function Login(): JSX.Element {
     [directory],
   );
 
-  /**
-   * Whether the directory came back empty.
-   *
-   * That is the normal state of a fresh installation: it has no tenant, and
-   * the platform administrator creates the first one. The tenant door has
-   * nothing to offer, so the page points at the platform door instead of
-   * offering a select with nothing in it.
-   */
+  /** A fresh instance: the directory was read successfully and is empty. */
   const directoryIsEmpty =
     !directoryLoading && directoryError === null && directory.length === 0;
+  /** A normal, usable directory — the login form belongs to this state. */
+  const hasTenants =
+    !directoryLoading && directoryError === null && directory.length > 0;
 
   const onFinish = async (values: LoginValues): Promise<void> => {
     setLoading(true);
@@ -105,8 +107,8 @@ export default function Login(): JSX.Element {
       // own door one layer up — the server refuses this one for them — so
       // there is no tenant to narrow here.
       message.success(`欢迎回来，${resp.user.display_name || resp.user.username}`);
-      const state = (location.state as { from?: string } | null);
-      const from = state?.from || '/';
+      const state = location.state as { from?: string } | null;
+      const from = state?.from || '/app';
       navigate(from, { replace: true });
     } catch (e) {
       // The shared response interceptor only rotates tokens and redirects on a
@@ -122,6 +124,29 @@ export default function Login(): JSX.Element {
       setLoading(false);
     }
   };
+
+  const steps: Array<{ icon: ReactNode; title: string; detail: string }> = [
+    {
+      icon: <PlusOutlined />,
+      title: '提交申请',
+      detail: '填写租户名称与首任管理员信息，等待平台管理员审批。',
+    },
+    {
+      icon: <SafetyCertificateOutlined />,
+      title: '平台审批',
+      detail: '平台管理员批准后，租户与管理员账号会一起创建好。',
+    },
+    {
+      icon: <CheckOutlined />,
+      title: '回来登录',
+      detail: '用申请时填写的账号密码，选择这个租户即可进入系统。',
+    },
+  ];
+
+  const subtleLabel = {
+    color: tokens.color.textMuted,
+    fontSize: tokens.fontSize.sm,
+  } as const;
 
   return (
     <div
@@ -150,7 +175,7 @@ export default function Login(): JSX.Element {
       <div
         style={{
           position: 'relative',
-          width: 420,
+          width: 460,
           maxWidth: '100%',
           background: tokens.color.panel,
           border: `1px solid ${tokens.color.border}`,
@@ -179,7 +204,7 @@ export default function Login(): JSX.Element {
               alignItems: 'center',
               justifyContent: 'center',
               fontWeight: tokens.fontWeight.bold,
-              color: tokens.color.bg,
+              color: tokens.color.onAccent,
               fontSize: 18,
             }}
           >
@@ -219,189 +244,254 @@ export default function Login(): JSX.Element {
           租户登录
         </div>
 
-        {directoryError && (
+        {directoryLoading ? (
+          <div
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              gap: tokens.space[3],
+              padding: `${tokens.space[6]} 0`,
+            }}
+          >
+            <Spin size="large" />
+            <Text style={subtleLabel}>正在读取租户列表…</Text>
+          </div>
+        ) : null}
+
+        {directoryError !== null ? (
           <div
             role="alert"
             style={{
               display: 'flex',
+              flexDirection: 'column',
               alignItems: 'center',
-              justifyContent: 'space-between',
               gap: tokens.space[3],
-              marginBottom: tokens.space[4],
-              padding: `${tokens.space[2]} ${tokens.space[3]}`,
-              borderRadius: tokens.radius.md,
-              border: `1px solid ${tokens.color.border}`,
-              background: tokens.color.dangerFaint,
-              color: tokens.color.text,
-              fontSize: tokens.fontSize.sm,
+              padding: `${tokens.space[6]} 0`,
+              textAlign: 'center',
             }}
           >
-            <span>{directoryError}</span>
-            <Button
-              size="small"
-              type="text"
-              icon={<ReloadOutlined />}
-              onClick={() => void loadDirectory()}
+            <div
+              aria-hidden
+              style={{
+                width: 52,
+                height: 52,
+                borderRadius: '50%',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                background: tokens.color.dangerSoft,
+                color: tokens.color.danger,
+                fontSize: 22,
+              }}
             >
-              重试
-            </Button>
-          </div>
-        )}
-
-        {directoryIsEmpty && (
-          <div
-            role="status"
-            style={{
-              display: 'flex',
-              alignItems: 'flex-start',
-              gap: tokens.space[3],
-              marginBottom: tokens.space[4],
-              padding: `${tokens.space[3]} ${tokens.space[4]}`,
-              borderRadius: tokens.radius.md,
-              border: `1px solid ${tokens.color.border}`,
-              background: tokens.color.surfaceSunken,
-              color: tokens.color.text,
-              fontSize: tokens.fontSize.sm,
-              lineHeight: 1.6,
-            }}
-          >
-            <BankOutlined
-              style={{ color: tokens.color.accent, marginTop: tokens.space[1] }}
-            />
-            <div>
-              <div style={{ fontWeight: tokens.fontWeight.medium, marginBottom: tokens.space[1] }}>
-                这个实例还没有租户
-              </div>
-              <div style={{ color: tokens.color.textMuted }}>
-                租户由平台管理员创建。第一次使用时，请用页面底部的「平台管理登录」进入平台层，
-                在那里创建第一个租户，之后租户账号就能从这里登录了。
-              </div>
+              <ReloadOutlined />
+            </div>
+            <Title level={4} style={{ margin: 0, color: tokens.color.text }}>
+              租户列表没有取到
+            </Title>
+            <Text style={{ ...subtleLabel, lineHeight: 1.7, maxWidth: 320 }}>
+              {directoryError}
+            </Text>
+            <div style={{ display: 'flex', alignItems: 'center', gap: tokens.space[2] }}>
+              <Button type="primary" icon={<ReloadOutlined />} onClick={() => void loadDirectory()}>
+                重新加载
+              </Button>
+              <Button type="link" onClick={() => navigate('/platform/login')}>
+                平台管理登录
+              </Button>
             </div>
           </div>
-        )}
+        ) : null}
 
-        <Form<LoginValues>
-          form={form}
-          layout="vertical"
-          onFinish={(v) => void onFinish(v)}
-          size="large"
-        >
-          <Form.Item
-            name="tenant"
-            label={
-              <span style={{ color: tokens.color.textMuted, fontSize: tokens.fontSize.sm }}>
-                租户
-              </span>
-            }
-            extra={
-              <span style={{ color: tokens.color.textMuted, fontSize: tokens.fontSize.xs }}>
-                {directoryIsEmpty
-                  ? '还没有租户可以选'
-                  : '你要进入哪个租户 · 平台管理员请用页面底部的「平台管理登录」'}
-              </span>
-            }
-            rules={
-              directoryError || directoryIsEmpty
-                ? []
-                : [{ required: true, message: '请选择要登录的租户' }]
-            }
-          >
-            <Select
-              placeholder={
-                directoryLoading
-                  ? '正在读取租户…'
-                  : directoryIsEmpty
-                    ? '还没有租户'
-                    : '选择要登录的租户'
-              }
-              showSearch
-              optionFilterProp="label"
-              loading={directoryLoading}
-              disabled={directoryError !== null || directoryIsEmpty}
-              options={tenantOptions}
-              suffixIcon={<BankOutlined style={{ color: tokens.color.textMuted }} />}
-              optionRender={(option) => (
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: tokens.space[3],
-                  }}
-                >
-                  <span>{option.data.tenant.name}</span>
-                  <span
+        {directoryIsEmpty ? (
+          <div role="status" style={{ display: 'flex', flexDirection: 'column', gap: tokens.space[4] }}>
+            <div style={{ textAlign: 'center' }}>
+              <div
+                aria-hidden
+                style={{
+                  width: 64,
+                  height: 64,
+                  margin: `0 auto ${tokens.space[3]}`,
+                  borderRadius: '50%',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  background: tokens.color.accentSoft,
+                  border: `1px solid ${tokens.color.border}`,
+                  color: tokens.color.accent,
+                  fontSize: 26,
+                }}
+              >
+                <BankOutlined />
+              </div>
+              <Title level={4} style={{ margin: 0, color: tokens.color.text }}>
+                当前没有租户
+              </Title>
+              <Text style={{ ...subtleLabel, lineHeight: 1.7 }}>
+                这个实例还没有创建任何租户，暂时无法使用租户登录。按下面的步骤开通后，再回来登录即可。
+              </Text>
+            </div>
+
+            <div
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                gap: tokens.space[3],
+                padding: tokens.space[4],
+                borderRadius: tokens.radius.md,
+                border: `1px solid ${tokens.color.border}`,
+                background: tokens.color.surfaceSunken,
+              }}
+            >
+              {steps.map((step, index) => (
+                <div key={step.title} style={{ display: 'flex', alignItems: 'flex-start', gap: tokens.space[3] }}>
+                  <div
+                    aria-hidden
                     style={{
-                      fontFamily: tokens.font.mono,
-                      fontSize: tokens.fontSize.xs,
-                      color: tokens.color.textMuted,
+                      flex: '0 0 auto',
+                      width: 28,
+                      height: 28,
+                      borderRadius: '50%',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      background: tokens.color.accentSoft,
+                      color: tokens.color.accent,
+                      fontSize: tokens.fontSize.sm,
+                      fontWeight: tokens.fontWeight.semibold,
                     }}
                   >
-                    {option.data.tenant.id}
+                    {index + 1}
+                  </div>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
+                    <Text style={{ color: tokens.color.text, fontSize: tokens.fontSize.base, fontWeight: tokens.fontWeight.medium }}>
+                      {step.title}
+                    </Text>
+                    <Text style={{ ...subtleLabel, lineHeight: 1.6 }}>{step.detail}</Text>
+                  </div>
+                  <span aria-hidden style={{ color: tokens.color.textMuted, marginLeft: 'auto' }}>
+                    {step.icon}
                   </span>
                 </div>
-              )}
-            />
-          </Form.Item>
+              ))}
+            </div>
 
-          <Form.Item
-            name="username"
-            label={
-              <span style={{ color: tokens.color.textMuted, fontSize: tokens.fontSize.sm }}>
-                用户名
-              </span>
-            }
-            rules={[{ required: true, message: '请输入用户名' }]}
-          >
-            <Input
-              prefix={<UserOutlined style={{ color: tokens.color.textMuted }} />}
-              placeholder="用户名"
-              aria-label="用户名"
-              autoComplete="username"
-            />
-          </Form.Item>
-          <Form.Item
-            name="password"
-            label={
-              <span style={{ color: tokens.color.textMuted, fontSize: tokens.fontSize.sm }}>
-                密码
-              </span>
-            }
-            rules={[{ required: true, message: '请输入密码' }]}
-          >
-            <Input.Password
-              prefix={<LockOutlined style={{ color: tokens.color.textMuted }} />}
-              placeholder="密码"
-              aria-label="密码"
-              autoComplete="current-password"
-            />
-          </Form.Item>
-          <Form.Item style={{ marginBottom: tokens.space[3] }}>
-            <Button
-              type="primary"
-              htmlType="submit"
-              loading={loading}
-              block
+            <div style={{ display: 'flex', flexDirection: 'column', gap: tokens.space[2] }}>
+              <Button
+                type="primary"
+                size="large"
+                block
+                icon={<PlusOutlined />}
+                onClick={() => navigate('/register')}
+              >
+                申请创建租户
+              </Button>
+              <Button size="large" block onClick={() => navigate('/platform/login')}>
+                平台管理登录 <ArrowRightOutlined />
+              </Button>
+              <Button type="link" size="small" icon={<ReloadOutlined />} onClick={() => void loadDirectory()}>
+                我刚开通了租户，刷新列表
+              </Button>
+            </div>
+          </div>
+        ) : null}
+
+        {hasTenants ? (
+          <>
+            <Form<LoginValues>
+              form={form}
+              layout="vertical"
+              onFinish={(v) => void onFinish(v)}
               size="large"
             >
-              登录
-            </Button>
-          </Form.Item>
-        </Form>
+              <Form.Item
+                name="tenant"
+                label={<span style={subtleLabel}>租户</span>}
+                extra={
+                  <span style={{ color: tokens.color.textMuted, fontSize: tokens.fontSize.xs }}>
+                    你要进入哪个租户 · 平台管理员请用页面底部的「平台管理登录」
+                  </span>
+                }
+                rules={[{ required: true, message: '请选择要登录的租户' }]}
+              >
+                <Select
+                  placeholder="选择要登录的租户"
+                  showSearch
+                  optionFilterProp="label"
+                  loading={directoryLoading}
+                  options={tenantOptions}
+                  suffixIcon={<BankOutlined style={{ color: tokens.color.textMuted }} />}
+                  optionRender={(option) => (
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: tokens.space[3],
+                      }}
+                    >
+                      <span>{option.data.tenant.name}</span>
+                      <span
+                        style={{
+                          fontFamily: tokens.font.mono,
+                          fontSize: tokens.fontSize.xs,
+                          color: tokens.color.textMuted,
+                        }}
+                      >
+                        {option.data.tenant.id}
+                      </span>
+                    </div>
+                  )}
+                />
+              </Form.Item>
 
-        <div
-          style={{
-            paddingTop: tokens.space[4],
-            borderTop: `1px solid ${tokens.color.border}`,
-            textAlign: 'center',
-            color: tokens.color.textMuted,
-            fontSize: tokens.fontSize.sm,
-            fontFamily: tokens.font.mono,
-          }}
-        >
-          <div>账号由管理员创建 · 没有默认账号</div>
-          <div style={{ marginTop: tokens.space[1] }}>首次使用请先走一遍初始化向导</div>
-        </div>
+              <Form.Item
+                name="username"
+                label={<span style={subtleLabel}>用户名</span>}
+                rules={[{ required: true, message: '请输入用户名' }]}
+              >
+                <Input
+                  prefix={<UserOutlined style={{ color: tokens.color.textMuted }} />}
+                  placeholder="用户名"
+                  aria-label="用户名"
+                  autoComplete="username"
+                />
+              </Form.Item>
+              <Form.Item
+                name="password"
+                label={<span style={subtleLabel}>密码</span>}
+                rules={[{ required: true, message: '请输入密码' }]}
+              >
+                <Input.Password
+                  prefix={<LockOutlined style={{ color: tokens.color.textMuted }} />}
+                  placeholder="密码"
+                  aria-label="密码"
+                  autoComplete="current-password"
+                />
+              </Form.Item>
+              <Form.Item style={{ marginBottom: tokens.space[3] }}>
+                <Button type="primary" htmlType="submit" loading={loading} block size="large">
+                  登录
+                </Button>
+              </Form.Item>
+            </Form>
+
+            <div
+              style={{
+                paddingTop: tokens.space[4],
+                borderTop: `1px solid ${tokens.color.border}`,
+                textAlign: 'center',
+                color: tokens.color.textMuted,
+                fontSize: tokens.fontSize.sm,
+                fontFamily: tokens.font.mono,
+              }}
+            >
+              <div>账号由管理员创建 · 没有默认账号</div>
+              <div style={{ marginTop: tokens.space[1] }}>首次使用请先走一遍初始化向导</div>
+            </div>
+          </>
+        ) : null}
       </div>
 
       <div style={{ position: 'relative', textAlign: 'center' }}>
@@ -425,6 +515,30 @@ export default function Login(): JSX.Element {
           平台管理员从这里进入平台层
         </div>
       </div>
+
+      {hasTenants ? (
+        <div style={{ position: 'relative', textAlign: 'center' }}>
+          <Link
+            to="/register"
+            style={{
+              color: tokens.color.accent,
+              fontSize: tokens.fontSize.base,
+              fontWeight: tokens.fontWeight.medium,
+            }}
+          >
+            还没有租户？申请创建 <ArrowRightOutlined />
+          </Link>
+          <div
+            style={{
+              marginTop: tokens.space[1],
+              color: tokens.color.textMuted,
+              fontSize: tokens.fontSize.xs,
+            }}
+          >
+            提交申请后由平台管理员审核，通过之后才能登录使用
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

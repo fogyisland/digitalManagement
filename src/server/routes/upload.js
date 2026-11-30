@@ -138,10 +138,13 @@ function createUploadRouter({ db }) {
       });
     }
 
-    const chunkSize = Math.min(
-      Math.max(parsePositiveInt(body.chunk_size, DEFAULT_CHUNK_SIZE, MAX_CHUNK_SIZE), MIN_CHUNK_SIZE),
-      MAX_CHUNK_SIZE,
-    );
+    // A chunk can never be larger than the file it belongs to. Without the
+    // file-size ceiling here, a 1 MB file could open a session with a 64 MB
+    // chunk and put 64 MB on disk despite UPLOAD_MAX_FILE_SIZE_MB=1. The
+    // floor shrinks with the ceiling so a tiny file still gets a valid chunk.
+    const ceiling = Math.min(MAX_CHUNK_SIZE, fileSize);
+    const floor = Math.min(MIN_CHUNK_SIZE, ceiling);
+    const chunkSize = Math.max(floor, Math.min(parsePositiveInt(body.chunk_size, DEFAULT_CHUNK_SIZE, MAX_CHUNK_SIZE), ceiling));
     const totalChunks = Math.max(1, Math.ceil(fileSize / chunkSize));
     if (totalChunks > MAX_CHUNKS) {
       return res.status(400).json({ detail: `File requires more than ${MAX_CHUNKS} chunks` });
@@ -305,6 +308,23 @@ function createUploadRouter({ db }) {
       }
       console.error('[upload] could not merge the chunks:', e);
       return res.status(500).json({ detail: 'Internal error' });
+    }
+
+    // The declared file size was checked at init; the bytes actually received
+    // have to be checked here. Without this, a session could declare 1 MB,
+    // send one 64 MB chunk and store it as a 64 MB asset — the configured
+    // per-file limit would bound a number in a request, not the file on disk.
+    if (mergedSize > session.file_size) {
+      try {
+        fs.rmSync(dir, { recursive: true, force: true });
+      } catch (e) {
+        console.warn('[upload] failed to clean oversized session dir:', e.message);
+      }
+      return res.status(413).json({
+        code: 'FILE_TOO_LARGE',
+        message: `Merged file is ${mergedSize} bytes; session declared ${session.file_size}`,
+        request_id: nanoid(),
+      });
     }
 
     const result = await processUpload({

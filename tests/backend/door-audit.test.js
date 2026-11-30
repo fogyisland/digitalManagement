@@ -50,7 +50,7 @@ const SERVER = path.join(ROOT, 'src', 'server', 'server.js');
 dotenv.config({ path: path.join(ROOT, '.env') });
 
 const DB_HOST = process.env.DB_HOST || '127.0.0.1';
-const DB_PORT = parseInt(process.env.DB_PORT || '3307', 10);
+const DB_PORT = parseInt(process.env.DB_PORT || '3306', 10);
 const DB_USER = process.env.DB_USER || 'dam';
 const DB_PASSWORD = process.env.DB_PASSWORD || '';
 
@@ -214,7 +214,7 @@ async function main() {
     ]);
     await db.query(
       'INSERT INTO users (id, tenant_id, username, email, password_hash, role) VALUES (?, ?, ?, ?, ?, ?)',
-      ['u-admin', 'tenant-door', 'dooradmin', 'door@dam.local', password, 'admin'],
+      [1, 'tenant-door', 'dooradmin', 'door@dam.local', password, 'admin'],
     );
 
     // An API key for the delivery door. The key is made directly in the
@@ -270,14 +270,21 @@ async function main() {
         'tenant-door',
         `the entry must belong to the tenant the file landed in — it belongs to ${created[0].tenant_id}`,
       );
-      assert.strictEqual(
-        created[0].user_id,
-        'k-door',
-        `the entry must name the credential that pushed the file — it names ${created[0].user_id}`,
-      );
       const details = typeof created[0].details === 'string'
         ? JSON.parse(created[0].details)
         : created[0].details;
+      // The credential is an API key, not an account: `user_id` names an
+      // integer user row, so the key is identified in the details instead.
+      assert.strictEqual(
+        created[0].user_id,
+        null,
+        `an API key must not be recorded as a user account — the entry names ${created[0].user_id}`,
+      );
+      assert.strictEqual(
+        details.api_key_id,
+        'k-door',
+        `the entry must name the credential that pushed the file — it names ${details.api_key_id}`,
+      );
       assert.strictEqual(
         details.source,
         'public',
@@ -345,7 +352,13 @@ async function main() {
         2,
         `the chunked upload must leave a second asset.created entry — the trail has ${created.length}`,
       );
-      const chunked = created[1];
+      // Both rows can share a timestamp and ids are random, so pick the one
+      // by its source rather than by its position in the list.
+      const chunked = created.find((row) => {
+        const value = typeof row.details === 'string' ? JSON.parse(row.details) : row.details;
+        return value && value.source === 'chunked-upload';
+      });
+      assert.ok(chunked, 'the chunked upload must leave its own trail entry');
       assert.strictEqual(
         chunked.tenant_id,
         'tenant-door',
@@ -353,7 +366,7 @@ async function main() {
       );
       assert.strictEqual(
         chunked.user_id,
-        'u-admin',
+        1,
         `the entry must name the account that pushed the file — it names ${chunked.user_id}`,
       );
       const details = typeof chunked.details === 'string'

@@ -670,23 +670,25 @@ async function phaseTenantContext() {
     await db
       .prepare('INSERT INTO tenants (id, name, slug) VALUES (?, ?, ?)')
       .run(['tenant-b', '第二租户', 'tenant-b']);
+    // `bootServer` creates the test administrator first (user id 1), so the
+    // fixture accounts take the next numbers.
     await db
       .prepare(
         'INSERT INTO users (id, tenant_id, username, password_hash, role) VALUES (?, ?, ?, ?, ?)',
       )
-      .run(['u-regular', DEFAULT_TENANT_ID, 'regular', 'x', 'viewer']);
+      .run([2, DEFAULT_TENANT_ID, 'regular', 'x', 'viewer']);
     await db
       .prepare(
         'INSERT INTO users (id, tenant_id, username, password_hash, role) VALUES (?, ?, ?, ?, ?)',
       )
-      .run(['u-root', ALL_TENANTS, 'root', 'x', SUPERADMIN_ROLE]);
+      .run([3, ALL_TENANTS, 'root', 'x', SUPERADMIN_ROLE]);
 
     const regular = await db
       .prepare('SELECT id, username, role, tenant_id FROM users WHERE id = ?')
-      .get(['u-regular']);
+      .get([2]);
     const root = await db
       .prepare('SELECT id, username, role, tenant_id FROM users WHERE id = ?')
-      .get(['u-root']);
+      .get([3]);
 
     // A regular user speaks for its own tenant and nothing else.
     const regularTenant = await resolveTenantFromUser(db, regular);
@@ -713,13 +715,13 @@ async function phaseTenantContext() {
     // A user whose tenant does not exist resolves to nothing at all: the
     // request is answered with 403, never with another tenant's data.
     const orphan = await resolveTenantFromUser(db, {
-      id: 'u-orphan',
+      id: 999,
       role: 'viewer',
       tenant_id: 'no-such-tenant',
     });
     assert.strictEqual(orphan, null, 'a user without a tenant must not resolve to one');
     assert.strictEqual(
-      tenantScope({ id: 'u-orphan', role: 'viewer' }, null),
+      tenantScope({ id: 999, role: 'viewer' }, null),
       null,
       'a request without a tenant has no scope',
     );
@@ -780,7 +782,7 @@ async function phaseTenantCredential() {
         'INSERT INTO users (id, tenant_id, username, email, password_hash, role) VALUES (?, ?, ?, ?, ?, ?)',
       )
       .run(
-        ['u-boss', 'tenant-b', 'boss', 'boss@dam.local', bcrypt.hashSync('Boss@123456', 10), 'admin'],
+        [2, 'tenant-b', 'boss', 'boss@dam.local', bcrypt.hashSync('Boss@123456', 10), 'admin'],
       );
 
     // --- 1) the access token carries the tenant it was issued for ----------
@@ -1031,6 +1033,12 @@ async function phaseTenantIsolation() {
   }
 
   try {
+    // The administrator made by bootServer holds user id 1; the fixture
+    // accounts take the following numbers. BOB_ID is reused in a URL below.
+    const ALICE_ID = 2;
+    const BOB_ID = 3;
+    const ROOT_ID = 4;
+
     // --- two tenants, an administrator each ---------------------------------
     await db
       .prepare('INSERT INTO tenants (id, name, slug) VALUES (?, ?, ?)')
@@ -1043,7 +1051,7 @@ async function phaseTenantIsolation() {
         'INSERT INTO users (id, tenant_id, username, email, password_hash, role) VALUES (?, ?, ?, ?, ?, ?)',
       )
       .run([
-        'u-a',
+        ALICE_ID,
         'tenant-a',
         'alice',
         'alice@dam.local',
@@ -1055,7 +1063,7 @@ async function phaseTenantIsolation() {
         'INSERT INTO users (id, tenant_id, username, email, password_hash, role) VALUES (?, ?, ?, ?, ?, ?)',
       )
       .run([
-        'u-b',
+        BOB_ID,
         'tenant-b',
         'bob',
         'bob@dam.local',
@@ -1068,7 +1076,7 @@ async function phaseTenantIsolation() {
         'INSERT INTO users (id, tenant_id, username, email, password_hash, role) VALUES (?, ?, ?, ?, ?, ?)',
       )
       .run([
-        'u-root',
+        ROOT_ID,
         '*',
         'root',
         'root@dam.local',
@@ -1320,7 +1328,7 @@ async function phaseTenantIsolation() {
     );
     assert.strictEqual(
       (
-        await call(aliceToken, 'PUT', '/api/v1/users/u-b', {
+        await call(aliceToken, 'PUT', `/api/v1/users/${BOB_ID}`, {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ display_name: 'hijacked' }),
         })
@@ -2648,8 +2656,8 @@ async function phaseStorageScope() {
       .prepare('INSERT INTO tenants (id, name, slug) VALUES (?, ?, ?)')
       .run(['tenant-b', '租户 B', 'tenant-b']);
     for (const [id, tenant, username, password] of [
-      ['u-a', 'tenant-a', 'alice', 'Alice@123456'],
-      ['u-b', 'tenant-b', 'bob', 'Bob@123456'],
+      [2, 'tenant-a', 'alice', 'Alice@123456'],
+      [3, 'tenant-b', 'bob', 'Bob@123456'],
     ]) {
       await db
         .prepare(
@@ -2847,7 +2855,7 @@ async function phaseManifestPaging() {
         'INSERT INTO users (id, tenant_id, username, email, password_hash, role) VALUES (?, ?, ?, ?, ?, ?)',
       )
       .run([
-        'u-m',
+        2,
         'tenant-m',
         'mallory',
         'mallory@dam.local',

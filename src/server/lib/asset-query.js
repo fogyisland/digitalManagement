@@ -146,7 +146,7 @@ function buildAssetWhere(scope, query) {
     .filter(Boolean);
   for (const tagName of tagNames) {
     where.push(
-      'EXISTS (SELECT 1 FROM asset_tags at JOIN tags t ON t.id = at.tag_id WHERE at.asset_id = a.id AND t.name = ?)',
+      'EXISTS (SELECT 1 FROM asset_tags at JOIN tags t ON t.id = at.tag_id WHERE at.asset_id = a.id AND at.tenant_id = a.tenant_id AND t.tenant_id = at.tenant_id AND t.name = ?)',
     );
     params.push(tagName);
   }

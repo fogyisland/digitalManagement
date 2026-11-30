@@ -239,7 +239,10 @@ async function main() {
       await new Promise((resolve) => server.close(resolve));
     }
   } else {
-    console.log('there is no dist/ — the served half of the check was skipped');
+    // Reporting OK after skipping the served half would let an unbuilt tree
+    // pass the suite while the cache rules the suite exists to protect are
+    // never exercised against a real response.
+    throw new Error('there is no dist/ — run npm run build before testing');
   }
 
   console.log('\nfrontend static OK — the browser is told how long to keep each file');

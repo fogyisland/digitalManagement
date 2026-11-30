@@ -1,5 +1,12 @@
 import { apiGet, apiPost } from './client'
-import type { LoginResponse, TenantDirectoryResponse, TokenPair, User } from '@/types'
+import type {
+  LoginResponse,
+  TenantDirectoryResponse,
+  TenantRegisterPayload,
+  TenantRegisterResponse,
+  TokenPair,
+  User,
+} from '@/types'
 
 /**
  * Authentication API surface.
@@ -12,6 +19,7 @@ import type { LoginResponse, TenantDirectoryResponse, TokenPair, User } from '@/
  *   POST /auth/logout           (Bearer)                      -> 204
  *   GET  /auth/me               (Bearer)                      -> User
  *   POST /auth/change-password  {old_password, new_password}  -> 204
+ *   POST /auth/tenant-register  (public)                      -> TenantRegisterResponse
  *
  * ## Two doors
  *
@@ -57,8 +65,16 @@ export const authApi = {
   refresh: (refresh_token: string) =>
     apiPost<TokenPair>('/auth/refresh', { refresh_token }),
 
-  /** `POST /auth/logout` — revokes the access token and its session's refresh token. */
-  logout: () => apiPost<void>('/auth/logout'),
+  /**
+   * `POST /auth/logout` — revokes the access token and its session's refresh
+   * token. The bearer is passed explicitly because the caller clears its
+   * local copy of the token at the same time: axios request interceptors run
+   * in a later microtask, so a header read from storage there would already
+   * be gone and the request would be answered 401 without revoking anything.
+   */
+  logout: (token?: string) =>
+    apiPost<void>('/auth/logout', undefined,
+      token ? { headers: { Authorization: `Bearer ${token}` } } : undefined),
 
   /** `GET /auth/me` */
   me: () => apiGet<User>('/auth/me'),
@@ -66,4 +82,15 @@ export const authApi = {
   /** `POST /auth/change-password` — the new password must be ≥ 6 characters. */
   changePassword: (old_password: string, new_password: string) =>
     apiPost<void>('/auth/change-password', { old_password, new_password }),
+
+  /**
+   * `POST /auth/tenant-register` — a **public** application for a new tenant.
+   *
+   * No token comes back: the request only files an application in `pending`
+   * for the platform administrator to review. The `message` in the response
+   * is all the caller has to show; there is no session to store and nowhere
+   * to navigate until the tenant is approved.
+   */
+  registerTenant: (payload: TenantRegisterPayload) =>
+    apiPost<TenantRegisterResponse>('/auth/tenant-register', payload),
 }

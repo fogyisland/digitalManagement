@@ -389,10 +389,10 @@ function runStaticLint() {
   assert.deepEqual(
     storedTokens,
     [],
-    `init-token storage lint failed:\n${storedTokens.map((v) => `  - ${v}`).join('\n')}`,
+    `wizard storage lint failed:\n${storedTokens.map((v) => `  - ${v}`).join('\n')}`,
   );
   console.log(
-    `init-token storage OK — the wizard keeps X-Init-Token in memory ` +
+    `wizard storage OK — the setup pages keep their values in memory ` +
       `(${INIT_TOKEN_STORAGE_CASES.length} fixtures)`,
   );
 

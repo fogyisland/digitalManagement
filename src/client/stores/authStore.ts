@@ -56,7 +56,11 @@ export const useAuthStore = create<AuthState>()(
        * session, not to the browser.
        */
       logout: () => {
-        void authApi.logout().catch((error: unknown) => {
+        // Read before clearing: the interceptor runs in a later microtask,
+        // so relying on it here would send an unauthenticated logout request
+        // and leave the server-side session alive after "退出登录".
+        const token = getToken();
+        void authApi.logout(token ?? undefined).catch((error: unknown) => {
           // swallowed-failure: allow the session is cleared either way, so
           // there is no reader left to tell — the reader asked to be logged
           // out, and a toast saying "the logout failed" would only confuse

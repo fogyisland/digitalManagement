@@ -63,7 +63,7 @@ async function dropSchema(schema) {
   const mysql = require('mysql2/promise');
   const connection = await mysql.createConnection({
     host: '127.0.0.1',
-    port: parseInt(process.env.DB_PORT || '3307', 10),
+    port: parseInt(process.env.DB_PORT || '3306', 10),
     user: process.env.DB_USER || 'dam',
     password: process.env.DB_PASSWORD || '',
   });

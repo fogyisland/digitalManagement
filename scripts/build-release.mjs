@@ -8,15 +8,11 @@
  * concerns (the image builds the frontend; here the frontend is built first
  * and shipped).
  *
- *   dist/              the frontend build — the server serves it as static files
- *   src/server/        the runtime — the application is plain CommonJS, and
- *                      nothing outside this directory is required at run time
- *   package.json       + package-lock.json — so `npm ci --omit=dev` reproduces
- *                      the exact dependency tree that was tested
- *   .env.example       the configuration contract
- *   storage/           the writable skeleton
- *   scripts/           the database bootstrap SQL
- *   docs/              the Nginx guide
+ *   server/            the server-side bundle: dist/, src/server/, manifests,
+ *                      .env.example, storage skeleton, SQL and operator scripts
+ *   comfyui-node/      the standalone ComfyUI custom-node package (Python)
+ *   DEPLOY.md          how to deploy the two halves
+ *   MANIFEST.txt / SHA256SUMS — inventory and integrity of the whole bundle
  *
  * `node_modules` is deliberately **not** in the bundle: `sharp` and `bcryptjs`
  * carry native binaries, and they have to be built for the machine that will
@@ -36,6 +32,9 @@ import { fileURLToPath } from 'node:url';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(HERE, '..');
 const OUT_DIR = path.join(ROOT_DIR, 'up');
+/** The server bundle lives beside the ComfyUI node package, not at the root. */
+const SERVER_DIR = path.join(OUT_DIR, 'server');
+const COMFY_NODE_DIR = path.join(OUT_DIR, 'comfyui-node');
 const TEMPLATE_DIR = path.join(ROOT_DIR, 'scripts', 'release');
 
 /**
@@ -65,22 +64,14 @@ function copy(from, to) {
 /**
  * Write the bundle's own `package.json`.
  *
- * The repository's `package.json` is copied verbatim by older versions of
- * this script, and it carried the **development** half of the project:
- * `devDependencies`, and the `build` / `test` / `release` scripts. None of
- * that works in the bundle:
+ * The bundle gets its own manifest. It carries the same dependency lists as
+ * the repository (so the lockfile describes exactly what gets installed) and
+ * the scripts that can actually run on the server: the runtime, the database
+ * helpers, and the frontend build. `npm test` and `npm run release` are not
+ * included because the test suites and the packer are not in the bundle.
  *
- *   - `npm ci --omit=dev` does not install the devDependencies, so
- *     `npm run build` in the bundle failed with "vite: not found" — or,
- *     after the build script moved to `scripts/build.mjs`, with "module not
- *     found", because that file is not in the bundle either;
- *   - `npm test` needs the test suites, which are not in the bundle;
- *   - `npm run release` needs `scripts/build-release.mjs`, which is not in
- *     the bundle.
- *
- * So the bundle gets its own manifest: the **same** dependency list — that
- * is the point of the lockfile — and only the scripts that actually work
- * there.
+ * A server may either run the shipped `dist/` with `npm ci --omit=dev`, or
+ * install the toolchain with `npm ci` and rebuild with `npm run build`.
  *
  * @param {string} target absolute path to write
  */
@@ -89,15 +80,20 @@ function writeBundlePackageJson(target) {
     fs.readFileSync(path.join(ROOT_DIR, 'package.json'), 'utf8'),
   );
 
-  // The scripts that work in the bundle: the runtime, and the two database
-  // scripts an operator may reach for. Everything else needs the
-  // development toolchain, which the bundle deliberately does not carry.
+  // The bundle now carries the frontend source and build configuration, so the
+  // server can rebuild without a development machine. `npm ci` installs both
+  // dependency sets; `npm ci --omit=dev` still works for operators who only
+  // want to run the prebuilt dist/.
   const bundleScripts = {
     start: source.scripts.start,
     seed: source.scripts.seed,
     'seed:force': source.scripts['seed:force'],
     superadmin: source.scripts.superadmin,
     'tenant:create': source.scripts['tenant:create'],
+    build: source.scripts.build,
+    'build:types': source.scripts['build:types'],
+    'build:assets': source.scripts['build:assets'],
+    'type-check': source.scripts['type-check'],
   };
 
   const bundle = {
@@ -107,6 +103,7 @@ function writeBundlePackageJson(target) {
     main: source.main,
     scripts: bundleScripts,
     dependencies: source.dependencies,
+    devDependencies: source.devDependencies,
   };
 
   fs.writeFileSync(target, `${JSON.stringify(bundle, null, 2)}\n`, 'utf8');
@@ -148,8 +145,12 @@ function checkFrontendFreshness() {
   const sources = [
     path.join(ROOT_DIR, 'src', 'client'),
     path.join(ROOT_DIR, 'index.html'),
+    path.join(ROOT_DIR, 'public'),
     path.join(ROOT_DIR, 'vite.config.ts'),
+    path.join(ROOT_DIR, 'tsconfig.json'),
+    path.join(ROOT_DIR, 'tsconfig.node.json'),
     path.join(ROOT_DIR, 'package.json'),
+    path.join(ROOT_DIR, 'package-lock.json'),
   ];
   for (const source of sources) {
     const changedAt = newestMtime(source);
@@ -173,7 +174,7 @@ function checkFrontendFreshness() {
  * @returns {number} the exit code
  */
 function buildFrontend() {
-  console.log('[build] npm run build (tsc -b && vite build) ...');
+  console.log('[build] npm run build ...');
   const result =
     process.platform === 'win32'
       ? spawnSync('npm run build', { cwd: ROOT_DIR, stdio: 'inherit', shell: true })
@@ -263,36 +264,51 @@ function main() {
 
   console.log(`[bundle] writing ${path.relative(ROOT_DIR, OUT_DIR)}/ ...`);
   fs.rmSync(OUT_DIR, { recursive: true, force: true });
-  fs.mkdirSync(OUT_DIR, { recursive: true });
+  fs.mkdirSync(SERVER_DIR, { recursive: true });
+  fs.mkdirSync(COMFY_NODE_DIR, { recursive: true });
 
-  // --- The runtime ---------------------------------------------------------
-  copy(path.join(ROOT_DIR, 'dist'), path.join(OUT_DIR, 'dist'));
-  copy(path.join(ROOT_DIR, 'src', 'server'), path.join(OUT_DIR, 'src', 'server'));
-  writeBundlePackageJson(path.join(OUT_DIR, 'package.json'));
-  copy(path.join(ROOT_DIR, 'package-lock.json'), path.join(OUT_DIR, 'package-lock.json'));
-  copy(path.join(ROOT_DIR, '.env.example'), path.join(OUT_DIR, '.env.example'));
+  // --- The server half ------------------------------------------------------
+  copy(path.join(ROOT_DIR, 'dist'), path.join(SERVER_DIR, 'dist'));
+  copy(path.join(ROOT_DIR, 'src', 'server'), path.join(SERVER_DIR, 'src', 'server'));
+  // The source needed to rebuild on the server. `npm ci` (without
+  // --omit=dev) installs the toolchain that scripts/build.mjs drives.
+  copy(path.join(ROOT_DIR, 'src', 'client'), path.join(SERVER_DIR, 'src', 'client'));
+  copy(path.join(ROOT_DIR, 'scripts', 'build.mjs'), path.join(SERVER_DIR, 'scripts', 'build.mjs'));
+  copy(path.join(ROOT_DIR, 'index.html'), path.join(SERVER_DIR, 'index.html'));
+  copy(path.join(ROOT_DIR, 'vite.config.ts'), path.join(SERVER_DIR, 'vite.config.ts'));
+  copy(path.join(ROOT_DIR, 'tsconfig.json'), path.join(SERVER_DIR, 'tsconfig.json'));
+  copy(path.join(ROOT_DIR, 'tsconfig.node.json'), path.join(SERVER_DIR, 'tsconfig.node.json'));
+  copy(path.join(ROOT_DIR, 'public'), path.join(SERVER_DIR, 'public'));
+  writeBundlePackageJson(path.join(SERVER_DIR, 'package.json'));
+  copy(path.join(ROOT_DIR, 'package-lock.json'), path.join(SERVER_DIR, 'package-lock.json'));
+  copy(path.join(ROOT_DIR, '.env.example'), path.join(SERVER_DIR, '.env.example'));
   copy(
     path.join(ROOT_DIR, 'scripts', 'create-database.sql'),
-    path.join(OUT_DIR, 'scripts', 'create-database.sql'),
+    path.join(SERVER_DIR, 'scripts', 'create-database.sql'),
   );
   copy(
     path.join(ROOT_DIR, 'docs', 'DEPLOY-NGINX.md'),
-    path.join(OUT_DIR, 'docs', 'DEPLOY-NGINX.md'),
+    path.join(SERVER_DIR, 'docs', 'DEPLOY-NGINX.md'),
   );
 
   // --- The writable skeleton ----------------------------------------------
   for (const dir of STORAGE_DIRS) {
-    const target = path.join(OUT_DIR, 'storage', dir);
+    const target = path.join(SERVER_DIR, 'storage', dir);
     fs.mkdirSync(target, { recursive: true });
     fs.writeFileSync(path.join(target, '.gitkeep'), '');
   }
 
   // --- The operator's files ------------------------------------------------
-  for (const name of fs.readdirSync(TEMPLATE_DIR)) {
-    if (name.endsWith('.md') || name.endsWith('.sh') || name.endsWith('.example')) {
-      copy(path.join(TEMPLATE_DIR, name), path.join(OUT_DIR, name));
-    }
-  }
+  copy(path.join(TEMPLATE_DIR, 'start.sh'), path.join(SERVER_DIR, 'start.sh'));
+  copy(
+    path.join(TEMPLATE_DIR, 'nginx.conf.example'),
+    path.join(SERVER_DIR, 'nginx.conf.example'),
+  );
+  copy(path.join(TEMPLATE_DIR, 'DEPLOY.md'), path.join(SERVER_DIR, 'DEPLOY.md'));
+  copy(path.join(TEMPLATE_DIR, 'BUNDLE_DEPLOY.md'), path.join(OUT_DIR, 'DEPLOY.md'));
+
+  // --- The ComfyUI half -----------------------------------------------------
+  copy(path.join(ROOT_DIR, 'comfyui-node'), COMFY_NODE_DIR);
 
   // --- The manifest --------------------------------------------------------
   const files = listFiles(OUT_DIR).filter(
@@ -326,21 +342,16 @@ function main() {
     '  certutil -hashfile <file> SHA256        （Windows，逐个）',
     '',
     '这个包里有什么：',
-    '  dist/              前端构建产物（服务器直接作为静态文件发出）',
-    '  src/server/        服务端运行时（含 openapi.yaml，喂 /docs 与 /redoc）',
-    '  package.json       依赖清单（服务器执行 npm ci --omit=dev）',
-    '  package-lock.json  锁定版本，保证装的和测过的是同一棵依赖树',
-    '  .env.example       配置模板',
-    '  storage/           可写目录骨架',
-    '  scripts/create-database.sql  建库与建账号',
-    '  docs/DEPLOY-NGINX.md         Nginx 部署指南',
-    '  start.sh           启动脚本',
-    '  nginx.conf.example 反向代理配置样例',
-    '  DEPLOY.md          部署步骤',
+    '  server/            服务端：dist/、src/server/、前端源码与构建配置、',
+    '                     依赖清单、配置模板、可写目录骨架、建库 SQL、',
+    '                     Nginx 样例与启动脚本（可在服务器上重建前端）',
+    '  comfyui-node/      ComfyUI 自定义节点包（Python，标准库即可）',
+    '  DEPLOY.md          两部分各自的部署步骤',
     '',
     '这个包里没有什么：',
     '  node_modules/      故意不带。sharp 与 bcryptjs 带原生二进制，必须在目标',
-    '                     机上编译，服务器上执行 npm ci --omit=dev 生成。',
+    '                     机上编译。直接运行用 npm ci --omit=dev；要在服务器上',
+    '                     重新构建前端则用 npm ci（会同时装好构建工具链）。',
     '  .env               故意不带。里面是密钥。照 .env.example 改一份。',
     '  storage/ 的内容    只有目录骨架。上传的原件不在发布包里。',
     '',

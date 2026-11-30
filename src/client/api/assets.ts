@@ -21,6 +21,7 @@ import type {
   AssetDownloadTicket,
   AssetListParams,
   AssetManifest,
+  AssetManifestPage,
   AssetStats,
   AssetUpdatePayload,
   AssetUploadResult,
@@ -158,6 +159,10 @@ export const assetsApi = {
       })
       .then((r) => r.data as AssetUploadResult)
   },
+
+  /** `GET /manifest` — the paged whole-library index. */
+  manifestPage: (params?: { page?: number; page_size?: number }) =>
+    apiGet<AssetManifestPage>('/manifest', params),
 
   /** `GET /stats` */
   stats: () => apiGet<AssetStats>('/stats'),

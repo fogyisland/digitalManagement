@@ -33,7 +33,6 @@ const crypto = require('crypto');
 require('dotenv').config({ path: path.join(__dirname, '..', '..', '..', '.env') });
 
 const bcrypt = require('bcryptjs');
-const { nanoid } = require('nanoid');
 const { getConfig } = require('../config');
 const { connect } = require('../lib/db');
 const { initSchema } = require('../lib/schema');
@@ -158,11 +157,10 @@ async function main() {
     } else {
       await db
         .prepare(
-          'INSERT INTO users (id, tenant_id, username, email, display_name, password_hash, role) ' +
-            'VALUES (?, ?, ?, ?, ?, ?, ?)',
+          'INSERT INTO users (tenant_id, username, email, display_name, password_hash, role) ' +
+            'VALUES (?, ?, ?, ?, ?, ?)',
         )
         .run(
-          nanoid(),
           ALL_TENANTS,
           username,
           values.email || null,

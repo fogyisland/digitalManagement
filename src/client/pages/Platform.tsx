@@ -24,6 +24,7 @@ import {
 import { useNavigate } from 'react-router-dom';
 import { useAuthStore } from '@/stores/authStore';
 import { useTenantStore } from '@/stores/tenantStore';
+import { ThemeToggle } from '@/components/ui';
 import { tokens } from '@/theme/tokens';
 import Tenants from './Tenants';
 import Mcp from './Mcp';
@@ -77,7 +78,7 @@ export default function Platform(): JSX.Element {
             alignItems: 'center',
             justifyContent: 'center',
             fontWeight: tokens.fontWeight.bold,
-            color: tokens.color.bg,
+            color: tokens.color.onAccent,
             fontSize: 15,
           }}
         >
@@ -96,12 +97,13 @@ export default function Platform(): JSX.Element {
         <div style={{ flex: 1 }} />
 
         <div style={{ display: 'flex', alignItems: 'center', gap: tokens.space[2] }}>
+          <ThemeToggle />
           <Text style={{ color: tokens.color.textMuted, fontSize: tokens.fontSize.sm }}>
             {user?.display_name || user?.username || '未登录'}
           </Text>
           <Button
             icon={<ExportOutlined />}
-            onClick={() => navigate('/')}
+            onClick={() => navigate('/app')}
             title="进入某个租户的资产库"
           >
             进入资产库

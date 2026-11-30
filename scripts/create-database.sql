@@ -4,6 +4,10 @@
 --
 --   mysql -u root -p < scripts/create-database.sql
 --
+-- IMPORTANT: replace REPLACE_WITH_A_RANDOM_PASSWORD below before running the
+-- script. A published password on an account that owns the asset database is
+-- an open door; this file ships a marker, never a usable credential.
+--
 -- Then put the same credentials in `.env`:
 --
 --   DB_HOST=127.0.0.1
@@ -19,13 +23,13 @@ CREATE DATABASE IF NOT EXISTS digital_management
   CHARACTER SET utf8mb4
   COLLATE utf8mb4_unicode_ci;
 
--- The account needs CREATE on the schema (the server creates the tables)
--- and on the server itself (it creates the schema when it is missing).
--- Both 'localhost' and '127.0.0.1' are granted: with `skip_name_resolve=ON`
--- the server matches the literal address instead of the resolved name.
-GRANT ALL PRIVILEGES ON digital_management.* TO 'dam'@'localhost' IDENTIFIED BY 'change-me';
-GRANT ALL PRIVILEGES ON digital_management.* TO 'dam'@'127.0.0.1' IDENTIFIED BY 'change-me';
-GRANT CREATE ON *.* TO 'dam'@'localhost';
-GRANT CREATE ON *.* TO 'dam'@'127.0.0.1';
+-- The account owns one schema — the one this script has already created —
+-- and needs no server-wide privilege. Both 'localhost' and '127.0.0.1' are
+-- granted: with `skip_name_resolve=ON` the server matches the literal address
+-- instead of the resolved name.
+CREATE USER IF NOT EXISTS 'dam'@'localhost' IDENTIFIED BY 'REPLACE_WITH_A_RANDOM_PASSWORD';
+CREATE USER IF NOT EXISTS 'dam'@'127.0.0.1' IDENTIFIED BY 'REPLACE_WITH_A_RANDOM_PASSWORD';
+GRANT ALL PRIVILEGES ON digital_management.* TO 'dam'@'localhost';
+GRANT ALL PRIVILEGES ON digital_management.* TO 'dam'@'127.0.0.1';
 
 FLUSH PRIVILEGES;

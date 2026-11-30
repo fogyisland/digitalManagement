@@ -16,6 +16,7 @@
  */
 
 const { ensureColumns, existingIndexes } = require('./db');
+const tenantRegistrationTableSql = require('./schema-tenant-registration');
 const {
   DEFAULT_TENANT_ID,
   TENANT_ID_COLUMN,
@@ -41,6 +42,13 @@ const CHARSET = 'DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci';
  * prefix length.
  */
 const ID = 'VARCHAR(64)';
+
+/**
+ * The user primary key type. Users are numbered from 1 by MySQL
+ * (`BIGINT UNSIGNED AUTO_INCREMENT`); every column that points at a user uses
+ * this type so a token can be joined straight back to its account.
+ */
+const USER_ID = 'BIGINT UNSIGNED';
 
 /** A timestamp column. `DATETIME` with a `CURRENT_TIMESTAMP` default. */
 const TIMESTAMP = 'DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP';
@@ -115,8 +123,16 @@ CREATE TABLE IF NOT EXISTS platform_settings (
   id ${ID} NOT NULL PRIMARY KEY,
   access_domain VARCHAR(255) NOT NULL DEFAULT '',
   cors_origins TEXT,
+  platform_name VARCHAR(191) NOT NULL DEFAULT '数字资产管理系统',
+  smtp_host VARCHAR(191) NOT NULL DEFAULT '',
+  smtp_port INT NOT NULL DEFAULT 587,
+  smtp_secure TINYINT(1) NOT NULL DEFAULT 0,
+  smtp_user VARCHAR(191) NOT NULL DEFAULT '',
+  smtp_password VARCHAR(255) NOT NULL DEFAULT '',
+  smtp_from VARCHAR(191) NOT NULL DEFAULT '',
+  admin_emails TEXT,
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  updated_by ${ID}
+  updated_by ${USER_ID}
 ) ENGINE=InnoDB ${CHARSET}`;
 
 const BASE_SCHEMA_SQL = [
@@ -124,8 +140,10 @@ const BASE_SCHEMA_SQL = [
 
   PLATFORM_SETTINGS_TABLE_SQL,
 
+  tenantRegistrationTableSql(ID, TIMESTAMP, CHARSET),
+
   `CREATE TABLE IF NOT EXISTS users (
-  id ${ID} NOT NULL PRIMARY KEY,
+  id ${USER_ID} NOT NULL AUTO_INCREMENT PRIMARY KEY,
   ${TENANT_ID_COLUMN},
   username VARCHAR(191) NOT NULL,
   email VARCHAR(191),
@@ -182,7 +200,7 @@ const BASE_SCHEMA_SQL = [
   storage_path VARCHAR(255) NOT NULL,
   thumbnail_path VARCHAR(255),
   status VARCHAR(32) NOT NULL DEFAULT 'ready',
-  uploaded_by ${ID},
+  uploaded_by ${USER_ID},
   source VARCHAR(32) NOT NULL DEFAULT 'admin',
   source_tool TEXT,
   prompt TEXT,
@@ -250,11 +268,18 @@ const BASE_SCHEMA_SQL = [
   `CREATE TABLE IF NOT EXISTS mcp_tokens (
   id ${ID} NOT NULL PRIMARY KEY,
   ${TENANT_ID_COLUMN},
-  user_id ${ID} NOT NULL,
+  user_id ${USER_ID} NOT NULL,
   name VARCHAR(191) NOT NULL,
   token_prefix VARCHAR(32) NOT NULL,
   token_hash VARCHAR(191) NOT NULL,
   scopes VARCHAR(255) NOT NULL DEFAULT 'read',
+  -- A token is a request until a platform administrator approves it. The
+  -- clear secret is kept encrypted only until the owner reveals it once.
+  status VARCHAR(16) NOT NULL DEFAULT 'pending',
+  approved_by ${USER_ID},
+  approved_at DATETIME,
+  reject_reason VARCHAR(255),
+  token_secret TEXT,
   is_active TINYINT(1) NOT NULL DEFAULT 1,
   last_used_at DATETIME,
   created_at ${TIMESTAMP},
@@ -264,7 +289,7 @@ const BASE_SCHEMA_SQL = [
   `CREATE TABLE IF NOT EXISTS audit_logs (
   id ${ID} NOT NULL PRIMARY KEY,
   ${TENANT_ID_COLUMN},
-  user_id ${ID},
+  user_id ${USER_ID},
   action VARCHAR(191) NOT NULL,
   resource_type VARCHAR(191) NOT NULL,
   resource_id VARCHAR(191),
@@ -287,7 +312,7 @@ const BASE_SCHEMA_SQL = [
   `CREATE TABLE IF NOT EXISTS request_logs (
   id ${ID} NOT NULL PRIMARY KEY,
   ${TENANT_ID_COLUMN},
-  user_id ${ID},
+  user_id ${USER_ID},
   method VARCHAR(8) NOT NULL,
   path VARCHAR(255) NOT NULL,
   route VARCHAR(191) NOT NULL DEFAULT '',
@@ -345,7 +370,7 @@ const BASE_SCHEMA_SQL = [
   `CREATE TABLE IF NOT EXISTS token_registry (
   jti ${ID} NOT NULL PRIMARY KEY,
   ${TENANT_ID_COLUMN},
-  user_id ${ID},
+  user_id ${USER_ID},
   kind VARCHAR(32),
   expires_at DATETIME
 ) ENGINE=InnoDB ${CHARSET}`,
@@ -353,7 +378,7 @@ const BASE_SCHEMA_SQL = [
   `CREATE TABLE IF NOT EXISTS upload_sessions (
   id ${ID} NOT NULL PRIMARY KEY,
   ${TENANT_ID_COLUMN},
-  owner_id ${ID},
+  owner_id ${USER_ID},
   filename VARCHAR(255) NOT NULL,
   file_size BIGINT NOT NULL,
   mime_type VARCHAR(191),

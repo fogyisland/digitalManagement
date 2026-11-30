@@ -36,24 +36,15 @@ export const identityChecks = [
       assert.deepEqual(status.body.steps, { database: true, admin: true, seed: true },
         'every wizard step must report itself as done');
 
-      // A finished instance closes the wizard: the steps answer 404 even with
-      // the right token, so a stranger cannot re-run the setup.
-      const closed = await rawRequest(ctx.origin, 'POST', '/api/init/seed', {
-        headers: { 'X-Init-Token': 'anything' },
-      });
+      // A finished instance closes the wizard: every step answers 404, so a
+      // stranger cannot re-run the setup.
+      const closed = await rawRequest(ctx.origin, 'POST', '/api/init/seed');
       assert.equal(closed.status, 404, 'a finished instance must close the wizard');
 
-      // And the token gate is real: a database step without the token is
-      // refused before it can write anything. The backend still has its
-      // wizard closed, so the 404 comes first — an uninitialized instance is
-      // the one that tests the 403, and that is `tests/backend/init.test.js`.
-      const unauthenticated = await rawRequest(ctx.origin, 'POST', '/api/init/database', {
+      const alsoClosed = await rawRequest(ctx.origin, 'POST', '/api/init/database', {
         body: { host: '127.0.0.1', port: 1, user: 'nobody', password: 'x', database: 'nope' },
       });
-      assert.ok(
-        unauthenticated.status === 404 || unauthenticated.status === 403,
-        `a wizard step must be closed or guard its token, got ${unauthenticated.status}`,
-      );
+      assert.equal(alsoClosed.status, 404, 'the database step must also be closed');
     },
   },
   {

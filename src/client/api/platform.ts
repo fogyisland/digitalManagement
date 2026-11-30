@@ -1,4 +1,4 @@
-import { apiGet, apiPut } from './client'
+import { apiGet, apiPost, apiPut } from './client'
 import type {
   PlatformAccount,
   PlatformAccountListResponse,
@@ -7,8 +7,12 @@ import type {
   PlatformRequest,
   PlatformRequestListResponse,
   PlatformSettings,
+  PlatformSettingsUpdate,
   PlatformStats,
   PlatformTrafficReport,
+  TenantRegistration,
+  TenantRegistrationListResponse,
+  TenantRegistrationStatus,
 } from '@/types'
 
 /**
@@ -21,6 +25,9 @@ import type {
  *   GET  /platform/audit          -> PlatformAuditListResponse
  *   GET  /platform/requests       -> PlatformRequestListResponse
  *   GET  /platform/traffic        -> PlatformTrafficReport
+ *   GET  /platform/tenant-registrations -> TenantRegistrationListResponse
+ *   POST /platform/tenant-registrations/:id/approve -> TenantRegistration
+ *   POST /platform/tenant-registrations/:id/reject  {reason?} -> TenantRegistration
  *
  * These routes answer for the platform itself — the layer above the tenants —
  * so the backend reserves them for platform administrators.
@@ -109,6 +116,26 @@ export const platformApi = {
         : undefined,
     ),
 
+  /**
+   * `GET /platform/tenant-registrations` — the applications awaiting review.
+   *
+   * Leave `status` out to read every application; pass one of `pending`,
+   * `approved` or `rejected` to narrow the list on the server.
+   */
+  tenantRegistrations: (status?: TenantRegistrationStatus) =>
+    apiGet<TenantRegistrationListResponse>('/platform/tenant-registrations', status ? { status } : undefined),
+
+  /**
+   * `POST /platform/tenant-registrations/:id/approve` — create the tenant and
+   * its administrator account.
+   */
+  approveTenantRegistration: (id: string) =>
+    apiPost<TenantRegistration>(`/platform/tenant-registrations/${id}/approve`),
+
+  /** `POST /platform/tenant-registrations/:id/reject` — with an optional reason. */
+  rejectTenantRegistration: (id: string, reason?: string) =>
+    apiPost<TenantRegistration>(`/platform/tenant-registrations/${id}/reject`, { reason }),
+
   /** `GET /platform/settings` — the instance's own settings. */
   settings: () => apiGet<PlatformSettings>('/platform/settings'),
 
@@ -118,6 +145,6 @@ export const platformApi = {
    * The address and the cross-origin list take effect as soon as this returns;
    * neither needs a restart.
    */
-  saveSettings: (change: { access_domain?: string; cors_origins?: string[] }) =>
+  saveSettings: (change: PlatformSettingsUpdate) =>
     apiPut<PlatformSettings>('/platform/settings', change),
 }

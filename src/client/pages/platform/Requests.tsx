@@ -33,6 +33,22 @@ const STATUS_CLASSES: { value: string; label: string }[] = [
   { value: '5xx', label: '服务端 5xx' },
 ];
 
+/** HTTP methods the log can be narrowed to. */
+const METHODS: { value: string; label: string }[] = [
+  { value: '', label: '全部方法' },
+  { value: 'GET', label: 'GET' },
+  { value: 'POST', label: 'POST' },
+  { value: 'PUT', label: 'PUT' },
+  { value: 'DELETE', label: 'DELETE' },
+];
+
+/** How many slices the traffic curve is cut into. */
+const BUCKETS: { value: number; label: string }[] = [
+  { value: 12, label: '12 段' },
+  { value: 24, label: '24 段' },
+  { value: 48, label: '48 段' },
+];
+
 /**
  * Bytes in the unit a person reads them in.
  */
@@ -238,9 +254,11 @@ function TrafficChart({ buckets }: { buckets: PlatformTrafficBucket[] }): JSX.El
 export default function Requests(): JSX.Element {
   const { message } = App.useApp();
   const [hours, setHours] = useState(24);
+  const [buckets, setBuckets] = useState(24);
   const [tenantId, setTenantId] = useState('');
   const [keyword, setKeyword] = useState('');
   const [statusClass, setStatusClass] = useState('');
+  const [method, setMethod] = useState('');
 
   const [tenants, setTenants] = useState<Tenant[]>([]);
   /**
@@ -264,10 +282,11 @@ export default function Requests(): JSX.Element {
     setLoading(true);
     try {
       const [traffic, log] = await Promise.all([
-        platformApi.traffic({ tenantId: tenantId || undefined, hours }),
+        platformApi.traffic({ tenantId: tenantId || undefined, hours, buckets }),
         platformApi.requests({
           tenantId: tenantId || undefined,
           keyword: keyword || undefined,
+          method: method || undefined,
           statusClass: statusClass || undefined,
           hours,
           limit: DEFAULT_PAGE_SIZE,
@@ -291,7 +310,7 @@ export default function Requests(): JSX.Element {
     } finally {
       setLoading(false);
     }
-  }, [hours, tenantId, keyword, statusClass, page]);
+  }, [hours, buckets, tenantId, keyword, statusClass, method, page]);
 
   useEffect(() => {
     void load();
@@ -353,6 +372,16 @@ export default function Requests(): JSX.Element {
           aria-label="时间窗口"
         />
         <Select
+          value={buckets}
+          onChange={(value) => {
+            setBuckets(value);
+            setPage(1);
+          }}
+          style={{ width: 110 }}
+          options={BUCKETS}
+          aria-label="流量分段数"
+        />
+        <Select
           value={tenantId}
           onChange={(value) => {
             setTenantId(value);
@@ -374,6 +403,16 @@ export default function Requests(): JSX.Element {
           style={{ width: 150 }}
           options={STATUS_CLASSES}
           aria-label="状态"
+        />
+        <Select
+          value={method}
+          onChange={(value) => {
+            setMethod(value);
+            setPage(1);
+          }}
+          style={{ width: 130 }}
+          options={METHODS}
+          aria-label="HTTP 方法"
         />
         <Input
           value={keyword}

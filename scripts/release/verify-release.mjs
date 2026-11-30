@@ -15,9 +15,10 @@
  *                    does a chunk that is *gone* answer 404 rather than the
  *                    shell.
  *
- * The server is started from `up/` itself, so `ROOT_DIR` resolves inside the
- * bundle — which is the whole point: it proves the bundle is self-contained
- * rather than accidentally reading the repository it was cut from.
+ * The server is started from `up/server/` itself, so `ROOT_DIR` resolves
+ * inside the server half — which is the whole point: it proves the bundle is
+ * self-contained rather than accidentally reading the repository it was cut
+ * from. `up/comfyui-node/` is checked as an independent Python package.
  *
  * Usage:
  *   node scripts/release/verify-release.mjs
@@ -33,9 +34,15 @@ import { fileURLToPath } from 'node:url';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(HERE, '..', '..');
 const BUNDLE_DIR = path.join(ROOT_DIR, 'up');
+/** The server half starts from here; ROOT_DIR inside it resolves to server/. */
+const SERVER_DIR = path.join(BUNDLE_DIR, 'server');
+const COMFY_NODE_DIR = path.join(BUNDLE_DIR, 'comfyui-node');
 
 /** The schema the verification run uses. It is dropped when the run ends. */
-const TEST_SCHEMA = `dam_release_verify_${process.pid}`;
+// `dam_contract_*` is the documented throw-away schema pattern the dev MySQL
+// account is granted on; a differently named schema fails on a dev machine
+// for a reason that has nothing to do with the bundle being verified.
+const TEST_SCHEMA = `dam_contract_release_verify_${process.pid}`;
 
 /** Where the verification run keeps its files. */
 const TEST_STORAGE = path.join(
@@ -51,16 +58,31 @@ const TEST_STORAGE = path.join(
  * Node resolves the dependencies through `package.json` + `package-lock.json`.
  */
 const REQUIRED = [
-  'package.json',
-  'package-lock.json',
-  '.env.example',
-  'dist/index.html',
-  'src/server/server.js',
-  'src/server/openapi.yaml',
-  'scripts/create-database.sql',
-  'docs/DEPLOY-NGINX.md',
-  'start.sh',
-  'nginx.conf.example',
+  // The server half.
+  'server/package.json',
+  'server/package-lock.json',
+  'server/.env.example',
+  'server/dist/index.html',
+  'server/src/server/server.js',
+  'server/src/server/openapi.yaml',
+  'server/scripts/create-database.sql',
+  'server/docs/DEPLOY-NGINX.md',
+  'server/start.sh',
+  'server/scripts/build.mjs',
+  'server/src/client/main.tsx',
+  'server/index.html',
+  'server/vite.config.ts',
+  'server/tsconfig.json',
+  'server/tsconfig.node.json',
+  'server/nginx.conf.example',
+  'server/DEPLOY.md',
+  // The ComfyUI half — its own package, not merged into the server bundle.
+  'comfyui-node/README.md',
+  'comfyui-node/pyproject.toml',
+  'comfyui-node/__init__.py',
+  'comfyui-node/dam_node/node.py',
+  'comfyui-node/dam_node/client.py',
+  // The whole-bundle inventory.
   'DEPLOY.md',
   'SHA256SUMS',
   'MANIFEST.txt',
@@ -167,6 +189,32 @@ async function dropSchema(env) {
 }
 
 /**
+ * Stop the child, wait for it to actually release the port, then remove the
+ * throw-away schema and storage. Killing without waiting lets the next run
+ * trip over the old process and leaves a schema behind on the failure path.
+ *
+ * @param {import('node:child_process').ChildProcess} child
+ * @param {Record<string, string>} env the database settings
+ */
+async function stopAndClean(child, env) {
+  child.kill();
+  await new Promise((resolve) => {
+    if (child.exitCode !== null || child.signalCode !== null) {
+      resolve();
+      return;
+    }
+    child.once('exit', resolve);
+    setTimeout(resolve, 3000).unref();
+  });
+  try {
+    await dropSchema({ ...env, DB_NAME: TEST_SCHEMA });
+  } catch (error) {
+    console.warn(`[verify] could not drop ${TEST_SCHEMA}: ${error.message}`);
+  }
+  fs.rmSync(TEST_STORAGE, { recursive: true, force: true });
+}
+
+/**
  * Fetch something and report what came back.
  *
  * @param {string} url the URL
@@ -226,7 +274,7 @@ async function main() {
   );
   const storageDirs = ['originals', 'thumbnails', 'previews', 'temp', 'manifests', 'placeholders'];
   const missingStorage = storageDirs.filter(
-    (dir) => !fs.existsSync(path.join(BUNDLE_DIR, 'storage', dir)),
+    (dir) => !fs.existsSync(path.join(SERVER_DIR, 'storage', dir)),
   );
   check(missingStorage.length === 0, 'the storage skeleton is complete', missingStorage.join(', '));
 
@@ -242,15 +290,26 @@ async function main() {
   // A bundle that advertised a build it cannot perform is a bundle that
   // tells the operator to do something impossible.
   const bundlePackage = JSON.parse(
-    fs.readFileSync(path.join(BUNDLE_DIR, 'package.json'), 'utf8'),
+    fs.readFileSync(path.join(SERVER_DIR, 'package.json'), 'utf8'),
   );
+  const repoPackage = JSON.parse(
+    fs.readFileSync(path.join(ROOT_DIR, 'package.json'), 'utf8'),
+  );
+  // The bundle now carries the frontend source and build config, so a server
+  // can install the toolchain and rebuild there. Check the manifest actually
+  // advertises the same devDependencies as the repository — otherwise
+  // `npm ci` on the server would not reproduce the tested build.
   check(
-    bundlePackage.devDependencies === undefined,
-    'the bundle manifest has no devDependencies (the toolchain is not here)',
+    JSON.stringify(bundlePackage.devDependencies) === JSON.stringify(repoPackage.devDependencies),
+    'the bundle manifest lists the same devDependencies as the repository',
   );
   const bundleScripts = Object.keys(bundlePackage.scripts || {});
   const unusable = bundleScripts.filter(
-    (name) => !['start', 'seed', 'seed:force', 'superadmin', 'tenant:create'].includes(name),
+    (name) =>
+      ![
+        'start', 'seed', 'seed:force', 'superadmin', 'tenant:create',
+        'build', 'build:types', 'build:assets', 'type-check',
+      ].includes(name),
   );
   check(
     unusable.length === 0,
@@ -266,10 +325,7 @@ async function main() {
     'the bundle manifest carries the dependency list',
   );
   // The dependency list has to match the repository's, or the lockfile
-  // would not describe the tree that `npm ci --omit=dev` installs.
-  const repoPackage = JSON.parse(
-    fs.readFileSync(path.join(ROOT_DIR, 'package.json'), 'utf8'),
-  );
+  // would not describe the tree that `npm ci` installs.
   check(
     JSON.stringify(bundlePackage.dependencies) === JSON.stringify(repoPackage.dependencies),
     'the bundle manifest lists the same dependencies as the repository',
@@ -279,18 +335,14 @@ async function main() {
   console.log('=== 3. behaviour ===');
 
   const repoEnv = readRepoEnv();
-  if (!repoEnv.DB_PASSWORD) {
-    console.log('  SKIP  the behaviour run — no DB_PASSWORD in the repository .env');
-    console.log('');
-    report();
-    return;
-  }
-
+  // There is no "skip because no password" path: a release that never booted
+  // cannot be called verified. An empty password is a perfectly valid local
+  // MySQL account — let the health check below decide whether the bundle runs.
   const port = await findFreePort();
   fs.mkdirSync(TEST_STORAGE, { recursive: true });
 
   const child = spawn(process.execPath, ['src/server/server.js'], {
-    cwd: BUNDLE_DIR,
+    cwd: SERVER_DIR,
     env: {
       ...process.env,
       ...repoEnv,
@@ -325,8 +377,7 @@ async function main() {
 
   if (!healthy) {
     check(false, 'the bundle starts and answers /api/health', serverLog.slice(-2000));
-    child.kill();
-    await dropSchema({ ...repoEnv, DB_NAME: TEST_SCHEMA });
+    await stopAndClean(child, repoEnv);
     report();
     return;
   }
@@ -350,7 +401,7 @@ async function main() {
   check(deep.status === 200, 'a deep link answers 200 (not 404)');
   check(deep.type.includes('text/html'), 'a deep link answers with the shell');
 
-  const assetsDir = path.join(BUNDLE_DIR, 'dist', 'assets');
+  const assetsDir = path.join(SERVER_DIR, 'dist', 'assets');
   const chunkName = fs.existsSync(assetsDir)
     ? fs.readdirSync(assetsDir).find((name) => name.endsWith('.js'))
     : null;
@@ -402,9 +453,7 @@ async function main() {
     `content-type: ${unauth.type}`,
   );
 
-  child.kill();
-  await dropSchema({ ...repoEnv, DB_NAME: TEST_SCHEMA });
-  fs.rmSync(TEST_STORAGE, { recursive: true, force: true });
+  await stopAndClean(child, repoEnv);
 
   report();
 }

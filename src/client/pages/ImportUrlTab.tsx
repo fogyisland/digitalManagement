@@ -21,7 +21,7 @@ import {
 import { LinkOutlined } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
 import { importUrlByUrl } from '@/api/assets';
-import { useTenantWrite } from '@/hooks/useTenantWrite';
+import { useRoleWrite } from '@/hooks/useRoleWrite';
 import { Hint, Panel } from '@/components/ui';
 import { ACCEPTED_TYPES_TEXT } from '@/constants/uploadTypes';
 import { tokens } from '@/theme/tokens';
@@ -45,7 +45,7 @@ export default function ImportUrlTab(): JSX.Element {
   const navigate = useNavigate();
   const { message } = App.useApp();
   // 平台管理员没选租户时，资产没有落点——后端会拒（`TENANT_REQUIRED`）。
-  const { canWrite, hint } = useTenantWrite();
+  const { canWrite, hint } = useRoleWrite();
   const [form] = Form.useForm<FormValues>();
   const [submitting, setSubmitting] = useState<boolean>(false);
 
@@ -63,7 +63,7 @@ export default function ImportUrlTab(): JSX.Element {
         source_tool: values.source_tool ?? 'manual',
       });
       message.success(`已导入「${asset.title || asset.original_name}」`);
-      navigate('/library');
+      navigate('/app/library');
     } catch (e: unknown) {
       message.error(describeError(e, 'URL 导入失败'));
     } finally {

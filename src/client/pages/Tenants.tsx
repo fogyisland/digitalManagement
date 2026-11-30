@@ -33,6 +33,8 @@ import {
   Typography,
 } from 'antd';
 import {
+  CheckOutlined,
+  CloseOutlined,
   DeleteOutlined,
   EditOutlined,
   PauseCircleOutlined,
@@ -40,9 +42,15 @@ import {
   PlusOutlined,
 } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
+import { platformApi } from '@/api/platform';
 import { tenantsApi } from '@/api/tenants';
 import { useAuthStore } from '@/stores/authStore';
-import type { Tenant, TenantInput } from '@/types';
+import type {
+  Tenant,
+  TenantInput,
+  TenantRegistration,
+  TenantRegistrationStatus,
+} from '@/types';
 import { FormModal, PageHeader, Panel, Pill, StateBlock } from '@/components/ui';
 import { tokens } from '@/theme/tokens';
 import { formatDate } from '@/utils/format';
@@ -67,6 +75,14 @@ const STATUS_OPTIONS: { value: 'active' | 'suspended'; label: string }[] = [
   { value: 'suspended', label: '停用' },
 ];
 
+/** Which applications the review queue shows. */
+const REGISTRATION_STATUS_OPTIONS: { value: TenantRegistrationStatus | ''; label: string }[] = [
+  { value: '', label: '全部' },
+  { value: 'pending', label: '待审批' },
+  { value: 'approved', label: '已批准' },
+  { value: 'rejected', label: '已拒绝' },
+];
+
 export default function Tenants(): JSX.Element {
   const { message } = App.useApp();
   const navigate = useNavigate();
@@ -75,6 +91,13 @@ export default function Tenants(): JSX.Element {
   const [tenants, setTenants] = useState<Tenant[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<Error | undefined>();
+
+  const [registrations, setRegistrations] = useState<TenantRegistration[]>([]);
+  const [registrationStatus, setRegistrationStatus] = useState<TenantRegistrationStatus | ''>('');
+  const [registrationLoading, setRegistrationLoading] = useState(false);
+  const [registrationError, setRegistrationError] = useState<Error | undefined>();
+  const [rejecting, setRejecting] = useState<TenantRegistration | null>(null);
+  const [rejectReason, setRejectReason] = useState('');
 
   const [createOpen, setCreateOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
@@ -99,9 +122,64 @@ export default function Tenants(): JSX.Element {
     }
   }, []);
 
+  const loadRegistrations = useCallback(async (): Promise<void> => {
+    setRegistrationLoading(true);
+    try {
+      const response = await platformApi.tenantRegistrations(registrationStatus || undefined);
+      setRegistrations(response.items);
+      setRegistrationError(undefined);
+    } catch (e: unknown) {
+      setRegistrationError(toError(e, '加载注册申请失败'));
+      setRegistrations([]);
+    } finally {
+      setRegistrationLoading(false);
+    }
+  }, [registrationStatus]);
+
   useEffect(() => {
     void load();
-  }, [load]);
+    void loadRegistrations();
+  }, [load, loadRegistrations]);
+
+  /** A decision changes both lists: the application leaves the queue and a
+   *  new tenant may have appeared on the platform. */
+  const reloadAfterDecision = useCallback(async (): Promise<void> => {
+    try {
+      await Promise.all([loadRegistrations(), load()]);
+    } catch (e: unknown) {
+      message.error(describeError(e, '刷新列表失败'));
+    }
+  }, [loadRegistrations, load, message]);
+
+  const onApproveRegistration = async (registration: TenantRegistration): Promise<void> => {
+    try {
+      await platformApi.approveTenantRegistration(registration.id);
+    } catch (e: unknown) {
+      message.error(describeError(e, '批准注册申请失败'));
+      return;
+    }
+    message.success(`已批准「${registration.name}」的注册申请，租户已创建`);
+    void reloadAfterDecision();
+  };
+
+  const openReject = (registration: TenantRegistration): void => {
+    setRejecting(registration);
+    setRejectReason('');
+  };
+
+  const onRejectRegistration = async (): Promise<void> => {
+    if (!rejecting) return;
+    try {
+      await platformApi.rejectTenantRegistration(rejecting.id, rejectReason.trim() || undefined);
+    } catch (e: unknown) {
+      message.error(describeError(e, '拒绝注册申请失败'));
+      return;
+    }
+    message.success(`已拒绝「${rejecting.name}」的注册申请`);
+    setRejecting(null);
+    setRejectReason('');
+    void reloadAfterDecision();
+  };
 
   const onCreate = async (values: CreateTenantValues): Promise<void> => {
     let created: Tenant;
@@ -177,7 +255,7 @@ export default function Tenants(): JSX.Element {
       <Panel>
         <Text style={{ color: tokens.color.text }}>当前账号没有管理租户的权限。</Text>
         <div style={{ marginTop: tokens.space[3] }}>
-          <Button onClick={() => navigate('/')}>返回首页</Button>
+          <Button onClick={() => navigate('/app')}>返回首页</Button>
         </div>
       </Panel>
     );
@@ -194,6 +272,162 @@ export default function Tenants(): JSX.Element {
           </Button>
         }
       />
+
+      <Panel title="注册申请">
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'flex-end',
+            marginBottom: tokens.space[3],
+          }}
+        >
+          <Select<TenantRegistrationStatus | ''>
+            value={registrationStatus}
+            onChange={(value) => setRegistrationStatus(value)}
+            style={{ width: 140 }}
+            options={REGISTRATION_STATUS_OPTIONS}
+            aria-label="注册申请状态"
+          />
+        </div>
+        {registrationError && !registrationLoading ? (
+          <StateBlock
+            status="error"
+            title="注册申请加载失败"
+            error={registrationError}
+            errorFallback="无法加载注册申请"
+            onRetry={() => void loadRegistrations()}
+          />
+        ) : (
+          <Table<TenantRegistration>
+            rowKey="id"
+            dataSource={registrations}
+            loading={registrationLoading}
+            scroll={{ x: 860 }}
+            locale={{ emptyText: '没有符合条件的注册申请' }}
+            columns={[
+              {
+                title: '名称',
+                dataIndex: 'name',
+                render: (value: string) => (
+                  <span style={{ color: tokens.color.text, fontWeight: tokens.fontWeight.medium }}>
+                    {value}
+                  </span>
+                ),
+              },
+              {
+                title: 'slug',
+                dataIndex: 'slug',
+                width: 140,
+                render: (value: string) => (
+                  <span style={{ fontFamily: tokens.font.mono, fontSize: tokens.fontSize.sm }}>
+                    {value}
+                  </span>
+                ),
+              },
+              {
+                title: '申请人',
+                dataIndex: 'admin_username',
+                width: 220,
+                render: (value: string, item: TenantRegistration) => (
+                  <div style={{ display: 'flex', flexDirection: 'column' }}>
+                    <span style={{ color: tokens.color.text }}>{value}</span>
+                    <span
+                      style={{ fontFamily: tokens.font.mono, fontSize: tokens.fontSize.sm, color: tokens.color.textMuted }}
+                    >
+                      {item.admin_email}
+                    </span>
+                  </div>
+                ),
+              },
+              {
+                title: '提交时间',
+                dataIndex: 'created_at',
+                width: 160,
+                render: (value: string) => (
+                  <span style={{ fontFamily: tokens.font.mono, fontSize: tokens.fontSize.sm, color: tokens.color.text }}>
+                    {formatDate(value)}
+                  </span>
+                ),
+              },
+              {
+                title: '状态',
+                dataIndex: 'status',
+                width: 170,
+                render: (_: TenantRegistrationStatus, item: TenantRegistration) => (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                    <Pill
+                      value={
+                        item.status === 'approved'
+                          ? '已批准'
+                          : item.status === 'rejected'
+                            ? '已拒绝'
+                            : '待审批'
+                      }
+                      tone={
+                        item.status === 'approved'
+                          ? 'success'
+                          : item.status === 'rejected'
+                            ? 'danger'
+                            : 'info'
+                      }
+                    />
+                    {item.status === 'rejected' && item.reject_reason ? (
+                      <Text
+                        style={{ color: tokens.color.textMuted, fontSize: tokens.fontSize.xs }}
+                        title={item.reject_reason}
+                      >
+                        {item.reject_reason}
+                      </Text>
+                    ) : null}
+                    {item.status === 'approved' && item.tenant_id ? (
+                      <Text
+                        style={{
+                          color: tokens.color.textMuted,
+                          fontSize: tokens.fontSize.xs,
+                          fontFamily: tokens.font.mono,
+                        }}
+                      >
+                        {`租户 ${item.tenant_id}`}
+                      </Text>
+                    ) : null}
+                  </div>
+                ),
+              },
+              {
+                title: '操作',
+                width: 160,
+                render: (_: unknown, registration: TenantRegistration) =>
+                  registration.status === 'pending' ? (
+                    <Space size={4}>
+                      <Button
+                        size="small"
+                        type="primary"
+                        icon={<CheckOutlined />}
+                        aria-label={`批准注册申请 ${registration.name}`}
+                        onClick={() => void onApproveRegistration(registration)}
+                      >
+                        批准
+                      </Button>
+                      <Button
+                        size="small"
+                        danger
+                        icon={<CloseOutlined />}
+                        aria-label={`拒绝注册申请 ${registration.name}`}
+                        onClick={() => openReject(registration)}
+                      >
+                        拒绝
+                      </Button>
+                    </Space>
+                  ) : (
+                    <Text style={{ color: tokens.color.textMuted, fontSize: tokens.fontSize.sm }}>
+                      {registration.reviewed_at ? formatDate(registration.reviewed_at) : '—'}
+                    </Text>
+                  ),
+              },
+            ]}
+          />
+        )}
+      </Panel>
 
       <Panel flush>
         {error && !loading ? (
@@ -397,6 +631,33 @@ export default function Tenants(): JSX.Element {
             placeholder={`输入 ${removing?.id ?? ''} 以确认`}
             value={removeInput}
             onChange={(event) => setRemoveInput(event.target.value)}
+          />
+        </div>
+      </Modal>
+
+      <Modal
+        title={rejecting ? `拒绝注册申请 · ${rejecting.name}` : '拒绝注册申请'}
+        open={Boolean(rejecting)}
+        okText="确认拒绝"
+        cancelText="取消"
+        okButtonProps={{ danger: true }}
+        onCancel={() => {
+          setRejecting(null);
+          setRejectReason('');
+        }}
+        onOk={() => void onRejectRegistration()}
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: tokens.space[3] }}>
+          <Text style={{ color: tokens.color.textMuted, fontSize: tokens.fontSize.sm }}>
+            可以填写拒绝原因，申请人会在审批结果里看到。留空也可以拒绝。
+          </Text>
+          <Input.TextArea
+            aria-label="拒绝原因"
+            placeholder="例如：请补充企业邮箱后重新提交"
+            autoSize={{ minRows: 3, maxRows: 6 }}
+            maxLength={500}
+            value={rejectReason}
+            onChange={(event) => setRejectReason(event.target.value)}
           />
         </div>
       </Modal>

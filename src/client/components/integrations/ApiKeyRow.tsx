@@ -32,13 +32,16 @@ export interface ApiKeyRowProps {
 }
 
 /**
- * Scope → pill tone. `read` / `upload` are the everyday capabilities,
- * `admin` is privileged, everything else stays neutral.
+ * Scope → pill tone. The vocabulary is the backend's — `read`, `upload`,
+ * `write`, `delete`, `*` — so the privileged scopes are the ones coloured as
+ * dangerous, not a scope no key can ever carry.
  */
 const SCOPE_TONES: Record<string, PillTone> = {
   read: 'accent',
   upload: 'success',
-  admin: 'danger',
+  write: 'accent',
+  delete: 'danger',
+  '*': 'danger',
 };
 
 function scopeTone(scope: ApiKeyScope): PillTone {

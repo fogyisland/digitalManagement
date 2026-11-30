@@ -233,6 +233,18 @@ async function updateAsset(db, scope, asset, body) {
   ) {
     throw Object.assign(new Error(`Unsupported status: ${status}`), { status: 400 });
   }
+  // A trashed asset may only come back through the restore route. That route
+  // is admin-only and does the whole job: clears `deleted_at`, recounts tag
+  // usage and emits `asset.restored`. Letting an editor set `status: 'ready'`
+  // here would resurrect the row without any of those side effects — and the
+  // same hole exists through the MCP `update_asset` tool, which calls this
+  // function too.
+  if (asset.status === 'deleted' && status !== undefined && status !== null) {
+    throw Object.assign(
+      new Error('A trashed asset must be restored through the restore endpoint'),
+      { status: 400, code: 'USE_RESTORE_ENDPOINT' },
+    );
+  }
   await db
     .prepare(
       `UPDATE assets SET title = COALESCE(?, title), description = ?, category_id = ?, status = COALESCE(?, status),

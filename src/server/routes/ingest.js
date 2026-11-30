@@ -80,13 +80,16 @@ async function auditIngest(db, req, entry) {
   const key = req.apiKey;
   await writeAudit(db, {
     tenantId: scope ? scope.tenantId : '*',
-    userId: key ? key.id : null,
+    // A key is not an account: `user_id` is an integer user number now, so
+    // the key is identified in the details instead.
+    userId: null,
     ip: req.ip,
     ...entry,
     details: {
       ...(entry.details || {}),
       source: 'ingest',
       api_key: key ? key.name : null,
+      api_key_id: key ? key.id : null,
     },
   });
 }

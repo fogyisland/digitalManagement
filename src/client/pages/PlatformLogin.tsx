@@ -112,7 +112,7 @@ export default function PlatformLogin(): JSX.Element {
               alignItems: 'center',
               justifyContent: 'center',
               fontWeight: tokens.fontWeight.bold,
-              color: tokens.color.bg,
+              color: tokens.color.onAccent,
               fontSize: 18,
             }}
           >

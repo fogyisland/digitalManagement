@@ -49,6 +49,12 @@ const bcrypt = require('bcryptjs');
 const dotenv = require('dotenv');
 
 const { fixtureSchema } = require('./fixture-schema');
+const { createDb, createPool } = require('../../src/server/lib/db');
+const {
+  issueMcpToken,
+  decideMcpToken,
+  revealMcpToken,
+} = require('../../src/server/lib/mcp-tokens');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const SERVER = path.join(ROOT, 'src', 'server', 'server.js');
@@ -56,7 +62,7 @@ const SERVER = path.join(ROOT, 'src', 'server', 'server.js');
 dotenv.config({ path: path.join(ROOT, '.env') });
 
 const DB_HOST = process.env.DB_HOST || '127.0.0.1';
-const DB_PORT = parseInt(process.env.DB_PORT || '3307', 10);
+const DB_PORT = parseInt(process.env.DB_PORT || '3306', 10);
 const DB_USER = process.env.DB_USER || 'dam';
 const DB_PASSWORD = process.env.DB_PASSWORD || '';
 
@@ -73,6 +79,7 @@ let tmpRoot = null;
 let child = null;
 let port = null;
 let db = null;
+let control = null;
 let rpcId = 0;
 
 /**
@@ -345,16 +352,31 @@ async function main() {
         'active',
       ]);
     }
+    const userIds = {};
+    let nextUserId = 1;
     for (const [username, role] of [
       ['org-viewer', 'viewer'],
       ['org-editor', 'editor'],
       ['org-admin', 'admin'],
     ]) {
+      const userId = nextUserId;
+      nextUserId += 1;
+      userIds[username] = userId;
       await db.query(
         'INSERT INTO users (id, tenant_id, username, email, password_hash, role) VALUES (?, ?, ?, ?, ?, ?)',
-        [`u-${username}`, 'org-a', username, `${username}@dam.local`, password, role],
+        [userId, 'org-a', username, `${username}@dam.local`, password, role],
       );
     }
+    const approverId = userIds['org-admin'];
+    control = createDb(
+      createPool({
+        dbHost: DB_HOST,
+        dbPort: DB_PORT,
+        dbUser: DB_USER,
+        dbPassword: DB_PASSWORD,
+        dbName: SCHEMA,
+      }),
+    );
 
     // An asset with a workflow, so the workflow read has something to read.
     // The workflow is the ComfyUI document that produced the asset — it is
@@ -441,44 +463,50 @@ async function main() {
 
     // --- the tokens --------------------------------------------------------
     //
-    // A viewer's token is minted against the database, because the HTTP door
-    // that issues one carries the editor-level gate — a viewer may not sign a
-    // credential for itself. What this suite is about is the MCP layer's
-    // behaviour, and that behaviour is the same whoever issued the token.
+    // Tokens are minted against the database and then approved before use.
+    // What this suite is about is the MCP layer's behaviour, and that
+    // behaviour is the same whoever issued the token.
     const viewerToken = await mintTokenFor('org-viewer');
     const editorToken = await mintTokenFor('org-editor');
     const adminToken = await mintTokenFor('org-admin');
 
     /**
-     * Mint an MCP token for an account.
+     * Apply for an MCP token, approve the application, and reveal the clear
+     * token. The approval is exercised directly against this suite's handle;
+     * the reveal is the owner's, through the library.
      *
      * @param {string} username
      * @returns {Promise<string>}
      */
     async function mintTokenFor(username) {
-      const { createDb, createPool } = require('../../src/server/lib/db');
-      const { issueMcpToken } = require('../../src/server/lib/mcp-tokens');
-      const pool = createPool({
-        dbHost: DB_HOST,
-        dbPort: DB_PORT,
-        dbUser: DB_USER,
-        dbPassword: DB_PASSWORD,
-        dbName: SCHEMA,
+      const rows = await control.query(
+        'SELECT id, tenant_id, username, role FROM users WHERE username = ?',
+        [username],
+      );
+      const user = rows[0];
+      assert.ok(user, `${username} must exist in the database`);
+      const created = await issueMcpToken(control, user, {
+        name: `${username} 的 MCP 接入`,
       });
-      const connection = createDb(pool);
-      try {
-        const rows = await connection.query(
-          'SELECT id, tenant_id, username, role FROM users WHERE username = ?',
-          [username],
-        );
-        const created = await issueMcpToken(connection, rows[0], {
-          name: `${username} 的 MCP 接入`,
-        });
-        assert.ok(created.token, 'the issued token must be shown once');
-        return created.token;
-      } finally {
-        await pool.end();
-      }
+      const approved = await decideMcpToken(
+        control,
+        created.id,
+        { id: approverId },
+        { action: 'approve' },
+      );
+      assert.ok(
+        approved && approved.status === 'approved',
+        `${username}'s application must be approved before the token works`,
+      );
+      const revealed = await revealMcpToken(
+        control,
+        created.id,
+        { id: user.id },
+        { tenantId: user.tenant_id, isSuperadmin: false },
+        user.role === 'admin',
+      );
+      assert.ok(revealed && revealed.token, `${username}'s approved token must be revealed`);
+      return revealed.token;
     }
 
     // --- the tool set follows the scope -------------------------------------
@@ -881,6 +909,7 @@ async function main() {
       child.kill();
       child = null;
     }
+    if (control) await control.pool.end();
     if (db) {
       await db.end();
       db = null;

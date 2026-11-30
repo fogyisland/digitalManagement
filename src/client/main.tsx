@@ -5,28 +5,26 @@ import zhCN from 'antd/locale/zh_CN'
 import { RouterProvider } from 'react-router-dom'
 
 import { router } from './router'
-import { damTheme } from './theme/antd-theme'
+import { buildDamTheme } from './theme/antd-theme'
 import { bootstrapAuth } from './stores/authStore'
+import { syncTheme, useThemeStore } from './stores/themeStore'
 import { initApi } from './pages/init/initApi'
 import './styles/global.css'
 
 /**
- * Send an unconfigured installation to the wizard.
+ * Send the *application* to the wizard when the instance is not set up yet.
  *
- * A backend that has never been set up has no database and no credentials, so
- * the application has nothing to show — `/` would answer 401 on every call
- * and the operator would see a login page that cannot work. Asking the status
- * endpoint first is what turns "broken" into "not set up yet".
- *
- * The check is skipped on `/init` itself, so the wizard is reachable without
- * a round trip, and a failure of the check (an unreachable backend, a proxy
- * that does not forward `/api`) leaves the current route alone rather than
- * bouncing the operator to a wizard that cannot reach anything either.
+ * The public pages own `/`, `/about`, the two login doors and the registration
+ * form: they must be viewable before any account exists, including the
+ * landing page an operator reads to decide whether to deploy this thing. Only
+ * `/app` needs a configured backend, so that is the only subtree this check
+ * may redirect. A failure of the status probe leaves the current route alone
+ * rather than bouncing to a wizard that cannot reach anything either.
  *
  * @returns {Promise<void>}
  */
 async function redirectToWizardIfNeeded(): Promise<void> {
-  if (window.location.pathname.startsWith('/init')) return
+  if (!window.location.pathname.startsWith('/app')) return
   try {
     const status = await initApi.status()
     if (!status.initialized) {
@@ -37,13 +35,27 @@ async function redirectToWizardIfNeeded(): Promise<void> {
   }
 }
 
-ReactDOM.createRoot(document.getElementById('root')!).render(
-  <React.StrictMode>
-    <ConfigProvider locale={zhCN} theme={damTheme}>
+// Apply the persisted palette before the first paint so the light theme never
+// flashes dark while React boots.
+syncTheme(useThemeStore.getState().mode)
+
+function AppRoot(): React.JSX.Element {
+  const mode = useThemeStore((s) => s.mode)
+  return (
+    <ConfigProvider locale={zhCN} theme={buildDamTheme(mode)}>
       <AntdApp>
-        <RouterProvider router={router} />
+        {/* Remount the route tree on a palette change. The router instance is
+            stable, so without this key React Router keeps the already-rendered
+            elements — whose inline styles were computed from the old tokens. */}
+        <RouterProvider key={mode} router={router} />
       </AntdApp>
     </ConfigProvider>
+  )
+}
+
+ReactDOM.createRoot(document.getElementById('root')!).render(
+  <React.StrictMode>
+    <AppRoot />
   </React.StrictMode>,
 )
 

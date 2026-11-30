@@ -24,6 +24,14 @@ const SETTINGS_ID = 'platform';
 const DEFAULT_SETTINGS = {
   access_domain: '',
   cors_origins: [],
+  platform_name: '数字资产管理系统',
+  smtp_host: '',
+  smtp_port: 587,
+  smtp_secure: false,
+  smtp_user: '',
+  smtp_password_set: false,
+  smtp_from: '',
+  admin_emails: [],
   updated_at: null,
 };
 
@@ -103,6 +111,29 @@ function normalizeCorsOrigins(value) {
 }
 
 /**
+ * Clean up a list of notification addresses.
+ *
+ * @param {unknown} value a list, or a comma-separated string
+ * @returns {string[]}
+ */
+function normalizeEmails(value) {
+  const list = Array.isArray(value)
+    ? value
+    : String(value ?? '')
+        .split(',')
+        .map((part) => part.trim());
+  const seen = new Set();
+  const result = [];
+  for (const entry of list) {
+    const email = String(entry).trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || seen.has(email)) continue;
+    seen.add(email);
+    result.push(email);
+  }
+  return result;
+}
+
+/**
  * Refuse a setting that cannot work, and say why.
  *
  * A domain that is not a URL would be pasted into every link the instance
@@ -148,15 +179,26 @@ async function readSettings(db) {
   // tenant-lint: allow the platform settings belong to the platform, not to a tenant
   const row = await db
     .prepare(
-      `SELECT access_domain, cors_origins, updated_at
+      `SELECT access_domain, cors_origins, platform_name, smtp_host, smtp_port,
+              smtp_secure, smtp_user, smtp_password, smtp_from, admin_emails, updated_at
          FROM platform_settings
         WHERE id = ?`,
     )
     .get(SETTINGS_ID);
   if (!row) return { ...DEFAULT_SETTINGS };
+  const platformName = String(row.platform_name || '').trim() || DEFAULT_SETTINGS.platform_name;
   return {
     access_domain: normalizeAccessDomain(row.access_domain),
     cors_origins: normalizeCorsOrigins(parseOrigins(row.cors_origins)),
+    platform_name: platformName,
+    smtp_host: String(row.smtp_host || ''),
+    smtp_port: Number(row.smtp_port || 587),
+    smtp_secure: Boolean(row.smtp_secure),
+    smtp_user: String(row.smtp_user || ''),
+    // Never send the stored secret back to a browser: its presence is enough.
+    smtp_password_set: Boolean(String(row.smtp_password || '')),
+    smtp_from: String(row.smtp_from || ''),
+    admin_emails: normalizeEmails(parseOrigins(row.admin_emails)),
     updated_at: row.updated_at ?? null,
   };
 }
@@ -206,9 +248,12 @@ function hasField(input, field) {
  * but empty is a decision — "no address", "no other origin".
  *
  * @param {object} db
- * @param {{access_domain?: string, cors_origins?: string[]|string}} input
- * @param {{userId?: string}} [meta] who changed them
- * @returns {Promise<{access_domain: string, cors_origins: string[], updated_at: string|null}>}
+ * @param {{access_domain?: string, cors_origins?: string[]|string,
+ *          platform_name?: string, smtp_host?: string, smtp_port?: number,
+ *          smtp_secure?: boolean, smtp_user?: string, smtp_password?: string,
+ *          smtp_from?: string, admin_emails?: string[]|string}} input
+ * @param {{userId?: number}} [meta] who changed them
+ * @returns {Promise<object>} the saved settings, with the SMTP password masked
  * @throws {Error & {status: number, code: string}} 400 when a value is not usable
  */
 async function saveSettings(db, input = {}, meta = {}) {
@@ -220,17 +265,71 @@ async function saveSettings(db, input = {}, meta = {}) {
   const origins = hasField(input, 'cors_origins')
     ? normalizeCorsOrigins(input.cors_origins)
     : current.cors_origins;
+  const platformName = hasField(input, 'platform_name')
+    ? String(input.platform_name || '').trim() || DEFAULT_SETTINGS.platform_name
+    : current.platform_name;
+  const smtpHost = hasField(input, 'smtp_host')
+    ? String(input.smtp_host || '').trim()
+    : current.smtp_host;
+  const smtpPort = hasField(input, 'smtp_port')
+    ? Math.min(65535, Math.max(1, Number(input.smtp_port) || 587))
+    : current.smtp_port;
+  const smtpSecure = hasField(input, 'smtp_secure')
+    ? Boolean(input.smtp_secure)
+    : current.smtp_secure;
+  const smtpUser = hasField(input, 'smtp_user')
+    ? String(input.smtp_user || '').trim()
+    : current.smtp_user;
+  const smtpFrom = hasField(input, 'smtp_from')
+    ? String(input.smtp_from || '').trim()
+    : current.smtp_from;
+  const adminEmails = hasField(input, 'admin_emails')
+    ? normalizeEmails(input.admin_emails)
+    : current.admin_emails;
+
+  // The password is write-only. An omitted field keeps what is stored; an
+  // explicitly empty value clears it. Reading the stored value here never
+  // exposes it through `readSettings`.
+  // tenant-lint: allow the platform settings belong to the platform, not to a tenant
+  const stored = await db
+    .prepare('SELECT smtp_password FROM platform_settings WHERE id = ?')
+    .get(SETTINGS_ID);
+  let smtpPassword = String((stored && stored.smtp_password) || '');
+  if (hasField(input, 'smtp_password')) smtpPassword = String(input.smtp_password || '');
 
   await db
     .prepare(
-      `INSERT INTO platform_settings (id, access_domain, cors_origins, updated_by)
-            VALUES (?, ?, ?, ?)
+      `INSERT INTO platform_settings
+         (id, access_domain, cors_origins, platform_name, smtp_host, smtp_port,
+          smtp_secure, smtp_user, smtp_password, smtp_from, admin_emails, updated_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON DUPLICATE KEY UPDATE
-            access_domain = VALUES(access_domain),
-            cors_origins  = VALUES(cors_origins),
-            updated_by    = VALUES(updated_by)`,
+         access_domain = VALUES(access_domain),
+         cors_origins  = VALUES(cors_origins),
+         platform_name = VALUES(platform_name),
+         smtp_host     = VALUES(smtp_host),
+         smtp_port     = VALUES(smtp_port),
+         smtp_secure   = VALUES(smtp_secure),
+         smtp_user     = VALUES(smtp_user),
+         smtp_password = VALUES(smtp_password),
+         smtp_from     = VALUES(smtp_from),
+         admin_emails  = VALUES(admin_emails),
+         updated_by    = VALUES(updated_by)`,
     )
-    .run(SETTINGS_ID, domain, JSON.stringify(origins), meta.userId ?? null);
+    .run(
+      SETTINGS_ID,
+      domain,
+      JSON.stringify(origins),
+      platformName,
+      smtpHost,
+      smtpPort,
+      smtpSecure ? 1 : 0,
+      smtpUser,
+      smtpPassword,
+      smtpFrom,
+      JSON.stringify(adminEmails),
+      meta.userId ?? null,
+    );
 
   const saved = await readSettings(db);
   // The CORS check reads the settings from memory, so the cache has to follow
@@ -296,11 +395,39 @@ function absoluteUrl(pathname, settings = cache) {
   return path.startsWith('/') ? `${domain}${path}` : `${domain}/${path}`;
 }
 
+/**
+ * The raw SMTP settings for the mailer. This is server-side only: unlike
+ * `readSettings`, it returns the password, which must never reach a browser.
+ *
+ * @param {object} db
+ * @returns {Promise<{host: string, port: number, secure: boolean, user: string,
+ *                   password: string, from: string, platformName: string,
+ *                   adminEmails: string[]}>}
+ */
+async function mailSettings(db) {
+  const settings = await readSettings(db);
+  // tenant-lint: allow the platform settings belong to the platform, not to a tenant
+  const row = await db
+    .prepare('SELECT smtp_password FROM platform_settings WHERE id = ?')
+    .get(SETTINGS_ID);
+  return {
+    host: settings.smtp_host,
+    port: settings.smtp_port,
+    secure: settings.smtp_secure,
+    user: settings.smtp_user,
+    password: String((row && row.smtp_password) || ''),
+    from: settings.smtp_from,
+    platformName: settings.platform_name,
+    adminEmails: settings.admin_emails,
+  };
+}
+
 module.exports = {
   SETTINGS_ID,
   DEFAULT_SETTINGS,
   currentSettings,
   readSettings,
+  mailSettings,
   saveSettings,
   refreshSettings,
   allowedOrigins,

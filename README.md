@@ -80,7 +80,7 @@ node src/server/server.js
 > node 做子进程，停掉外层 shell 时 node 会被留下，继续占着 8000 端口，
 > 下一次启动就撞上 `EADDRINUSE`。直接跑 node，进程的 PID 就是 node 自己的。
 
-打开浏览器：**http://localhost:8000**
+打开浏览器：**http://localhost:8000**（公开落地页）；登录后的应用位于 **`/app`**。
 
 ### 停下来
 
@@ -105,10 +105,11 @@ curl -X POST http://localhost:8000/api/health/shutdown \
 一台空机器（全新数据库、没有 `.env`）不需要手写任何配置：
 
 1. `npm install && npm run build && node src/server/server.js`
-2. 后端启动时会在控制台打印一行 `X-Init-Token`，复制它
-3. 浏览器打开 `http://localhost:8000/init`，粘贴令牌
-4. 依次完成三页：**数据库 → 平台管理员 → 写入配置**
-5. 第三页确认写入后，服务**热加载**新配置——不重启，直接「完成并进入系统」
+2. 浏览器打开 `http://localhost:8000/init`
+3. 依次完成三页：**数据库 → 平台管理员 → 写入配置**
+4. 第三页确认写入后，服务**热加载**新配置——不重启，直接「完成并进入系统」
+
+初始化是普通的三页向导，不需要从控制台复制令牌。它只在实例尚未初始化时开放，写入完成即自动关闭。**部署时请先不要让公网访问初始化端口**，等向导走完再放开。
 
 向导会自己生成 JWT 密钥并写入 `.env`，并创建**一个平台管理员账号**。
 
@@ -126,11 +127,10 @@ API Key 不在向导里发放：进入系统后在「集成」页按外部系统
 >
 > ```
 > Accounts: none yet — this instance has no administrator
-> [init] open http://localhost:8000/init and use this token:
-> [init]   3f9a…c21e
+> [init] open http://localhost:8000/init to set it up
 > ```
 >
-> 照着开向导、贴上令牌，走一遍「平台管理员」那一步即可——密码你自己定，全程不需要重启。
+> 照着开向导、走一遍「平台管理员」那一步即可——密码你自己定，全程不需要重启。
 
 服务启动时会在控制台列出**实际存在**的账号（租户、用户名、角色）；没有账号时，上面那段话就是给你的入口。
 
@@ -144,7 +144,7 @@ API Key 不在向导里发放：进入系统后在「集成」页按外部系统
 
 | | 入口 | 谁进得来 | 进去之后 |
 |---|---|---|---|
-| **租户门** | `/login`（首页） | 该租户的账号 | 落在那个租户里，只管那个租户 |
+| **租户门** | `/login`（落地页可进入） | 该租户的账号 | 落在 `/app` 里，只管那个租户 |
 | **平台门** | `/platform/login`（登录页底部那个链接） | 只有平台管理员 | 落在平台层：管租户、签发自己的 MCP 令牌 |
 
 登录页先选租户再登凭据——租户清单是公开的（`GET /api/v1/auth/tenants`），只有 id、名称和状态，租户里有什么在登录之前不关别人的事。选中的租户就是这次会话的范围：顶部的租户选择器会跟着它走。
@@ -153,17 +153,17 @@ API Key 不在向导里发放：进入系统后在「集成」页按外部系统
 
 #### 平台层做什么
 
-平台管理员在平台控制台（`/platform`，侧边栏「系统 → 租户管理」进去）里。平台层自己是一个**独立外壳**：不套应用的主界面，也没有租户作用域，它回答的是「整个平台现在是什么样」。控制台有六个页签：
+平台管理员在平台控制台（`/platform`，侧边栏「系统 → 租户管理」进去）里。平台层自己是一个**独立外壳**：不套应用的主界面，也没有租户作用域，它回答的是「整个平台现在是什么样」。控制台有七个页签：
 
 | 页签 | 做什么 |
 |---|---|
 | **总览** | 跨租户统计：租户数、账号数、资产数、存储占用、分类/标签数，以及最近 24 小时的请求数与进出流量 |
-| **租户** | 新建租户、改名改 slug、停用、删除 |
+| **租户** | 新建租户、改名改 slug、停用、删除；审阅租户自助注册申请（批准 / 驳回） |
 | **账号** | 跨租户的账号目录；搜索、按角色/状态筛；改角色、改归属租户、启停 |
 | **审计** | 平台层做过的动作流水：谁、何时、对谁、做了什么 |
 | **调用日志** | 整个平台的进出流量：谁在什么时候调了哪个接口、进来多少字节、出去多少字节 |
 | **MCP 令牌** | 签发 / 吊销平台层自己的 MCP 令牌 |
-| **设置** | 这个实例对外的**访问域名**，以及允许跨域调用它的来源；保存即生效 |
+| **设置** | 这个实例的**平台名称、访问域名、SMTP 邮件、管理员通知邮箱**与跨域白名单；保存即生效 |
 
 - **停用**是开关：该租户的所有账号**立刻无法登录**，数据留着，随时可以启用。
 - **删除**不可逆：租户和它里面的资产、账号、分类、标签、密钥、文件一起消失。界面要求先输入租户 id 确认。
@@ -173,7 +173,7 @@ API Key 不在向导里发放：进入系统后在「集成」页按外部系统
 
 #### 访问域名与跨域白名单
 
-平台控制台的「设置」页签里有两个字段，它们说的是这个**实例**自己：
+平台控制台的「设置」页签里，下面两项说的是这个**实例**自己：
 
 - **访问域名** —— 这个实例对外的地址，例如 `https://dam.example.com`。服务端生成的绝对链接（下载链接、资产清单里的 `public_url`）、租户后台「设置」页显示的「API 基础地址」、MCP 客户端要填的地址，都从它来。留空表示按当前请求推导：那种链接只在发起请求的浏览器里能用，粘到别处就不对了。
 - **允许的跨域来源** —— 哪些来源的页面可以用浏览器直接调用这个实例的接口。默认是空的：界面和实例同源，不需要跨域。访问域名本身永远在允许之列——界面就是从那里来的，它当然能调用自己。
@@ -181,6 +181,28 @@ API Key 不在向导里发放：进入系统后在「集成」页按外部系统
 这两项以前是环境变量里的 `APP_BASE_URL` / `CORS_ORIGINS`，改一次要重启一次。现在落在库里，**保存即生效**。
 
 `PUT /api/v1/platform/settings` **只改请求里带了的字段**：传 `access_domain` 不会顺手清掉跨域白名单，传空串才是清空。
+
+#### 租户自助注册（申请 → 通知 → 审批 → 开通）
+
+平台管理员可以在控制台直接建租户，未登录的人也可以走公开的**租户注册**申请：
+
+1. 申请人从登录页提交 `POST /api/v1/auth/tenant-register`，带上租户名称、标识 `slug`、管理员用户名 / 邮箱和密码。这一步**只登记一份 `pending` 的申请**——不建租户、不建账号、不签发令牌。密码在提交时就写好，但只有批准之后才会用上。
+2. 平台会按平台设置里的**管理员通知邮箱**给平台管理员发一封「新的租户注册申请待审批」的邮件。邮件没配好也不会挡住申请：响应里的 `notification` 会如实报 `sent` 或 `failed`。
+3. 平台管理员在**平台 → 租户 → 注册申请**里看到这份申请，选择批准或驳回。
+   - **批准**：一次建出租户（连同初始分类与标签）和申请里指定的**租户管理员账号**，申请人收到结果通知，之后用申请时的用户名与密码从租户门登录。申请状态变成 `approved`，`tenant_id` 指向建出的租户。
+   - **驳回**：不建租户、不建账号，可以写明原因，申请人也会收到结果通知。状态变成 `rejected`，原因记在 `reject_reason`。
+
+审批时间记在 `reviewed_at`。审批接口是 `GET /api/v1/platform/tenant-registrations`（`status` 可按 `pending` / `approved` / `rejected` 筛）、`POST /api/v1/platform/tenant-registrations/:id/approve` 和 `POST /api/v1/platform/tenant-registrations/:id/reject`，都只对平台管理员开放；列表接口就是「注册申请」页签取数的地方。
+
+#### 平台名称、SMTP 与管理员通知邮箱
+
+平台控制台的「设置」页签里，除了访问域名和跨域白名单，还有这几项：
+
+- **平台名称** —— 界面与通知邮件标题里显示的名字，默认「数字资产管理系统」。
+- **SMTP** —— 服务器地址、端口（默认 587）、是否用 TLS 直连、登录用户名、密码与发件地址。租户注册审批的通知邮件走这套配置。**SMTP 密码是只写字段**：读取接口只回一个 `smtp_password_set` 布尔值说明配没配过，明文永不回传；`PUT /api/v1/platform/settings` 不传这个字段就是保持原值，传空串才是清掉。
+- **管理员通知邮箱** —— 谁来收「新注册申请待审批」的通知，可以填多个地址。审批结果会发到申请人自己的邮箱，也就是申请时填的那个管理员邮箱。
+
+这些字段和访问域名、跨域白名单一样保存在库里，**保存即生效**，不用重启；`PUT` 仍然只改请求里带了的字段。
 
 #### 调用日志与流量
 
@@ -214,6 +236,8 @@ npm run superadmin -- --username alice --promote
 
 ### 方式三：Docker Compose
 
+先在仓库根目录的 `.env` 里设置 `JWT_SECRET`（32+ 字符随机串）和 `MYSQL_ROOT_PASSWORD`；compose 会拒绝用固定密钥启动。
+
 ```bash
 docker compose up -d --build
 ```
@@ -242,14 +266,24 @@ npm run release          # 构建前端，并把可发布内容整理到 up/
 npm run release:verify   # 真的把 up/ 启动一遍，逐项验证
 ```
 
-`up/` 就是**要上传到服务器的全部内容**：前端构建产物、服务端运行时、依赖清单、配置模板、可写目录骨架、建库 SQL、Nginx 配置样例和部署说明。
+`up/` 分成两个独立目录：
+
+- `up/server/` —— 服务端：前端构建产物、运行时、依赖清单、配置模板、可写目录骨架、建库 SQL、Nginx 配置样例与启动脚本；
+- `up/comfyui-node/` —— ComfyUI 自定义节点包（Python，只依赖标准库）。
+
+根目录的 `DEPLOY.md` 说明两部分各自怎么部署；`SHA256SUMS` 覆盖整个包。
 
 ```bash
-scp -r up/* deploy@server:/srv/dam/
-ssh deploy@server 'cd /srv/dam && npm ci --omit=dev && ./start.sh'
+scp -r up/server deploy@server:/srv/dam-server
+ssh deploy@server 'cd /srv/dam-server/server && npm ci --omit=dev && ./start.sh'
+
+# 另一台装 ComfyUI 的机器：
+scp -r up/comfyui-node deploy@comfy:/path/to/ComfyUI/custom_nodes/dam_node
 ```
 
-包里**故意不带** `node_modules`（`sharp` 与 `bcryptjs` 带原生二进制，必须在目标机上编译）和 `.env`（里面是密钥）。完整的部署步骤、systemd 单元、上线自检清单和备份方案在 `up/DEPLOY.md`。
+`dist/` 已随包提供，通常不用构建。要在服务器上改前端再重建：把 `npm ci --omit=dev` 换成 `npm ci`（完整安装开发依赖），然后执行 `npm run build`——发布包现在带着前端源码与构建配置。
+
+包里**故意不带** `node_modules`（`sharp` 与 `bcryptjs` 带原生二进制，必须在目标机上编译）和 `.env`（里面是密钥）。服务端部署细节见 `up/server/DEPLOY.md`，总览见 `up/DEPLOY.md`。
 
 打包器会**拒绝用陈旧的前端构建产物出包** —— `dist/` 比源码旧就报错，而不是打一个看起来完整、其实发的是上一版代码的包。
 
@@ -295,6 +329,7 @@ npm run dev:server   # 后端热重启 :8000
 | POST | `/api/v1/auth/login` | 租户登录，返回 access + refresh token（可带 `tenant` 指定租户） |
 | POST | `/api/v1/auth/platform-login` | 平台登录（**仅平台管理员**，否则 403） |
 | GET | `/api/v1/auth/tenants` | 公开租户清单（id / 名称 / 状态），登录页用 |
+| POST | `/api/v1/auth/tenant-register` | 公开申请开通租户（仅登记待审申请，不建租户/账号，不签发令牌） |
 | POST | `/api/v1/auth/refresh` | 轮换令牌（旧 refresh 立即作废） |
 | POST | `/api/v1/auth/logout` | 注销，吊销 access token 与会话 |
 | GET | `/api/v1/auth/me` | 当前用户 |
@@ -315,12 +350,20 @@ npm run dev:server   # 后端热重启 :8000
 | GET | `/api/v1/platform/audit` | 平台层动作审计流水（仅平台管理员；分页：`limit` / `offset`） |
 | GET | `/api/v1/platform/requests` | 请求日志（`tenant_id` / `keyword` / `method` / `status_class` / `hours`，仅平台管理员） |
 | GET | `/api/v1/platform/traffic` | 流量汇总：窗口总量、按小时的曲线、最重的接口（仅平台管理员） |
-| GET | `/api/v1/platform/settings` | 平台设置：访问域名 + 跨域白名单（仅平台管理员） |
-| PUT | `/api/v1/platform/settings` | 修改平台设置（仅平台管理员；只改请求里带的字段，保存即生效） |
+| GET | `/api/v1/platform/tenant-registrations` | 租户注册申请队列（`status` 可筛：`pending` / `approved` / `rejected`；仅平台管理员） |
+| POST | `/api/v1/platform/tenant-registrations/:id/approve` | 批准申请：建出租户与管理员账号（仅平台管理员） |
+| POST | `/api/v1/platform/tenant-registrations/:id/reject` | 驳回申请，可带 `reason`（仅平台管理员） |
+| GET | `/api/v1/platform/settings` | 平台设置：平台名称、访问域名、SMTP、管理员通知邮箱 + 跨域白名单（SMTP 密码只回 `smtp_password_set`；仅平台管理员） |
+| PUT | `/api/v1/platform/settings` | 修改平台设置（仅平台管理员；只改请求里带的字段，SMTP 密码只写不读，保存即生效） |
 | GET | `/api/v1/settings` | 实例的访问域名（任何登录账号可读） |
 | GET | `/api/v1/mcp/tokens` | MCP 令牌列表（自己的；管理员看本租户全部） |
-| POST | `/api/v1/mcp/tokens` | 签发 MCP 令牌（明文只返回一次）（需 editor 及以上） |
-| DELETE | `/api/v1/mcp/tokens/:id` | 吊销 MCP 令牌（需 admin 及以上） |
+| POST | `/api/v1/mcp/tokens` | 申请 MCP 令牌（待审批；任何登录账号） |
+| GET | `/api/v1/mcp/tokens/requests` | 待审批申请（本租户管理员看本租户，平台管理员看全部） |
+| POST | `/api/v1/mcp/tokens/:id/approve` | 批准申请，可收紧权限（租户管理员或平台管理员） |
+| POST | `/api/v1/mcp/tokens/:id/reject` | 驳回申请，可带原因（租户管理员或平台管理员） |
+| POST | `/api/v1/mcp/tokens/:id/reveal` | 获批后领取明文令牌一次（本人/管理员） |
+| POST | `/api/v1/mcp/tokens/resolve` | 按令牌反查绑定账号（仅平台管理员） |
+| DELETE | `/api/v1/mcp/tokens/:id` | 吊销 MCP 令牌（本人，或管理员吊销本租户） |
 | GET | `/api/v1/assets` | 资产列表（筛选、搜索、分页） |
 | POST | `/api/v1/assets/upload` | 上传（multipart，字段名 `files`，最多 20 个）（需 editor 及以上） |
 | POST | `/api/v1/assets/import-url` | 从外部 URL 导入（拒绝内网地址）（需 editor 及以上） |
@@ -374,7 +417,11 @@ npm run dev:server   # 后端热重启 :8000
 
 ### MCP（每个账户的 AI 接入）
 
-每个账户都能在「账号菜单 → MCP 接入」签发自己的 MCP 令牌。它是 AI 客户端（Claude Desktop、Claude Code、Cursor 等）访问这个实例的凭证：
+每个账户都能在「账号菜单 → MCP 接入」**申请** MCP 令牌，但申请必须经**本租户管理员审批**（平台管理员也能审批）后才能使用。它是 AI 客户端（Claude Desktop、Claude Code、Cursor 等）访问这个实例的凭证：
+
+申请时只提交名称与权限，不返回明文；租户管理员在审批队列里看到本租户的申请，批准（可收紧权限）或驳回，平台管理员看到全部。获批后由申请人点击「获取明文」领取一次——领取后库里只剩哈希，再取会得到 404。未批准或已拒绝的令牌访问 `/mcp` 会得到 401。
+
+平台管理员可以用 `POST /api/v1/mcp/tokens/resolve` 按令牌**反查它绑定的账号**：令牌行里的 `user_id` 是 `users.id` 的自增整数（从 1 开始），返回里同时给出用户编号、账号、租户与权限。
 
 ```bash
 curl -X POST http://localhost:8000/mcp \
@@ -384,7 +431,7 @@ curl -X POST http://localhost:8000/mcp \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
 ```
 
-令牌代表签发它的账户：它继承账户的租户与角色，**能做的事不会超过账户能做的事**。
+令牌代表申请它的账户：它继承账户的租户与角色，**能做的事不会超过账户能做的事，也不会超过审批时批准的权限**。
 
 | 角色 | 令牌能拿到的工具 |
 | --- | --- |
@@ -398,9 +445,9 @@ curl -X POST http://localhost:8000/mcp \
 
 平台管理员的令牌默认覆盖所有租户，用 `X-Tenant` 收窄到某一个——和它在界面里做的事是同一条规则。
 
-明文令牌只在签发时出现一次，之后库里只剩哈希；丢了就重建一个，旧的吊销掉。
+明文令牌只在获批后领取时出现一次，之后库里只剩哈希；丢了就重新申请一个，旧的吊销掉。
 
-> 两个 `/mcp` 不是一个东西：协议端点在 **`/mcp`**（AI 客户端配置里的那个 URL），签发令牌的界面在 **`/mcp-access`**。服务端把 `/mcp` 整段交给了 MCP 传输层，页面不能待在那个路径上——刷新就会变成 405。契约护栏（`tests/lib/spa-routes.js`）会拦住这种撞车。
+> 两个 `/mcp` 不是一个东西：协议端点在 **`/mcp`**（AI 客户端配置里的那个 URL），签发令牌的界面在 **`/app/mcp-access`**。服务端把 `/mcp` 整段交给了 MCP 传输层，页面不能待在那个路径上——刷新就会变成 405。契约护栏（`tests/lib/spa-routes.js`）会拦住这种撞车。
 
 ### 公开投递 API（API Key 鉴权）
 
@@ -554,12 +601,11 @@ SEED_SAMPLE_ASSETS=0             # 设为 1 才生成 12 张示例资产（写�
 REQUEST_LOG_ENABLED=1             # 设为 0 关闭请求日志（每次 API 调用一行）
 REQUEST_LOG_RETENTION_DAYS=30     # 请求日志保留多少天；过期的行每小时清一次
 STORAGE_URL_TTL_SECONDS=3600     # 签名文件链接的有效期（前端 <img src> 用）
-INIT_TOKEN=                      # 向导令牌；留空则每次启动生成并打印到控制台
 WEBHOOK_ALLOW_PRIVATE_TARGETS=0   # 设为 1 才允许 Webhook 投递到内网地址（默认拒绝）
 TRUST_PROXY=off                   # 挂在反向代理后面时设为 loopback，让审计日志记下真实 IP
 ```
 
-> **访问域名与跨域白名单不在 `.env` 里。** 它们以前是 `APP_BASE_URL` / `CORS_ORIGINS` 两个环境变量，改一次要重启一次；现在是平台控制台的「设置」页签里的两个字段，**保存即生效**。访问域名是这个实例对外的地址（服务端生成的绝对链接、界面上的「API 基础地址」、MCP 客户端要填的地址都从它来）；跨域白名单是允许从别的来源用浏览器调用这个实例的页面，访问域名本身永远在允许之列。
+> **平台设置不在 `.env` 里。** 访问域名与跨域白名单以前是 `APP_BASE_URL` / `CORS_ORIGINS` 两个环境变量，改一次要重启一次；现在都在平台控制台的「设置」页签里，**保存即生效**。同一页还能设置平台名称、SMTP 邮件（密码只写不读）和接收租户注册审批通知的管理员邮箱。访问域名是这个实例对外的地址（服务端生成的绝对链接、界面上的「API 基础地址」、MCP 客户端要填的地址都从它来）；跨域白名单是允许从别的来源用浏览器调用这个实例的页面，访问域名本身永远在允许之列。
 
 > **Webhook 目标默认不许指向内网。** Webhook 的目标 URL 是服务器自己发起的对外请求，默认拒绝 `10.x`、`172.16-31.x`、`192.168.x`、`127.0.0.1`、`169.254.x`（云元数据）等地址；检查在每次投递时执行，并把连接固定到已校验的 IP，防止 DNS 重绑定。接收方确实在你自己网络里时，把 `WEBHOOK_ALLOW_PRIVATE_TARGETS` 设为 `1`。
 
@@ -570,12 +616,12 @@ TRUST_PROXY=off                   # 挂在反向代理后面时设为 loopback�
 ## 🧪 测试
 
 ```bash
-npm test              # 契约护栏 + 后端 9 个 suite
+npm test              # 契约护栏 + 后端 41 个 suite
 npm run test:contract # 静态核对 + 运行时集成 + 静态托管（78 项）
 npm run test:backend  # 后端 suite
 ```
 
-契约护栏会把后端 64 条路由与前端 81 个调用点逐一核对，任何一个对不上都直接失败；运行期在临时数据库上启动真实后端，用前端自己的 API 模块跑一遍完整流程——包括租户门与平台门这两扇门，以及平台层自己的统计、账号目录与审计。静态托管那一组问的是**运行中的实例**：外壳有没有被缓存、消失的 chunk 是不是诚实地答 404。
+契约护栏会把后端 93 条路由与前端 96 个调用点逐一核对，任何一个对不上都直接失败；运行期在临时数据库上启动真实后端，用前端自己的 API 模块跑一遍完整流程——包括租户门与平台门这两扇门，以及平台层自己的统计、账号目录与审计。静态托管那一组问的是**运行中的实例**：外壳有没有被缓存、消失的 chunk 是不是诚实地答 404。
 护栏需要 **Node.js ≥ 22.15**。
 
 ## 🔒 安全建议

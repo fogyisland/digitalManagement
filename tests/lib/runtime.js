@@ -242,7 +242,7 @@ export async function createContractAdministrator(dbName) {
         'VALUES (?, ?, ?, ?, ?, ?, 1) ' +
         'ON DUPLICATE KEY UPDATE password_hash = VALUES(password_hash), is_active = 1',
       [
-        'contract-admin',
+        1, // users.id is an integer that starts at 1
         tenantId,
         ADMIN_USERNAME,
         'admin@contract.test',
@@ -259,7 +259,7 @@ export async function createContractAdministrator(dbName) {
         'VALUES (?, ?, ?, ?, ?, ?, 1) ' +
         'ON DUPLICATE KEY UPDATE password_hash = VALUES(password_hash), is_active = 1',
       [
-        'contract-platform-admin',
+        2,
         '*',
         platformUsername,
         'platform@contract.test',

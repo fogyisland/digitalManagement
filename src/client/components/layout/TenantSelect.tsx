@@ -31,7 +31,7 @@ import { tokens } from '@/theme/tokens';
 /** 「全部租户」这个选项的值——空串，不是某个租户的 id。 */
 const ALL_TENANTS = '';
 
-export default function TenantSelect(): JSX.Element {
+export default function TenantSelect({ compact = false }: { compact?: boolean }): JSX.Element {
   const tenantId = useTenantStore((s) => s.tenantId);
   const tenants = useTenantStore((s) => s.tenants);
   const loading = useTenantStore((s) => s.loading);
@@ -106,6 +106,17 @@ export default function TenantSelect(): JSX.Element {
    * 因为改它的地方也在这里。
    */
   const platformWide = selected === ALL_TENANTS;
+
+  /**
+   * When the sidebar is collapsed (notably on a narrow window) the picker has
+   * to stay reachable from the top bar: it is the only way a platform
+   * administrator gives a write a destination. Without this, every write
+   * button is disabled by the tenant gate and the hint points at a control
+   * that is no longer on screen.
+   */
+  if (compact) {
+    return <div style={{ width: 180, flexShrink: 0 }}>{select}</div>;
+  }
 
   return (
     <div>

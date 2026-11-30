@@ -20,7 +20,7 @@ const SUPERADMIN_USERNAME = 'contract-root';
 const SUPERADMIN_PASSWORD = 'Contract@789';
 
 /** The account the check promotes and demotes. */
-const SUBJECT_ID = 'contract-platform-user';
+const SUBJECT_ID = 4;
 const SUBJECT_USERNAME = 'contract-platform-subject';
 
 /**
@@ -360,7 +360,7 @@ export const platformChecks = [
       const seeded = [];
       const EXTRA_ACCOUNTS = 60;
       for (let index = 0; index < EXTRA_ACCOUNTS; index += 1) {
-        const id = `contract-paging-${index}`;
+        const id = 10 + index;
         seeded.push(id);
         await queryTestDb(
           ctx.dbName,

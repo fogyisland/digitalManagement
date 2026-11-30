@@ -4,9 +4,9 @@
  * The tenant command.
  *
  * A tenant is the boundary every row of the library belongs to. The setup
- * wizard creates the first one, and the seed creates the default one. The
- * platform administrator creates the rest — from the tenant management page,
- * or from this command when the instance is not reachable from a browser.
+ * wizard creates no tenant: the platform administrator creates the first one
+ * from the tenant management page (or by approving a self-registration), and
+ * this command does the same when the instance is not reachable from a browser.
  *
  *   npm run tenant:create -- --name "Acme Corp"
  *   npm run tenant:create -- --name "Acme Corp" --slug acme --id acme

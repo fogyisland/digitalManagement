@@ -37,7 +37,7 @@ const { getConfig } = require('./config');
 const { createDb, createPool, ensureDatabase } = require('./lib/db');
 const { initSchema } = require('./lib/schema');
 const { seedDatabase } = require('./lib/seed');
-const { hasConfiguration, resolveInitToken } = require('./lib/init');
+const { hasConfiguration } = require('./lib/init');
 const { reloadConfiguration } = require('./lib/reload');
 const { createUploader, uploadErrorHandler, reapExpiredUploadSessions } = require('./lib/upload');
 const { createRequestLogger, pruneRequestLogs } = require('./lib/request-log');
@@ -92,19 +92,13 @@ const isConfigured = hasConfiguration(ENV_FILE);
 // way instead of failing on every call.
 let requestLogReady = false;
 
-// The signing key this boot chose. The banner quotes it when the instance
-// has no administrator and the operator needs the wizard's token to make
-// one.
-const initToken = resolveInitToken();
-
 const ready = (async () => {
   if (!isConfigured) {
     // Nothing to prepare: the schema does not exist yet, and creating one
     // against a database the operator has not chosen would be a guess.
     console.log('');
     console.log('[init] this installation has not been set up yet');
-    console.log(`[init] open http://localhost:${config.port}/init and use this token:`);
-    console.log(`[init]   ${initToken.token}`);
+    console.log(`[init] open http://localhost:${config.port}/init to set it up`);
     console.log('');
     return;
   }
@@ -203,9 +197,22 @@ app.disable('x-powered-by');
 // that keeps a stored SVG's `<script>` from running here.
 app.use(securityHeaders());
 
+/**
+ * The console log must not become a credential leak. `apiKeyRequired` accepts
+ * a key in the query string as well as in a header, so a GET with
+ * `?api_key=dam_…` would otherwise write the live secret to stdout — which is
+ * usually shipped to a log aggregator and kept far longer than the key.
+ */
+function redactUrl(url) {
+  return String(url).replace(
+    /([?&](?:api_key|access_token|refresh_token|token|sig|signature)=)[^&#]*/gi,
+    '$1***',
+  );
+}
+
 // Request log
 app.use((req, _res, next) => {
-  console.log(`[${new Date().toISOString()}] ${req.method} ${req.url}`);
+  console.log(`[${new Date().toISOString()}] ${req.method} ${redactUrl(req.url)}`);
   next();
 });
 
@@ -236,13 +243,12 @@ app.get('/api/health/ready', asyncHandler(async (_req, res) => {
 // --- Admin API --------------------------------------------------------------
 const uploader = createUploader();
 // --- Init wizard (always mounted; the router closes itself when done) -------
-// `checkToken` is bound to the token this boot chose, so a wizard request
-// cannot slip past with a token from another instance.
+// The wizard is open only while the instance is uninitialized; the router
+// refuses every step once setup has written the signing key.
 app.use(
   '/api/init',
   createInitRouter({
     db: isConfigured ? db : null,
-    checkToken: createInitRouter.tokenChecker(initToken.token),
     // The wizard finishes by moving the running application onto the
     // database it just wrote into the file — no restart, no operator.
     reload: async () => {
@@ -390,7 +396,7 @@ if (require.main === module) {
     // install it prints no accounts, which is the truth.
     const accounts = isConfigured ? await listLoginAccounts(db) : [];
     const server = app.listen(config.port, config.host, () => {
-      printBanner({ config, accounts, initToken, usesDefaultSecret: config.usesDefaultSecret });
+      printBanner({ config, accounts, usesDefaultSecret: config.usesDefaultSecret });
     });
 
     // The listener is put where the shutdown door can find it: the door is
@@ -425,6 +431,5 @@ if (require.main === module) {
 app.locals.db = db;
 app.locals.ready = ready;
 app.locals.isConfigured = isConfigured;
-app.locals.initToken = initToken.token;
 
 module.exports = app;

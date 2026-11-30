@@ -115,7 +115,7 @@ async function main() {
     envFile,
     [
       'DB_HOST=127.0.0.1',
-      `DB_PORT=${process.env.DB_PORT || '3307'}`,
+      `DB_PORT=${process.env.DB_PORT || '3306'}`,
       `DB_USER=${process.env.DB_USER || 'dam'}`,
       `DB_PASSWORD=${process.env.DB_PASSWORD || ''}`,
       `DB_NAME=${SCHEMA}`,
@@ -216,7 +216,7 @@ async function dropSchema(schema) {
   const mysql = require('mysql2/promise');
   const connection = await mysql.createConnection({
     host: '127.0.0.1',
-    port: parseInt(process.env.DB_PORT || '3307', 10),
+    port: parseInt(process.env.DB_PORT || '3306', 10),
     user: process.env.DB_USER || 'dam',
     password: process.env.DB_PASSWORD || '',
   });

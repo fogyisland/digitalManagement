@@ -39,6 +39,8 @@ const bcrypt = require('bcryptjs');
 const dotenv = require('dotenv');
 
 const { fixtureSchema } = require('./fixture-schema');
+const { createDb, createPool } = require('../../src/server/lib/db');
+const { decideMcpToken } = require('../../src/server/lib/mcp-tokens');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const SERVER = path.join(ROOT, 'src', 'server', 'server.js');
@@ -46,7 +48,7 @@ const SERVER = path.join(ROOT, 'src', 'server', 'server.js');
 dotenv.config({ path: path.join(ROOT, '.env') });
 
 const DB_HOST = process.env.DB_HOST || '127.0.0.1';
-const DB_PORT = parseInt(process.env.DB_PORT || '3307', 10);
+const DB_PORT = parseInt(process.env.DB_PORT || '3306', 10);
 const DB_USER = process.env.DB_USER || 'dam';
 const DB_PASSWORD = process.env.DB_PASSWORD || '';
 
@@ -63,6 +65,7 @@ let tmpRoot = null;
 let child = null;
 let port = null;
 let db = null;
+let control = null;
 let rpcId = 0;
 
 /**
@@ -290,9 +293,23 @@ async function main() {
       'tenant-audit',
       'active',
     ]);
+    const adminUserId = 1;
     await db.query(
       'INSERT INTO users (id, tenant_id, username, email, password_hash, role) VALUES (?, ?, ?, ?, ?, ?)',
-      ['u-admin', 'tenant-audit', 'auditadmin', 'audit@dam.local', password, 'admin'],
+      [adminUserId, 'tenant-audit', 'auditadmin', 'audit@dam.local', password, 'admin'],
+    );
+
+    // The approval is exercised through the suite's own handle: there is no
+    // platform administrator account in this fixture, and the trail under
+    // test is the asset trail, not the approval trail.
+    control = createDb(
+      createPool({
+        dbHost: DB_HOST,
+        dbPort: DB_PORT,
+        dbUser: DB_USER,
+        dbPassword: DB_PASSWORD,
+        dbName: SCHEMA,
+      }),
     );
 
     const adminToken = await login('auditadmin', 'Audit@123456');
@@ -306,7 +323,27 @@ async function main() {
       201,
       `the token must be issued, got ${minted.status}: ${JSON.stringify(minted.body)}`,
     );
-    const mcpToken = minted.body.token;
+    const approved = await decideMcpToken(
+      control,
+      minted.body.id,
+      { id: adminUserId },
+      { action: 'approve' },
+    );
+    assert.ok(
+      approved && approved.status === 'approved',
+      `the application must be approved before the token can be used: ${JSON.stringify(approved)}`,
+    );
+    const revealed = await call(`/api/v1/mcp/tokens/${minted.body.id}/reveal`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert.strictEqual(
+      revealed.status,
+      200,
+      `the owner must be able to reveal the approved token, got ${revealed.status}: ${JSON.stringify(revealed.body)}`,
+    );
+    const mcpToken = revealed.body && revealed.body.token;
+    assert.ok(mcpToken, 'the approved token must be revealed to its owner');
 
     // --- 1) an upload through the MCP door is in the trail ------------------
     //
@@ -339,7 +376,7 @@ async function main() {
     );
     assert.strictEqual(
       created[0].user_id,
-      'u-admin',
+      adminUserId,
       `the entry must name the account that made the change — it names ${created[0].user_id}`,
     );
     console.log('an upload through the MCP door is in the trail');
@@ -394,6 +431,7 @@ async function main() {
     console.log('MCP audit trail OK');
   } finally {
     if (child) child.kill();
+    if (control) await control.pool.end();
     if (db) await db.end();
     await dropSchema(SCHEMA);
     if (tmpRoot) fs.rmSync(tmpRoot, { recursive: true, force: true });

@@ -66,7 +66,7 @@ import {
   ACCEPTED_TYPES_TEXT,
   isAcceptableFile,
 } from '@/constants/uploadTypes';
-import { useTenantWrite } from '@/hooks/useTenantWrite';
+import { useRoleWrite } from '@/hooks/useRoleWrite';
 import { useUpload } from '@/hooks/useChunkedUpload';
 import { tokens } from '@/theme/tokens';
 import { describeError } from '@/utils/errors';
@@ -118,8 +118,9 @@ function pickFromDataTransfer(dt: DataTransfer | null): File[] {
 export default function ImportUploadTab(): JSX.Element {
   const navigate = useNavigate();
   const { message } = App.useApp();
-  // 平台管理员没选租户时，资产没有落点——后端会拒（`TENANT_REQUIRED`）。
-  const { canWrite, hint } = useTenantWrite();
+  // 角色与租户两道门一起问：viewer 点了也会被后端拒绝，平台管理员没选租户
+  // 同样会撞上 `TENANT_REQUIRED`。
+  const { canWrite, hint } = useRoleWrite();
   const [form] = Form.useForm<FormValues>();
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [picked, setPicked] = useState<PickedFile | null>(null);
@@ -221,7 +222,7 @@ export default function ImportUploadTab(): JSX.Element {
         navigate(`/library/${asset.id}`);
       } else {
         message.success('上传完成');
-        navigate('/library');
+        navigate('/app/library');
       }
     } catch (e: unknown) {
       message.error(describeError(e, '上传失败'));

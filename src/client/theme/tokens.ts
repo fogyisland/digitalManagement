@@ -1,74 +1,141 @@
 /**
- * Design tokens for the unified DAM site.
+ * Design tokens for the DAM site — one source of truth for both palettes.
  *
- * Single source of truth for color, type, radius, spacing, motion and
- * layout values. Consumed by `antd-theme.ts` (AntD ConfigProvider),
- * `styles/global.css` (CSS custom properties) and the shared UI
- * components under `components/ui/`. Keep numeric values aligned with the
- * brief — changing them here cascades through every consumer.
+ * `tokens` is the live object components read at render time. `applyTheme()`
+ * swaps its colour/shadow entries between the dark and light palettes; the
+ * theme store calls it before the React tree re-renders, so every inline
+ * style sees the current palette. CSS-only styles read the mirrored custom
+ * properties in global.css, which the same store sets on <html>.
  *
- * Rules for this file:
- *   - No raw hex/rgba outside this module. If a page needs a tint, add a
- *     named token here instead of inlining a colour.
- *   - Purely additive. Existing keys keep their values so the whole app
- *     moves forward without a coordinated rewrite.
+ * Rules:
+ *   - No raw hex/rgba outside this module.
+ *   - The shared scale (type, radius, spacing, motion, layout) is identical
+ *     in both palettes — only colour and elevation change.
  */
 
+export type ThemeMode = 'dark' | 'light';
+
+type ColorPalette = {
+  bg: string;
+  bgAlt: string;
+  panel: string;
+  panelAlt: string;
+  border: string;
+  borderStrong: string;
+  text: string;
+  textMuted: string;
+  accent: string;
+  accentHover: string;
+  /** Foreground to put on top of the accent colour. */
+  onAccent: string;
+  success: string;
+  danger: string;
+  comfyui: string;
+  jobBadge: string;
+  surface: string;
+  surfaceSunken: string;
+  overlay: string;
+  overlaySoft: string;
+  overlayChip: string;
+  accentSoft: string;
+  accentFaint: string;
+  dangerSoft: string;
+  dangerFaint: string;
+  successSoft: string;
+  accentWash: string;
+  dangerWash: string;
+  focusRing: string;
+};
+
+type ShadowPalette = {
+  card: string;
+  raised: string;
+};
+
+const DARK_COLOR: ColorPalette = {
+  bg: '#0d1117',
+  bgAlt: '#10131a',
+  panel: '#161b22',
+  panelAlt: '#1c2230',
+  border: '#30363d',
+  borderStrong: '#484f58',
+  text: '#f0f6fc',
+  textMuted: '#8b949e',
+  accent: '#f5a524',
+  accentHover: '#f7b94a',
+  onAccent: '#0d1117',
+  success: '#3fb950',
+  danger: '#f85149',
+  comfyui: '#f78166',
+  jobBadge: '#db61a8',
+  surface: '#161b22',
+  surfaceSunken: '#0d1117',
+  overlay: 'rgba(13, 17, 23, 0.78)',
+  overlaySoft: 'rgba(13, 17, 23, 0.92)',
+  overlayChip: 'rgba(13, 17, 23, 0.72)',
+  accentSoft: 'rgba(245, 165, 36, 0.12)',
+  accentFaint: 'rgba(245, 165, 36, 0.06)',
+  dangerSoft: 'rgba(248, 81, 73, 0.10)',
+  dangerFaint: 'rgba(248, 81, 73, 0.08)',
+  successSoft: 'rgba(63, 185, 80, 0.12)',
+  accentWash: 'rgba(245, 165, 36, 0.14)',
+  dangerWash: 'rgba(248, 81, 73, 0.14)',
+  focusRing: '#f5a524',
+};
+
+const LIGHT_COLOR: ColorPalette = {
+  bg: '#f6f8fa',
+  bgAlt: '#eaeef3',
+  panel: '#ffffff',
+  panelAlt: '#f6f8fa',
+  border: '#d8dee4',
+  borderStrong: '#afb8c1',
+  text: '#1f2328',
+  textMuted: '#59636e',
+  accent: '#a84700',
+  accentHover: '#c05600',
+  onAccent: '#ffffff',
+  success: '#1a7f37',
+  danger: '#cf222e',
+  comfyui: '#bc4c2e',
+  jobBadge: '#a3407f',
+  surface: '#ffffff',
+  surfaceSunken: '#f6f8fa',
+  overlay: 'rgba(255, 255, 255, 0.86)',
+  overlaySoft: 'rgba(255, 255, 255, 0.94)',
+  overlayChip: 'rgba(255, 255, 255, 0.78)',
+  accentSoft: 'rgba(168, 71, 0, 0.10)',
+  accentFaint: 'rgba(168, 71, 0, 0.05)',
+  dangerSoft: 'rgba(207, 34, 46, 0.09)',
+  dangerFaint: 'rgba(207, 34, 46, 0.06)',
+  successSoft: 'rgba(26, 127, 55, 0.10)',
+  accentWash: 'rgba(168, 71, 0, 0.12)',
+  dangerWash: 'rgba(207, 34, 46, 0.12)',
+  focusRing: '#a84700',
+};
+
+const DARK_SHADOW: ShadowPalette = {
+  card: '0 1px 2px rgba(1, 4, 9, 0.40)',
+  raised: '0 8px 24px rgba(1, 4, 9, 0.55)',
+};
+
+const LIGHT_SHADOW: ShadowPalette = {
+  card: '0 1px 2px rgba(31, 35, 40, 0.08)',
+  raised: '0 8px 24px rgba(31, 35, 40, 0.12)',
+};
+
+/** The theme palettes. Both are complete — switching never leaves a gap. */
+export const THEMES: Record<ThemeMode, { color: ColorPalette; shadow: ShadowPalette }> = {
+  dark: { color: DARK_COLOR, shadow: DARK_SHADOW },
+  light: { color: LIGHT_COLOR, shadow: LIGHT_SHADOW },
+};
+
 export const tokens = {
-  color: {
-    bg: '#0d1117',
-    bgAlt: '#10131a',
-    panel: '#161b22',
-    panelAlt: '#1c2230',
-    border: '#30363d',
-    borderStrong: '#484f58',
-    text: '#f0f6fc',
-    textMuted: '#8b949e',
-    accent: '#f5a524',
-    accentHover: '#f7b94a',
-    success: '#3fb950',
-    danger: '#f85149',
-    comfyui: '#f78166',
-    jobBadge: '#db61a8',
-
-    // ---- semantic surfaces -------------------------------------------
-    /** Panel-level surface. Alias of `panel`, named for intent. */
-    surface: '#161b22',
-    /** Recessed surface nested inside a panel (inputs, code blocks). */
-    surfaceSunken: '#0d1117',
-    /** Translucent backdrop that sits on top of media (badges, chips). */
-    overlay: 'rgba(13, 17, 23, 0.78)',
-    /** Softer backdrop used behind hover gradients. */
-    overlaySoft: 'rgba(13, 17, 23, 0.92)',
-    /** Blurred chip backdrop used over image previews. */
-    overlayChip: 'rgba(13, 17, 23, 0.72)',
-
-    // ---- semantic washes ----------------------------------------------
-    /** 12% accent wash — selected nav item, active tab. */
-    accentSoft: 'rgba(245, 165, 36, 0.12)',
-    /** 6% accent wash — hover on an already-selected surface. */
-    accentFaint: 'rgba(245, 165, 36, 0.06)',
-    /** 10% danger wash — error panels, destructive pills. */
-    dangerSoft: 'rgba(248, 81, 73, 0.10)',
-    /** 8% danger wash — inline error banners. */
-    dangerFaint: 'rgba(248, 81, 73, 0.08)',
-    /** 12% success wash — success pills. */
-    successSoft: 'rgba(63, 185, 80, 0.12)',
-    /** 14% accent wash — the softer variant used by role badges. */
-    accentWash: 'rgba(245, 165, 36, 0.14)',
-    /** 14% danger wash — the softer variant used by role badges. */
-    dangerWash: 'rgba(248, 81, 73, 0.14)',
-
-    /** Focus ring for keyboard navigation. */
-    focusRing: '#f5a524',
-  },
-
+  color: { ...DARK_COLOR },
   font: {
     base: '"Inter", -apple-system, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif',
     mono: '"JetBrains Mono", "SF Mono", "Cascadia Mono", Consolas, monospace',
   },
-
-  /** Type scale. `base` is the app's body size. */
   fontSize: {
     xs: 11,
     sm: 12,
@@ -79,20 +146,17 @@ export const tokens = {
     '2xl': 26,
     '3xl': 32,
   },
-
   fontWeight: {
     regular: 400,
     medium: 500,
     semibold: 600,
     bold: 700,
   },
-
   radius: {
     sm: 4,
     md: 6,
     lg: 8,
   },
-
   space: {
     1: 4,
     2: 8,
@@ -101,35 +165,31 @@ export const tokens = {
     5: 24,
     6: 32,
   },
-
-  shadow: {
-    /** Resting elevation for panels and cards. */
-    card: '0 1px 2px rgba(1, 4, 9, 0.40)',
-    /** Raised elevation for popovers and hovered cards. */
-    raised: '0 8px 24px rgba(1, 4, 9, 0.55)',
-  },
-
-  /** Transition durations. Keep them short — this is a dense tool UI. */
+  shadow: { ...DARK_SHADOW },
   motion: {
     fast: '120ms',
     base: '140ms',
   },
-
   layout: {
     sidebarWidth: 240,
     topbarHeight: 56,
-    /** Upper bound for the content column so text lines stay readable. */
     contentMaxWidth: 1600,
   },
-} as const;
+};
+
+/** Swap the live palette. Called by the theme store before React re-renders. */
+export function applyTheme(mode: ThemeMode): void {
+  Object.assign(tokens.color, THEMES[mode].color);
+  Object.assign(tokens.shadow, THEMES[mode].shadow);
+}
 
 export type DesignTokens = typeof tokens;
-export type ColorTokens = typeof tokens.color;
+export type ColorTokens = ColorPalette;
 export type FontTokens = typeof tokens.font;
 export type FontSizeTokens = typeof tokens.fontSize;
 export type FontWeightTokens = typeof tokens.fontWeight;
 export type RadiusTokens = typeof tokens.radius;
 export type SpaceTokens = typeof tokens.space;
-export type ShadowTokens = typeof tokens.shadow;
+export type ShadowTokens = ShadowPalette;
 export type MotionTokens = typeof tokens.motion;
 export type LayoutTokens = typeof tokens.layout;

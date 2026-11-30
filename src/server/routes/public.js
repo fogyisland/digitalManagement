@@ -99,13 +99,13 @@ function createPublicRouter({ db, uploader }) {
       // expensive. A tenant administrator asking "who put this asset here?"
       // used to get "nothing happened", which is a lie.
       //
-      // The caller is a key, not a person: the key's own id goes into
-      // `user_id` and its name into the details, so a reader can tell
-      // which integration made the change.
+      // The caller is a key, not a person. `user_id` names an integer user
+      // account, so the key's id and name go into the details instead — that
+      // is where a reader looks to see which integration made the change.
       const key = req.apiKey;
       await writeAudit(db, {
         tenantId: req.tenantScope ? req.tenantScope.tenantId : '*',
-        userId: key ? key.id : null,
+        userId: null,
         ip: req.ip,
         action: 'asset.created',
         resourceType: 'asset',
@@ -113,6 +113,7 @@ function createPublicRouter({ db, uploader }) {
         details: {
           source: 'public',
           api_key: key ? key.name : null,
+          api_key_id: key ? key.id : null,
           count: results.length,
           titles: results.map((asset) => asset.title).slice(0, 10),
         },

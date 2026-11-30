@@ -2,11 +2,10 @@
  * The setup wizard's API surface.
  *
  * The wizard talks to `/api/init`, which is **not** the admin namespace the
- * shared `apiClient` points at (`/api/v1`) and which authenticates with a
- * one-shot token instead of a bearer token. It therefore gets its own axios
- * instance rather than borrowing the admin one — mixing the two would send
- * the wizard token on every admin request and the admin token on every
- * wizard request.
+ * shared `apiClient` points at (`/api/v1`). It therefore gets its own axios
+ * instance rather than borrowing the admin one. There is no boot-time token
+ * and no credential to paste: the three pages work straight through, and the
+ * backend closes the wizard as soon as the instance is initialized.
  *
  * Contract (mirrored by `src/server/routes/init.js`):
  *   GET  /status       -> InitStatus
@@ -14,9 +13,6 @@
  *   POST /admin        AdminInput    -> InitResult
  *   POST /seed         -> SeedResult
  *   GET  /env-preview  -> { content }
- *
- * The `X-Init-Token` header is required on everything but `status`; the token
- * is printed by the backend on boot (or comes from `INIT_TOKEN`).
  */
 import axios from 'axios';
 import type { AxiosInstance } from 'axios';
@@ -56,18 +52,6 @@ export interface SeedResult extends InitResult {
   jwt_secret_written: boolean;
 }
 
-/** Where the one-shot token is kept: memory only, never storage. */
-let initToken = '';
-
-/**
- * Set the `X-Init-Token` every wizard request carries.
- *
- * @param token
- */
-export function setInitToken(token: string): void {
-  initToken = token;
-}
-
 /**
  * A wizard request that answers the parsed body.
  *
@@ -79,7 +63,6 @@ export function setInitToken(token: string): void {
 async function call<T>(method: 'get' | 'post', url: string, body?: unknown): Promise<T> {
   const client: AxiosInstance = axios.create({
     baseURL: '/api/init',
-    headers: initToken ? { 'X-Init-Token': initToken } : {},
     timeout: 30000,
   });
   const response = method === 'get' ? await client.get<T>(url) : await client.post<T>(url, body);
@@ -88,10 +71,6 @@ async function call<T>(method: 'get' | 'post', url: string, body?: unknown): Pro
 
 /**
  * Turn an axios failure into the message the wizard shows.
- *
- * The backend answers `{ detail }` for a refused step; anything else (a
- * network failure, a 500) falls back to the status line so the operator is
- * never left with an empty error box.
  *
  * @param error
  * @returns the message
@@ -107,7 +86,7 @@ export function describeInitError(error: unknown): string {
 }
 
 export const initApi = {
-  /** `GET /status` — never requires the token. */
+  /** `GET /status` — whether the wizard is still open and where it stopped. */
   status: () => call<InitStatus>('get', '/status'),
 
   /** `POST /database` — tests the connection, creates the schema, writes `.env`. */
@@ -118,8 +97,7 @@ export const initApi = {
 
   /**
    * `POST /seed` — seeds the catalogue, hot-reloads the running instance
-   * onto the configured database, and writes the JWT secret last. The
-   * process keeps running: the reply means the instance is live.
+   * onto the configured database, and writes the JWT secret last.
    */
   runSeed: () => call<SeedResult>('post', '/seed'),
 

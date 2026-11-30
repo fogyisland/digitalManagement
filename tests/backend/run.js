@@ -17,6 +17,8 @@ const { spawn } = require('node:child_process');
 
 /** The suites, in the order they run. */
 const SUITES = [
+  'regression-fixes.test.js',
+  'mcp-approval.test.js',
   'env-file.test.js',
   'audit.test.js',
   // A malformed URL is the caller's mistake, and a database error is the
@@ -76,6 +78,9 @@ const SUITES = [
   // administrator (a superadmin on the wildcard tenant) and nothing else.
   // The first tenant is created from the platform console, by that account.
   'platform-admin.test.js',
+  // 租户自助注册：公开申请只写待审批行，平台管理员批准后才创建租户和租户
+  // 管理员，拒绝则不创建任何租户——申请、审批、登录、拒绝四道关卡回归。
+  'tenant-registration.test.js',
   // The project ships a public signing key so a fresh checkout boots. It is
   // in the repository, so an instance that keeps it signs tokens anybody can
   // forge — the wizard has to replace it, and the status it shows has to
@@ -170,17 +175,33 @@ function runSuite(file) {
       stdio: 'inherit',
       cwd: path.join(__dirname, '..', '..'),
     });
+    let settled = false;
+    const finish = (code) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeout);
+      resolve(code);
+    };
+    // A suite that hangs on an open handle must fail by name, not hold the
+    // whole run open forever. `server.test.js` legitimately boots nine real
+    // servers and takes several minutes, so the ceiling has to clear that.
+    const timeoutMs = 600000;
+    const timeout = setTimeout(() => {
+      console.error(`[test] ${file} timed out after ${timeoutMs / 1000}s — killing it`);
+      child.kill();
+      finish(1);
+    }, timeoutMs);
     child.on('error', (error) => {
       console.error(`[test] could not start ${file}: ${error.message}`);
-      resolve(1);
+      finish(1);
     });
     child.on('exit', (code, signal) => {
       if (signal !== null) {
         console.error(`[test] ${file} was killed by ${signal}`);
-        resolve(1);
+        finish(1);
         return;
       }
-      resolve(code === null ? 1 : code);
+      finish(code === null ? 1 : code);
     });
   });
 }

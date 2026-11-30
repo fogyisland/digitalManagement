@@ -24,7 +24,7 @@ import LibraryFilters, {
 } from '@/components/library/LibraryFilters';
 import LibraryRow from '@/components/library/LibraryRow';
 import { Hint, PageHeader, Panel, StateBlock } from '@/components/ui';
-import { useAuthStore } from '@/stores/authStore';
+import { useRoleWrite } from '@/hooks/useRoleWrite';
 import type {
   Asset,
   AssetType,
@@ -33,6 +33,7 @@ import type {
 } from '@/types';
 import { assetPreviewUrl } from '@/utils/assetUrls';
 import { describeError } from '@/utils/errors';
+import { clampPage } from '@/utils/pagination';
 import { tokens } from '@/theme/tokens';
 
 const { Text } = Typography;
@@ -113,8 +114,9 @@ export default function Library(): JSX.Element {
    * The trash is the administrator's: moving an asset into it, restoring one
    * and emptying it are all admin work, and an editor never touches it.
    */
-  const canWrite = useAuthStore((s) => s.canWrite());
-  const canDelete = useAuthStore((s) => s.canDelete());
+  // Role and tenant together: a superadmin viewing "全部租户" has the role
+  // but no destination for a write, and a viewer has neither.
+  const { canWrite, canDelete } = useRoleWrite();
 
   /**
    * The keyword lives in the URL, so the global header search and the
@@ -415,6 +417,14 @@ export default function Library(): JSX.Element {
 
   const total = assetsState.data?.total ?? 0;
   const items = assetsState.data?.items ?? [];
+
+  // Deleting or purging the last row of a page must not strand the reader on
+  // an empty page. `clampPage` pulls an out-of-range page back to the last one
+  // that can still hold rows.
+  useEffect(() => {
+    const settled = clampPage(page, total, pageSize);
+    if (settled !== page) setPage(settled);
+  }, [page, total, pageSize]);
 
   // Hover affordance for cards: reveal the action bar without forcing every
   // card to carry a permanent focus ring.

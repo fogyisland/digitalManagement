@@ -221,6 +221,23 @@ async function updateAccount(db, userId, change = {}) {
     ? row.is_active
     : change.status === 'active' ? 1 : 0;
 
+  // Never strand the instance without a platform administrator. The tenant
+  // layer has this guard for its last active admin; the platform layer is the
+  // only door that can create a superadmin, so losing the last one here would
+  // leave nobody able to reopen it.
+  if (row.role === SUPERADMIN_ROLE && (role !== SUPERADMIN_ROLE || !isActive)) {
+    // tenant-lint: allow the platform layer counts accounts of every tenant
+    const remaining = await db
+      .prepare("SELECT COUNT(*) AS c FROM users WHERE role = ? AND is_active = 1")
+      .get(SUPERADMIN_ROLE);
+    if (Number(remaining.c) <= 1) {
+      throw Object.assign(
+        new Error('The last active platform administrator cannot be demoted or disabled'),
+        { status: 400, code: 'LAST_SUPERADMIN' },
+      );
+    }
+  }
+
   await db
     .prepare('UPDATE users SET role = ?, tenant_id = ?, is_active = ? WHERE id = ?')
     .run(role, tenantId, isActive, row.id);

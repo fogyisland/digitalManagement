@@ -40,7 +40,7 @@ const NODE_BADGE_STYLE: React.CSSProperties = {
   alignItems: 'center',
   justifyContent: 'center',
   background: tokens.color.comfyui,
-  color: tokens.color.bg,
+  color: tokens.color.onAccent,
   fontFamily: tokens.font.mono,
   fontSize: 10,
   fontWeight: 600,

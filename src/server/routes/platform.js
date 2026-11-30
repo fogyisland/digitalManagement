@@ -11,7 +11,10 @@
  *   GET  /platform/requests       -> {items: PlatformRequest[], total: number}
  *   GET  /platform/traffic        -> {summary, buckets, routes}
  *   GET  /platform/settings       -> PlatformSettings
- *   PUT  /platform/settings       {access_domain?, cors_origins?} -> PlatformSettings
+ *   PUT  /platform/settings       {access_domain?, cors_origins?, ...} -> PlatformSettings
+ *   GET  /platform/tenant-registrations -> {items: TenantRegistration[]}
+ *   POST /platform/tenant-registrations/:id/approve -> TenantRegistration
+ *   POST /platform/tenant-registrations/:id/reject  -> TenantRegistration
  *
  * `PUT /platform/settings` changes only the fields it is given: an empty
  * string clears the address, an empty list clears the cross-origin list, and a
@@ -28,6 +31,12 @@ const { superadminRequired, revokeUserSessions } = require('../lib/auth');
 const { asyncHandler } = require('../lib/http');
 const { listRequests, trafficReport } = require('../lib/request-log-report');
 const { readSettings, saveSettings } = require('../lib/platform-settings');
+const {
+  listRegistrations,
+  decideRegistration,
+  applicantOf,
+} = require('../lib/tenant-registration');
+const { notifyAddress } = require('../lib/mailer');
 const {
   platformStats,
   listAccounts,
@@ -141,6 +150,60 @@ function createPlatformRouter({ db }) {
         buckets: req.query.buckets,
       });
       return res.json(report);
+    }),
+  );
+
+  // Tenant self-registration queue. A decision creates the tenant and its
+  // administrator in one step, then mails the applicant the outcome.
+  router.get(
+    '/platform/tenant-registrations',
+    superadminRequired(db),
+    asyncHandler(async (req, res) => {
+      return res.json({ items: await listRegistrations(db, req.query.status) });
+    }),
+  );
+
+  router.post(
+    '/platform/tenant-registrations/:id/approve',
+    superadminRequired(db),
+    asyncHandler(async (req, res) => {
+      const approved = await decideRegistration(db, req.params.id, req.user, {
+        action: 'approve',
+      });
+      if (!approved) return res.status(404).json({ detail: 'No pending application with that id' });
+      const applicant = await applicantOf(db, approved.id);
+      const mail = applicant
+        ? await notifyAddress(db, applicant.admin_email, {
+            subject: '租户注册申请已批准',
+            text: [
+              `${approved.name} 的注册申请已批准。`,
+              `登录地址：/login（租户标识 ${approved.slug}）`,
+              `管理员账号：${approved.admin_username}`,
+              '请用申请时填写的密码登录。',
+            ].join('\n'),
+          })
+        : { ok: false, reason: 'applicant not found' };
+      return res.json({ ...approved, notification: mail.ok ? 'sent' : 'failed' });
+    }),
+  );
+
+  router.post(
+    '/platform/tenant-registrations/:id/reject',
+    superadminRequired(db),
+    asyncHandler(async (req, res) => {
+      const rejected = await decideRegistration(db, req.params.id, req.user, {
+        action: 'reject',
+        reason: (req.body || {}).reason,
+      });
+      if (!rejected) return res.status(404).json({ detail: 'No pending application with that id' });
+      const applicant = await applicantOf(db, rejected.id);
+      const mail = applicant
+        ? await notifyAddress(db, applicant.admin_email, {
+            subject: '租户注册申请未通过',
+            text: [`${rejected.name} 的注册申请未通过。`, `原因：${rejected.reject_reason || '未说明'}`].join('\n'),
+          })
+        : { ok: false, reason: 'applicant not found' };
+      return res.json({ ...rejected, notification: mail.ok ? 'sent' : 'failed' });
     }),
   );
 

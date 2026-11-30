@@ -41,6 +41,7 @@ import type { Asset, AssetStatus, PageResponse } from '@/types';
 import { tokens } from '@/theme/tokens';
 import { formatDate } from '@/utils/format';
 import { statusLabel, statusTone } from '@/utils/assetStatus';
+import { clampPage } from '@/utils/pagination';
 import { describeError } from '@/utils/errors';
 
 const { Text } = Typography;
@@ -302,6 +303,13 @@ export default function Jobs(): JSX.Element {
   const total = jobsState.data?.total ?? 0;
   const items = jobsState.data?.items ?? [];
 
+  // The list shrinks when filters change or rows are removed. An out-of-range
+  // page would otherwise show an empty table and a pager pointing past its end.
+  useEffect(() => {
+    const settled = clampPage(page, total, pageSize);
+    if (settled !== page) setPage(settled);
+  }, [page, total, pageSize]);
+
   // Deep-link auto-redirect: when the search yields an exact match for
   // the requested job id, jump straight to AssetDetail.
   //
@@ -446,7 +454,7 @@ export default function Jobs(): JSX.Element {
                 q ? (
                   <Button onClick={onReset}>清除筛选</Button>
                 ) : (
-                  <Button onClick={() => navigate('/import')}>前往导入</Button>
+                  <Button onClick={() => navigate('/app/import')}>前往导入</Button>
                 )
               }
             />

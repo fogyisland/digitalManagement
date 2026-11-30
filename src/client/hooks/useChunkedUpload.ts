@@ -28,7 +28,7 @@
  * 才切片。阈值是**这个 hook 的判断**，不是后端的规矩。
  */
 
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { assetsApi } from '@/api/assets';
 import type { Asset } from '@/types';
@@ -145,7 +145,12 @@ export async function uploadChunked(
 
   for (let index = 0; index < slices.length; index += 1) {
     try {
-      await assetsApi.uploadChunk(session.session_id, index, slices[index]);
+      await assetsApi.uploadChunk(session.session_id, index, slices[index], (event) => {
+        // The chunk's own progress is reported by axios. Without this the bar
+        // only moves once per whole chunk — minutes on a slow link.
+        const fraction = event.total ? Math.min(1, event.loaded / event.total) : 0;
+        onProgress?.(Math.round(((index + fraction) / total) * 100));
+      });
     } catch (error: unknown) {
       // 说清楚是第几片坏了——不然用户只知道「上传失败了」。
       throw Object.assign(
@@ -262,6 +267,15 @@ export function useUpload(): UseUploadState {
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const alive = useRef(true);
+
+  // The guard only works if somebody flips it on unmount. Without this the
+  // state updates below could still run after the component went away.
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
 
   const upload = useCallback(
     async (file: File, options: ChunkedUploadOptions = {}): Promise<Asset> => {

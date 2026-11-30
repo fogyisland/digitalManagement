@@ -129,12 +129,46 @@ export function findSpecProblems({ spec, backendRoutes }) {
     }
   }
 
+  const declaredTags = new Set((Array.isArray(spec.tags) ? spec.tags : []).map((tag) => tag && tag.name));
+  const pathItems = (spec && spec.paths) || {};
+
   for (const operation of operations) {
+    const where = `${operation.method} ${operation.path}`;
     if (operation.summary === '') {
-      problems.push(`${operation.method} ${operation.path} — the operation has no summary`);
+      problems.push(`${where} — the operation has no summary`);
     }
     if (operation.tags.length === 0) {
-      problems.push(`${operation.method} ${operation.path} — the operation has no tag`);
+      problems.push(`${where} — the operation has no tag`);
+    }
+    for (const tag of operation.tags) {
+      if (!declaredTags.has(tag)) {
+        problems.push(`${where} — the tag '${tag}' is not declared in \`tags\``);
+      }
+    }
+
+    // Normalising `{upload_id}` and `:session_id` both to `:p` hides a real
+    // contract error: a client generated from the spec would send the wrong
+    // parameter name. Check the names themselves as well as the route shape.
+    const item = pathItems[operation.path] || {};
+    const params = [...(Array.isArray(item.parameters) ? item.parameters : [])];
+    const verb = operation.method.toLowerCase();
+    if (item[verb] && Array.isArray(item[verb].parameters)) {
+      params.push(...item[verb].parameters);
+    }
+    const declared = new Set(
+      params
+        .filter((param) => param && param.in === 'path')
+        .map((param) => String(param.name || '')),
+    );
+    const inTemplate = [...String(operation.path).matchAll(/\{([^}]+)\}/g)].map((match) => match[1]);
+    // The spec is not required to declare every placeholder — many operations
+    // document only the body. What must never happen is a declaration whose
+    // name does not appear in the path: that was the chunked-upload drift,
+    // where `{upload_id}` was paired with `name: session_id`.
+    for (const name of declared) {
+      if (!inTemplate.includes(name)) {
+        problems.push(`${where} — the path parameter '${name}' is declared but not in the path`);
+      }
     }
   }
 

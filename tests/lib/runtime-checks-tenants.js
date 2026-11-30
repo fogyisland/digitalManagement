@@ -61,7 +61,7 @@ export const tenantChecks = [
         ctx.dbName,
         'INSERT INTO users (id, tenant_id, username, email, password_hash, role) VALUES (?, ?, ?, ?, ?, ?)',
         [
-          'contract-root',
+          3,
           '*',
           SUPERADMIN_USERNAME,
           'root@contract.test',
@@ -144,7 +144,7 @@ export const tenantChecks = [
         ctx.dbName,
         'INSERT INTO users (id, tenant_id, username, email, password_hash, role) VALUES (?, ?, ?, ?, ?, ?)',
         [
-          'contract-count-user',
+          5,
           created.id,
           'contract-count',
           'count@contract.test',
@@ -435,10 +435,21 @@ export const tenantChecks = [
   {
     name: 'an account issues an MCP token and the token speaks to the endpoint',
     async run(ctx) {
-      const issued = await ctx.mcpApi.create({ name: 'Contract MCP' });
-      assert.ok(issued.token, 'the issued token must be shown once');
+      const application = await ctx.mcpApi.create({ name: 'Contract MCP' });
+      assert.equal(application.status, 'pending', 'a new token is an application');
+      assert.equal(application.token, undefined, 'no clear token before approval');
+      // Approve through the database: this check exercises the frontend API
+      // modules, and the platform administrator's decision is covered by its
+      // own suite.
+      await queryTestDb(
+        ctx.dbName,
+        "UPDATE mcp_tokens SET status = 'approved' WHERE id = ?",
+        [application.id],
+      );
+      const issued = await ctx.mcpApi.reveal(application.id);
+      assert.ok(issued.token, 'the approved token must be revealed once');
       assert.ok(
-        issued.scopes.includes('read'),
+        application.scopes.includes('read'),
         'an administrator\'s token must carry the read scope',
       );
 
@@ -447,16 +458,16 @@ export const tenantChecks = [
       // issuance answered `created_at: null`, so the interface was handed a
       // different truth than the list gives it a moment later.
       assert.ok(
-        issued.created_at,
+        application.created_at,
         'an issued token must say when it was issued — the list shows a timestamp for it',
       );
 
       const listed = await ctx.mcpApi.list();
-      const found = listed.items.find((item) => item.id === issued.id);
+      const found = listed.items.find((item) => item.id === application.id);
       assert.ok(found, 'the issued token must appear in the list');
       assert.equal(
         found.created_at,
-        issued.created_at,
+        application.created_at,
         'the issuance and the list must agree on when the token was issued',
       );
 
@@ -488,7 +499,7 @@ export const tenantChecks = [
       assert.ok(names.includes('delete_asset'), 'an administrator\'s token must be offered the deletes');
 
       // A revoked token is a dead token.
-      await ctx.mcpApi.remove(issued.id);
+      await ctx.mcpApi.remove(application.id);
       const afterRevoke = await fetch(`${ctx.origin}/mcp`, {
         method: 'POST',
         headers: {

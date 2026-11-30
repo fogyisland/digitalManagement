@@ -1,9 +1,9 @@
 /**
  * API Keys section for Integrations (Task 17).
  *
- * Lists API keys and supports create, edit (name + scopes), activate /
- * deactivate and revoke. The masked key is always visible (the server
- * returns `key_masked`); the raw key surfaces exactly once in the
+ * Lists API keys and supports create, edit (name / scopes / expiry),
+ * activate / deactivate and revoke. The masked key is always visible (the
+ * server returns `key_masked`); the raw key surfaces exactly once in the
  * post-create modal.
  *
  * Backend: `GET/POST /api/v1/api-keys`, `PUT /api/v1/api-keys/:id`
@@ -26,6 +26,7 @@ import {
   Alert,
   Button,
   Checkbox,
+  DatePicker,
   Form,
   Input,
   Modal,
@@ -37,9 +38,11 @@ import {
   CopyOutlined,
   PlusOutlined,
 } from '@ant-design/icons';
+import dayjs, { type Dayjs } from 'dayjs';
 import { API_KEY_SCOPES, API_KEY_SCOPE_LABELS, apiKeysApi } from '@/api/apikeys';
 import ApiKeyRow from '@/components/integrations/ApiKeyRow';
 import { useRoleWrite } from '@/hooks/useRoleWrite';
+import { useAuthStore } from '@/stores/authStore';
 import {
   FormModal,
   Hint,
@@ -63,12 +66,34 @@ const SCOPE_OPTIONS: ReadonlyArray<{ value: ApiKeyScope; label: string }> =
     label: `${API_KEY_SCOPE_LABELS[scope]} (${scope})`,
   }));
 
+/**
+ * 密钥不能比创建它的账号更强大：服务端会把超出角色的权限收紧。
+ * 这里只做提示与前端禁用，不改变服务端行为。
+ */
+const SCOPE_ROLE_HINT =
+  '提交后服务端会按当前账号角色自动收紧权限：普通成员仅可授予「读取」；' +
+  '编辑可授予「读取 / 上传 / 写入」；租户管理员还可授予「删除」；' +
+  '只有平台超级管理员可授予「全部权限（*）」。超出角色的权限不会生效。';
+
 /** The create and the edit form carry exactly the same fields. */
 interface ApiKeyFormValues {
   name: string;
   scopes: ApiKeyScope[];
   /** 这个 Key 是干什么用的——「渲染农场用的」「CI 流水线用的」。 */
   description?: string;
+  /** 表单里是 Dayjs 对象；提交时转成 ISO-8601 字符串，留空表示永不过期。 */
+  expires_at?: Dayjs | null;
+}
+
+/**
+ * 服务端把过期时间以 UTC 的 MySQL DATETIME（`YYYY-MM-DD HH:mm:ss`）返回。
+ * 显式按 UTC 解析，避免编辑保存时因浏览器时区产生偏移量。
+ */
+function parseExpiry(raw: string | null | undefined): Dayjs | null {
+  if (!raw) return null;
+  const normalized = raw.includes('T') ? raw : `${raw.replace(' ', 'T')}Z`;
+  const parsed = dayjs(normalized);
+  return parsed.isValid() ? parsed : null;
 }
 
 interface IntegrationsApiKeysProps {
@@ -93,6 +118,12 @@ export default function IntegrationsApiKeys(props: IntegrationsApiKeysProps): JS
   // 没选租户时密钥没有落点——后端会拒（`TENANT_REQUIRED`）。撤销密钥是
   // 租户管理员的事。
   const { canWrite, canDelete, hint, deleteHint } = useRoleWrite();
+  const currentUser = useAuthStore((s) => s.user);
+  const isSuperadmin = currentUser?.role === 'superadmin';
+  /** `*` 只有平台超级管理员能勾选；其余权限对所有角色开放。 */
+  const scopeOptions = SCOPE_OPTIONS.map((option) =>
+    option.value === '*' ? { ...option, disabled: !isSuperadmin } : option,
+  );
 
   const [createdPayload, setCreatedPayload] = useState<ApiKeyCreated | null>(null);
   const [revokingId, setRevokingId] = useState<string | null>(null);
@@ -113,12 +144,19 @@ export default function IntegrationsApiKeys(props: IntegrationsApiKeysProps): JS
     createForm.setFieldValue('scopes', ['read', 'upload']);
   }, [createOpen, createForm]);
 
+  /** Cancel / close must clear the draft, expiry included. */
+  const closeCreate = (): void => {
+    createForm.resetFields();
+    onCreateClose();
+  };
+
   const openEdit = (key: ApiKey): void => {
     setEditing(key);
     editForm.setFieldsValue({
       name: key.name,
       scopes: key.scopes ?? [],
       description: key.description ?? '',
+      expires_at: parseExpiry(key.expires_at),
     });
     setEditOpen(true);
   };
@@ -126,6 +164,7 @@ export default function IntegrationsApiKeys(props: IntegrationsApiKeysProps): JS
   const closeEdit = (): void => {
     setEditOpen(false);
     setEditing(null);
+    editForm.resetFields();
   };
 
   const onCreateSubmit = async (values: ApiKeyFormValues): Promise<void> => {
@@ -134,9 +173,10 @@ export default function IntegrationsApiKeys(props: IntegrationsApiKeysProps): JS
         name: values.name.trim(),
         scopes: values.scopes,
         description: (values.description ?? '').trim(),
+        expires_at: values.expires_at ? values.expires_at.toISOString() : undefined,
       });
       setCreatedPayload(payload);
-      onCreateClose();
+      closeCreate();
       void onReload();
     } catch (e: unknown) {
       message.error(describeError(e, '新建 API Key 失败'));
@@ -150,6 +190,8 @@ export default function IntegrationsApiKeys(props: IntegrationsApiKeysProps): JS
         name: values.name.trim(),
         scopes: values.scopes,
         description: (values.description ?? '').trim(),
+        // 服务端把空字符串当作「清除过期时间」。
+        expires_at: values.expires_at ? values.expires_at.toISOString() : '',
       });
       message.success('已保存');
       closeEdit();
@@ -209,7 +251,7 @@ export default function IntegrationsApiKeys(props: IntegrationsApiKeysProps): JS
       open={createOpen}
       title="新建 API Key"
       form={createForm}
-      onCancel={onCreateClose}
+      onCancel={closeCreate}
       onSubmit={onCreateSubmit}
       onValidationError={(e: unknown) => console.warn('[api-keys] create validation failed:', e)}
       okText="创建"
@@ -240,12 +282,29 @@ export default function IntegrationsApiKeys(props: IntegrationsApiKeysProps): JS
             placeholder="例如：给渲染农场投递素材用"
           />
         </Form.Item>
+        <Alert
+          type="info"
+          showIcon
+          message="权限范围说明"
+          description={SCOPE_ROLE_HINT}
+          style={{ marginBottom: tokens.space[3] }}
+        />
         <Form.Item
           name="scopes"
           label="权限范围"
+          extra="「全部权限（*）」仅平台超级管理员可选。"
           rules={[{ required: true, type: 'array', min: 1, message: '至少选择一项权限' }]}
         >
-          <Checkbox.Group options={[...SCOPE_OPTIONS]} />
+          <Checkbox.Group options={scopeOptions} />
+        </Form.Item>
+        <Form.Item name="expires_at" label="过期时间" extra="留空表示永不过期。">
+          <DatePicker
+            showTime
+            aria-label="过期时间"
+            format="YYYY-MM-DD HH:mm:ss"
+            placeholder="选择过期时间（留空表示永不过期）"
+            style={{ width: '100%' }}
+          />
         </Form.Item>
       </Form>
     </FormModal>
@@ -277,14 +336,31 @@ export default function IntegrationsApiKeys(props: IntegrationsApiKeysProps): JS
         >
           <Input.TextArea rows={2} maxLength={500} showCount />
         </Form.Item>
+        <Alert
+          type="info"
+          showIcon
+          message="权限范围说明"
+          description={SCOPE_ROLE_HINT}
+          style={{ marginBottom: tokens.space[3] }}
+        />
         <Form.Item
           name="scopes"
           label="权限范围"
+          extra="「全部权限（*）」仅平台超级管理员可选。"
           rules={[{ required: true, type: 'array', min: 1, message: '至少选择一项权限' }]}
         >
-          <Checkbox.Group options={[...SCOPE_OPTIONS]} />
+          <Checkbox.Group options={scopeOptions} />
         </Form.Item>
-        <TextMuted>修改权限范围会立即影响该 Key 的调用；密钥本身不可更改。</TextMuted>
+        <Form.Item name="expires_at" label="过期时间" extra="留空表示永不过期。">
+          <DatePicker
+            showTime
+            aria-label="过期时间"
+            format="YYYY-MM-DD HH:mm:ss"
+            placeholder="选择过期时间（留空表示永不过期）"
+            style={{ width: '100%' }}
+          />
+        </Form.Item>
+        <TextMuted>修改权限范围或过期时间会立即影响该 Key 的调用；密钥本身不可更改。</TextMuted>
       </Form>
     </FormModal>
   );

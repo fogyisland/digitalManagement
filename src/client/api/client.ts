@@ -231,7 +231,9 @@ async function rotateTokens(): Promise<TokenPair | null> {
  * rejected sign-in answers 401, and there is no session to renew — the caller
  * has not got one yet.
  */
-const NON_REFRESHABLE_PATHS = ['/auth/login', '/auth/platform-login', '/auth/refresh'];
+// A logout must never be retried with a fresh token: it is the one request
+// whose whole purpose is to invalidate the token it carries.
+const NON_REFRESHABLE_PATHS = ['/auth/login', '/auth/platform-login', '/auth/refresh', '/auth/logout'];
 
 /**
  * The pages a sign-in is typed on.

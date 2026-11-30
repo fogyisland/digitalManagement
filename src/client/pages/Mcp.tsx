@@ -12,7 +12,7 @@
  * only as a hash in the database, so it cannot be shown again — a lost token
  * is a new token.
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   App,
   Alert,
@@ -22,26 +22,29 @@ import {
   Input,
   Modal,
   Popconfirm,
+  Select,
   Space,
   Table,
   Typography,
 } from 'antd';
-import { CopyOutlined, DeleteOutlined, PlusOutlined } from '@ant-design/icons';
+import { CheckOutlined, CloseOutlined, CopyOutlined, DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import { mcpApi } from '@/api/mcp';
 import { useApi } from '@/api/hooks';
 import { settingsApi } from '@/api/settings';
 import { useAuthStore } from '@/stores/authStore';
+import { useTenantStore } from '@/stores/tenantStore';
 import type {
   McpScope,
   McpToken,
-  McpTokenCreated,
+  McpTokenBinding,
   McpTokenListResponse,
+  McpTokenStatus,
   McpToolCatalogue,
 } from '@/types';
 import { FormModal, Hint, PageHeader, Panel, Pill, StateBlock } from '@/components/ui';
 import { tokens } from '@/theme/tokens';
 import { formatDate } from '@/utils/format';
-import { describeError } from '@/utils/errors';
+import { toError, describeError } from '@/utils/errors';
 
 const { Text, Paragraph } = Typography;
 
@@ -70,13 +73,23 @@ const SCOPE_LABELS: Record<McpScope, string> = {
   delete: '删除（进回收站 / 彻底删除）',
 };
 
+/** Which applications the review queue shows. */
+const REQUEST_STATUS_OPTIONS: { value: McpTokenStatus | ''; label: string }[] = [
+  { value: '', label: '全部' },
+  { value: 'pending', label: '待审批' },
+  { value: 'approved', label: '已批准' },
+  { value: 'rejected', label: '已拒绝' },
+];
+
 export default function Mcp(): JSX.Element {
   const { message } = App.useApp();
   const currentUser = useAuthStore((s) => s.user);
-  // Signing a credential is a write; revoking one throws it away. The
-  // backend grades them the same way (see `role-gate.js`).
-  const canWrite = useAuthStore((s) => s.canWrite());
+  // Any signed-in account may apply — approval is the gate. Revoking is not
+  // admin-only: an owner may always cut their own token, an administrator may
+  // cut any token in the tenant.
   const canDelete = useAuthStore((s) => s.canDelete());
+  const isPlatformAdmin = currentUser?.role === 'superadmin';
+  const canReview = currentUser?.role === 'admin' || isPlatformAdmin;
 
   // The tools a token of this account unlocks.
   //
@@ -112,6 +125,37 @@ export default function Mcp(): JSX.Element {
   const tokens_ = tokenState.data?.items ?? [];
   const loading = tokenState.loading;
   const error = tokenState.error;
+  // The review queue is tenant-scoped, and the server can narrow it by status
+  // so a decided application is reachable instead of vanishing from the list.
+  const tenantId = useTenantStore((s) => s.tenantId);
+  const [requestStatus, setRequestStatus] = useState<McpTokenStatus | ''>('');
+  const [requests, setRequests] = useState<McpToken[]>([]);
+  const [requestLoading, setRequestLoading] = useState(false);
+  const [requestError, setRequestError] = useState<Error | undefined>();
+
+  const loadRequests = useCallback(async (): Promise<void> => {
+    setRequestLoading(true);
+    try {
+      const response = await mcpApi.requests(requestStatus || undefined);
+      setRequests(response.items);
+      setRequestError(undefined);
+    } catch (e: unknown) {
+      setRequestError(toError(e, '加载令牌申请失败'));
+      setRequests([]);
+    } finally {
+      setRequestLoading(false);
+    }
+    // The queue answers differently for the tenant picked in the sidebar.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [requestStatus, tenantId]);
+
+  useEffect(() => {
+    if (!canReview) return;
+    void loadRequests();
+  }, [canReview, loadRequests]);
+
+  const [resolveToken, setResolveToken] = useState<string>('');
+  const [binding, setBinding] = useState<McpTokenBinding | null>(null);
 
   useEffect(() => {
     // The instance's own address, so the snippet below points at where the
@@ -137,18 +181,58 @@ export default function Mcp(): JSX.Element {
   }, [message]);
 
   const onCreate = async (values: CreateTokenValues): Promise<void> => {
-    let created: McpTokenCreated;
     try {
-      created = await mcpApi.create({ name: values.name, scopes: values.scopes });
+      await mcpApi.create({ name: values.name, scopes: values.scopes });
     } catch (e: unknown) {
-      message.error(describeError(e, '创建令牌失败'));
+      message.error(describeError(e, '提交申请失败'));
       return;
     }
     setCreateOpen(false);
     createForm.resetFields();
     await tokenState.reload();
-    // The clear token is in this one answer and nowhere else.
-    setIssued({ token: created.token, name: created.name });
+    await loadRequests();
+    // No clear token yet: a platform administrator has to approve first.
+    message.success('申请已提交，等待平台管理员审批');
+  };
+
+  const onReveal = async (token: McpToken): Promise<void> => {
+    try {
+      const revealed = await mcpApi.reveal(token.id);
+      setIssued({ token: revealed.token, name: token.name });
+    } catch (e: unknown) {
+      message.error(describeError(e, '获取明文令牌失败'));
+    }
+  };
+
+  const onApprove = async (token: McpToken): Promise<void> => {
+    try {
+      await mcpApi.approve(token.id, token.scopes);
+      message.success('已批准，申请人现在可以领取明文令牌');
+      await loadRequests();
+      await tokenState.reload();
+    } catch (e: unknown) {
+      message.error(describeError(e, '批准失败'));
+    }
+  };
+
+  const onReject = async (token: McpToken): Promise<void> => {
+    try {
+      await mcpApi.reject(token.id, '平台管理员拒绝了此申请');
+      message.success('已拒绝该申请');
+      await loadRequests();
+      await tokenState.reload();
+    } catch (e: unknown) {
+      message.error(describeError(e, '拒绝失败'));
+    }
+  };
+
+  const onResolve = async (): Promise<void> => {
+    try {
+      const result = await mcpApi.resolve(resolveToken.trim());
+      setBinding(result);
+    } catch (e: unknown) {
+      message.error(describeError(e, '反查绑定账号失败'));
+    }
   };
 
   const onRevoke = async (id: string): Promise<void> => {
@@ -160,6 +244,17 @@ export default function Mcp(): JSX.Element {
     }
     message.success('令牌已吊销');
     await tokenState.reload();
+  };
+
+  /**
+   * The server lets an owner revoke their own token even when their role has
+   * no delete scope; an administrator may revoke any token of the tenant. The
+   * button follows that rule instead of hiding the owner's own credential.
+   */
+  const canRevoke = (token: McpToken): boolean => {
+    if (!currentUser) return false;
+    if (canDelete) return true;
+    return token.user_id !== null && token.user_id === currentUser.id;
   };
 
   /**
@@ -214,14 +309,13 @@ export default function Mcp(): JSX.Element {
         title="MCP 接入"
         subtitle="让 AI 客户端用这个账户的身份读写资产库"
         extra={
-          <Hint title={canWrite ? null : '新建令牌需要 editor 及以上的角色'}>
+          <Hint title={null}>
             <Button
               type="primary"
               icon={<PlusOutlined />}
               onClick={() => setCreateOpen(true)}
-              disabled={!canWrite}
             >
-              新建令牌
+              申请令牌
             </Button>
           </Hint>
         }
@@ -233,7 +327,7 @@ export default function Mcp(): JSX.Element {
           把它填进 MCP 客户端（Claude Desktop、Claude Code、Cursor 等），客户端就能列出、检索并按权限修改资产库。
         </Paragraph>
         <Paragraph style={{ color: tokens.color.textMuted, marginBottom: 0 }}>
-          明文令牌只在签发时出现一次。之后数据库里只剩它的哈希——丢了就重建一个，旧的那个吊销掉即可。
+          申请提交后处于「待审批」，只有平台管理员批准后才能使用。获批后由申请人在这里领取一次明文令牌；领取后数据库里只剩哈希，丢了就重新申请，旧的那个吊销掉。
         </Paragraph>
       </Panel>
 
@@ -351,11 +445,20 @@ export default function Mcp(): JSX.Element {
               },
               {
                 title: '状态',
-                dataIndex: 'is_active',
-                width: 90,
-                render: (active: boolean) => (
-                  <Pill value={active ? 'active' : 'revoked'} tone={active ? 'success' : 'danger'} mono />
-                ),
+                dataIndex: 'status',
+                width: 130,
+                render: (status: McpToken['status'], token: McpToken) => {
+                  const label =
+                    status === 'pending'
+                      ? '待审批'
+                      : status === 'rejected'
+                        ? '已拒绝'
+                        : token.is_active
+                          ? '可用'
+                          : '已吊销';
+                  const tone = status === 'approved' ? (token.is_active ? 'success' : 'danger') : 'info';
+                  return <Pill value={label} tone={tone} mono />;
+                },
               },
               {
                 title: '最近使用',
@@ -374,23 +477,45 @@ export default function Mcp(): JSX.Element {
                 title: '操作',
                 width: 90,
                 render: (_: unknown, token: McpToken) => (
+                  <Space size={2}>
+                    {token.status === 'approved' && token.is_active ? (
+                      <Button
+                        size="small"
+                        type="text"
+                        icon={<CopyOutlined />}
+                        onClick={() => void onReveal(token)}
+                        aria-label={`获取明文令牌 ${token.name}`}
+                      >
+                        获取明文
+                      </Button>
+                    ) : null}
                   <Popconfirm
                     title="吊销这个令牌？"
                     description="使用它的客户端会立刻失去访问权限。"
                     okText="吊销"
                     cancelText="取消"
                     onConfirm={() => void onRevoke(token.id)}
-                    disabled={!token.is_active || !canDelete}
+                    disabled={!token.is_active || !canRevoke(token)}
                   >
                     <Button
                       size="small"
                       type="text"
                       danger
                       icon={<DeleteOutlined />}
-                      disabled={!token.is_active || !canDelete}
+                      disabled={!token.is_active || !canRevoke(token)}
+                      title={
+                        !token.is_active
+                          ? '这个令牌已经吊销'
+                          : !canRevoke(token)
+                            ? '只有令牌本人或租户管理员可以吊销'
+                            : token.user_id === currentUser?.id
+                              ? '吊销你自己的令牌'
+                              : '吊销该租户的令牌'
+                      }
                       aria-label={`吊销令牌 ${token.name}`}
                     />
                   </Popconfirm>
+                  </Space>
                 ),
               },
             ]}
@@ -398,9 +523,143 @@ export default function Mcp(): JSX.Element {
         )}
       </Panel>
 
+      {canReview ? (
+        <Panel title="令牌申请审批">
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'flex-end',
+              marginBottom: tokens.space[3],
+            }}
+          >
+            <Select<McpTokenStatus | ''>
+              value={requestStatus}
+              onChange={(value) => setRequestStatus(value)}
+              style={{ width: 140 }}
+              options={REQUEST_STATUS_OPTIONS}
+              aria-label="令牌申请状态"
+            />
+          </div>
+          {requestError && !requestLoading ? (
+            <StateBlock
+              status="error"
+              title="申请列表加载失败"
+              error={requestError}
+              errorFallback="无法加载令牌申请"
+              onRetry={() => void loadRequests()}
+            />
+          ) : (
+            <Table<McpToken>
+              rowKey="id"
+              dataSource={requests}
+              loading={requestLoading}
+              locale={{ emptyText: '没有符合条件的申请' }}
+              columns={[
+                { title: '名称', dataIndex: 'name' },
+                {
+                  title: '申请人',
+                  dataIndex: 'user_name',
+                  render: (value: string | null, item: McpToken) =>
+                    `${value ?? '未知账号'}（#${item.user_id ?? '—'}）`,
+                },
+                {
+                  title: '申请的权限',
+                  dataIndex: 'scopes',
+                  render: (scopes: McpScope[]) => (
+                    <Space size={4} wrap>
+                      {scopes.map((scope) => (
+                        <Pill key={scope} value={scope} tone="accent" mono />
+                      ))}
+                    </Space>
+                  ),
+                },
+                {
+                  title: '状态',
+                  dataIndex: 'status',
+                  width: 150,
+                  render: (status: McpTokenStatus, item: McpToken) => (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                      <Pill
+                        value={
+                          status === 'approved' ? '已批准' : status === 'rejected' ? '已拒绝' : '待审批'
+                        }
+                        tone={status === 'approved' ? 'success' : status === 'rejected' ? 'danger' : 'info'}
+                      />
+                      {item.status === 'rejected' && item.reject_reason ? (
+                        <Text
+                          style={{ color: tokens.color.textMuted, fontSize: tokens.fontSize.xs }}
+                          title={item.reject_reason}
+                        >
+                          {item.reject_reason}
+                        </Text>
+                      ) : null}
+                    </div>
+                  ),
+                },
+                {
+                  title: '操作',
+                  width: 180,
+                  render: (_: unknown, token: McpToken) =>
+                    token.status === 'pending' ? (
+                      <Space size={4}>
+                        <Button
+                          size="small"
+                          type="primary"
+                          icon={<CheckOutlined />}
+                          onClick={() => void onApprove(token)}
+                          aria-label={`批准 ${token.name}`}
+                        >
+                          批准
+                        </Button>
+                        <Button
+                          size="small"
+                          danger
+                          icon={<CloseOutlined />}
+                          onClick={() => void onReject(token)}
+                          aria-label={`拒绝 ${token.name}`}
+                        >
+                          拒绝
+                        </Button>
+                      </Space>
+                    ) : (
+                      <Text style={{ color: tokens.color.textMuted, fontSize: tokens.fontSize.sm }}>
+                        {token.status === 'approved' ? '已批准，无需再审批' : '已拒绝，无需再审批'}
+                      </Text>
+                    ),
+                },
+              ]}
+            />
+          )}
+        </Panel>
+      ) : null}
+
+      {isPlatformAdmin ? (
+        <Panel title="按令牌反查绑定账号">
+          <Paragraph style={{ color: tokens.color.textMuted }}>
+            外部系统只拿着令牌时，可以在这里查出它绑定的用户编号（users.id，自增整数）、账号与租户。
+          </Paragraph>
+          <Space.Compact style={{ width: '100%', maxWidth: 640 }}>
+            <Input
+              value={resolveToken}
+              onChange={(event) => setResolveToken(event.target.value)}
+              placeholder="dam_mcp_..."
+              aria-label="要反查的 MCP 令牌"
+            />
+            <Button onClick={() => void onResolve()} disabled={!resolveToken.trim()}>
+              反查
+            </Button>
+          </Space.Compact>
+          {binding ? (
+            <div style={{ marginTop: tokens.space[3], fontFamily: tokens.font.mono, fontSize: tokens.fontSize.sm }}>
+              {`用户 #${binding.user_id} · ${binding.username} · ${binding.role} · 租户 ${binding.tenant_id} · 权限 ${binding.scopes.join(',')}`}
+            </div>
+          ) : null}
+        </Panel>
+      ) : null}
+
       <FormModal<CreateTokenValues>
         open={createOpen}
-        title="新建 MCP 令牌"
+        title="申请 MCP 令牌"
         form={createForm}
         onCancel={() => {
           // Cancelling has to leave the form as it was found.
@@ -413,7 +672,7 @@ export default function Mcp(): JSX.Element {
           setCreateOpen(false);
         }}
         onSubmit={onCreate}
-        okText="创建"
+        okText="提交申请"
         width={520}
       >
         <Form<CreateTokenValues>
@@ -436,7 +695,7 @@ export default function Mcp(): JSX.Element {
       </FormModal>
 
       <Modal
-        title="令牌已创建 —— 复制下来"
+        title="令牌已获批 —— 复制下来"
         open={Boolean(issued)}
         okText="我已保存"
         cancelButtonProps={{ style: { display: 'none' } }}

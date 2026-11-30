@@ -26,6 +26,12 @@ const bcrypt = require('bcryptjs');
 const dotenv = require('dotenv');
 
 const { fixtureSchema } = require('./fixture-schema');
+const { createDb, createPool } = require('../../src/server/lib/db');
+const {
+  issueMcpToken,
+  decideMcpToken,
+  revealMcpToken,
+} = require('../../src/server/lib/mcp-tokens');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const SERVER = path.join(ROOT, 'src', 'server', 'server.js');
@@ -33,7 +39,7 @@ const SERVER = path.join(ROOT, 'src', 'server', 'server.js');
 dotenv.config({ path: path.join(ROOT, '.env') });
 
 const DB_HOST = process.env.DB_HOST || '127.0.0.1';
-const DB_PORT = parseInt(process.env.DB_PORT || '3307', 10);
+const DB_PORT = parseInt(process.env.DB_PORT || '3306', 10);
 const DB_USER = process.env.DB_USER || 'dam';
 const DB_PASSWORD = process.env.DB_PASSWORD || '';
 
@@ -72,6 +78,7 @@ const PNG_1X1 = Buffer.from([
 let tmpRoot = null;
 let child = null;
 let port = null;
+let control = null;
 let rpcId = 0;
 
 /**
@@ -317,32 +324,49 @@ async function main() {
         ],
       );
     }
+    const userIds = {};
+    let nextUserId = 1;
     for (const [username, role] of [
       ['mcp-viewer', 'viewer'],
       ['mcp-editor', 'editor'],
       ['mcp-admin', 'admin'],
     ]) {
+      const userId = nextUserId;
+      nextUserId += 1;
+      userIds[username] = userId;
       await db.query(
         'INSERT INTO users (id, tenant_id, username, email, password_hash, role) VALUES (?, ?, ?, ?, ?, ?)',
-        [`u-${username}`, 'mcp-a', username, `${username}@dam.local`, password, role],
+        [userId, 'mcp-a', username, `${username}@dam.local`, password, role],
       );
     }
     await db.end();
 
+    // The approval step is exercised directly against this handle: the suite
+    // has no platform administrator account, and what it pins is the MCP
+    // layer's behaviour once a token has been approved.
+    const approverId = userIds['mcp-admin'];
+    control = createDb(
+      createPool({
+        dbHost: DB_HOST,
+        dbPort: DB_PORT,
+        dbUser: DB_USER,
+        dbPassword: DB_PASSWORD,
+        dbName: SCHEMA,
+      }),
+    );
+
     const json = { 'content-type': 'application/json' };
 
     /**
-     * Log in and issue an MCP token for the account.
+     * Log in, apply for an MCP token, approve it, and reveal the clear token.
      *
-     * The HTTP door (`POST /api/v1/mcp/tokens`) carries the editor-level
-     * role gate now, so a **viewer cannot reach it** — which is right: a
-     * viewer may not sign a credential for itself. The viewer's token is
-     * therefore minted straight against the database, because what this
-     * probe is about is the *MCP layer's* behaviour: the tool set a token
-     * carries follows the role that issued it, whatever door issued it.
-     *
-     * The editor and the administrator go through the HTTP door, so this
-     * also pins that the gate lets the roles that may hold a credential.
+     * An application is pending until a platform administrator approves it,
+     * and the clear token is no longer part of the POST answer — the owner
+     * reveals it afterwards. The viewer's application is made straight
+     * against the database; what this probe pins is the *MCP layer's*
+     * behaviour: the tool set a token carries follows the role that issued
+     * it, whatever door issued it. The editor and the administrator go
+     * through the HTTP door, so this also pins that door's answer.
      *
      * @param {string} username
      * @returns {Promise<string>} the clear token
@@ -356,30 +380,34 @@ async function main() {
       assert.equal(login.status, 200, `${username} must be able to log in`);
 
       if (username === 'mcp-viewer') {
-        const { createDb, createPool } = require('../../src/server/lib/db');
-        const { issueMcpToken } = require('../../src/server/lib/mcp-tokens');
-        const pool = createPool({
-          dbHost: DB_HOST,
-          dbPort: DB_PORT,
-          dbUser: DB_USER,
-          dbPassword: DB_PASSWORD,
-          dbName: SCHEMA,
+        const rows = await control.query(
+          'SELECT id, tenant_id, username, role FROM users WHERE username = ?',
+          [username],
+        );
+        const user = rows[0];
+        assert.ok(user, `${username} must exist in the database`);
+        const created = await issueMcpToken(control, user, {
+          name: `${username} 的 MCP 接入`,
         });
-        const connection = createDb(pool);
-        try {
-          const rows = await connection.query(
-            'SELECT id, tenant_id, username, role FROM users WHERE username = ?',
-            [username],
-          );
-          const user = rows[0];
-          const created = await issueMcpToken(connection, user, {
-            name: `${username} 的 MCP 接入`,
-          });
-          assert.ok(created.token, 'the issued token must be shown once');
-          return created.token;
-        } finally {
-          await pool.end();
-        }
+        const approved = await decideMcpToken(
+          control,
+          created.id,
+          { id: approverId },
+          { action: 'approve' },
+        );
+        assert.ok(
+          approved && approved.status === 'approved',
+          `${username}'s application must be approved before the token works`,
+        );
+        const revealed = await revealMcpToken(
+          control,
+          created.id,
+          { id: user.id },
+          { tenantId: user.tenant_id, isSuperadmin: false },
+          false,
+        );
+        assert.ok(revealed && revealed.token, `${username}'s approved token must be revealed`);
+        return revealed.token;
       }
 
       const created = await call('/api/v1/mcp/tokens', {
@@ -388,8 +416,27 @@ async function main() {
         body: JSON.stringify({ name: `${username} 的 MCP 接入` }),
       });
       assert.equal(created.status, 201, `${username} must be able to issue a token`);
-      assert.ok(created.body.token, 'the issued token must be shown once');
-      return created.body.token;
+      const approved = await decideMcpToken(
+        control,
+        created.body.id,
+        { id: approverId },
+        { action: 'approve' },
+      );
+      assert.ok(
+        approved && approved.status === 'approved',
+        `${username}'s application must be approved before the token works`,
+      );
+      const revealed = await call(`/api/v1/mcp/tokens/${created.body.id}/reveal`, {
+        method: 'POST',
+        headers: { ...json, authorization: `Bearer ${login.body.access_token}` },
+      });
+      assert.equal(
+        revealed.status,
+        200,
+        `${username} must be able to reveal the approved token: ${JSON.stringify(revealed.body)}`,
+      );
+      assert.ok(revealed.body.token, `${username}'s approved token must be revealed`);
+      return revealed.body.token;
     }
 
     // --- the protocol ------------------------------------------------------
@@ -733,6 +780,7 @@ async function main() {
       child.kill();
       child = null;
     }
+    if (control) await control.pool.end();
     await dropSchema(SCHEMA);
     if (tmpRoot) {
       fs.rmSync(tmpRoot, { recursive: true, force: true });

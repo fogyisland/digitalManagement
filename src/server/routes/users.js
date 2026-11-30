@@ -17,7 +17,6 @@
 
 const express = require('express');
 const bcrypt = require('bcryptjs');
-const { nanoid } = require('nanoid');
 const { adminRequired, revokeUserSessions } = require('../lib/auth');
 const { toUser, toPage } = require('../lib/dto');
 const { parsePositiveInt } = require('../lib/util');
@@ -112,19 +111,18 @@ function createUsersRouter({ db }) {
     // No role asked for: the least privilege, which is what a new account
     // gets until somebody says otherwise.
     const safeRole = role === undefined || role === null ? 'viewer' : String(role);
-    const id = nanoid();
     // A write lands in one concrete tenant — see `resolveWriteTenant`. For
     // everybody else that is the tenant their credential speaks for; a
     // platform administrator names it in `X-Tenant`, which narrows their
     // scope to that tenant before this handler runs.
     const tenantId = await resolveWriteTenant(db, req.tenantScope);
+    let id;
     try {
-      await db
+      const inserted = await db
         .prepare(
-          'INSERT INTO users (id, tenant_id, username, email, display_name, password_hash, role) VALUES (?, ?, ?, ?, ?, ?, ?)',
+          'INSERT INTO users (tenant_id, username, email, display_name, password_hash, role) VALUES (?, ?, ?, ?, ?, ?)',
         )
         .run(
-          id,
           tenantId,
           String(username),
           email || null,
@@ -132,6 +130,8 @@ function createUsersRouter({ db }) {
           bcrypt.hashSync(String(password), 10),
           safeRole,
         );
+      // The database assigns the number; the row is read back with it.
+      id = Number(inserted.insertId ?? inserted.lastInsertRowid);
     } catch (e) {
       // A username that is taken is the caller's mistake and the driver says
       // which value was taken. Anything else is the server's, and its message

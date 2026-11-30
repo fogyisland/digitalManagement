@@ -47,14 +47,14 @@ const { fixtureSchema } = require('./fixture-schema');
 const ROOT = path.resolve(__dirname, '..', '..');
 const SERVER = path.join(ROOT, 'src', 'server', 'server.js');
 
-const { resolveMcpPrincipal } = require('../../src/server/lib/mcp-tokens');
+const { resolveMcpPrincipal, decideMcpToken } = require('../../src/server/lib/mcp-tokens');
 const { toolsForScopes } = require('../../src/server/lib/mcp-tool-catalogue');
 const { connect } = require('../../src/server/lib/db');
 
 dotenv.config({ path: path.join(ROOT, '.env') });
 
 const DB_HOST = process.env.DB_HOST || '127.0.0.1';
-const DB_PORT = parseInt(process.env.DB_PORT || '3307', 10);
+const DB_PORT = parseInt(process.env.DB_PORT || '3306', 10);
 const DB_USER = process.env.DB_USER || 'dam';
 const DB_PASSWORD = process.env.DB_PASSWORD || '';
 
@@ -72,6 +72,7 @@ let child = null;
 let port = null;
 let db = null;
 let door = null;
+let approverId = null;
 
 /**
  * @param {string} schema
@@ -169,9 +170,13 @@ async function login(username, password) {
  * Ask for an MCP token and answer with the scopes the server actually
  * granted.
  *
+ * The application is pending when it is issued. It is approved straight away
+ * against the suite's own handle, and the clear token is then revealed to its
+ * owner through the HTTP door — the same two steps a real applicant takes.
+ *
  * @param {string} token the bearer token of the maker
  * @param {string[]} scopes the scopes asked for
- * @returns {Promise<{status: number, scopes: string[]|null, body: any}>}
+ * @returns {Promise<{status: number, scopes: string[]|null, body: any, token: string|null}>}
  */
 async function mintToken(token, scopes) {
   const response = await call('/api/v1/mcp/tokens', {
@@ -179,10 +184,36 @@ async function mintToken(token, scopes) {
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body: JSON.stringify({ name: `probe-${scopes.join('-')}`, scopes }),
   });
+  const created = response.body;
+  let clearToken = null;
+  if (created && created.id) {
+    const approved = await decideMcpToken(
+      door,
+      created.id,
+      { id: approverId },
+      { action: 'approve' },
+    );
+    assert.ok(
+      approved && approved.status === 'approved',
+      `the application must be approved before the token can be used: ${JSON.stringify(approved)}`,
+    );
+    const revealed = await call(`/api/v1/mcp/tokens/${created.id}/reveal`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    assert.strictEqual(
+      revealed.status,
+      200,
+      `the owner must be able to reveal the approved token, got ${revealed.status}: ${JSON.stringify(revealed.body)}`,
+    );
+    clearToken = revealed.body && revealed.body.token;
+    assert.ok(clearToken, 'the approved token must be revealed to its owner');
+  }
   return {
     status: response.status,
-    scopes: response.body && response.body.scopes ? response.body.scopes : null,
-    body: response.body,
+    scopes: created && created.scopes ? created.scopes : null,
+    body: created,
+    token: clearToken,
   };
 }
 
@@ -233,12 +264,16 @@ async function main() {
       'tenant-mcp',
       'active',
     ]);
-    for (const role of ['viewer', 'editor', 'admin']) {
+    const userIds = {};
+    for (const [index, role] of ['viewer', 'editor', 'admin'].entries()) {
+      const userId = index + 1;
+      userIds[role] = userId;
       await db.query(
         'INSERT INTO users (id, tenant_id, username, email, password_hash, role) VALUES (?, ?, ?, ?, ?, ?)',
-        [`u-${role}`, 'tenant-mcp', role, `${role}@dam.local`, password, role],
+        [userId, 'tenant-mcp', role, `${role}@dam.local`, password, role],
       );
     }
+    approverId = userIds.admin;
     // The connection stays open: the door is resolved against the database
     // from here on, which is the point of the suite.
     //
@@ -306,7 +341,7 @@ async function main() {
 
       // Now the door itself. The token is read-only, so the tools it is
       // offered must not include the ones that write or delete.
-      const principal = await resolveMcpPrincipal(door, minted.body.token);
+      const principal = await resolveMcpPrincipal(door, minted.token);
       assert.ok(principal, 'the issued token must resolve to a principal');
       assert.deepStrictEqual(
         principal.scopes,
@@ -347,7 +382,7 @@ async function main() {
       // row or a migration would leave them.
       await db.query("UPDATE mcp_tokens SET scopes = '' WHERE id = ?", [minted.body.id]);
 
-      const principal = await resolveMcpPrincipal(door, minted.body.token);
+      const principal = await resolveMcpPrincipal(door, minted.token);
       assert.ok(principal, 'the issued token must still resolve to a principal');
       assert.deepStrictEqual(
         principal.scopes,
@@ -365,7 +400,7 @@ async function main() {
         201,
         `an editor's token request must be answered, got ${minted.status}: ${JSON.stringify(minted.body)}`,
       );
-      const principal = await resolveMcpPrincipal(door, minted.body.token);
+      const principal = await resolveMcpPrincipal(door, minted.token);
       assert.ok(principal, 'the issued token must resolve to a principal');
       assert.deepStrictEqual(
         principal.scopes,

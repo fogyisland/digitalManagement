@@ -4,7 +4,10 @@ import { Spin } from 'antd';
 import MainLayout from '@/components/layout/MainLayout';
 import { useAuthStore } from '@/stores/authStore';
 
+const Landing = lazy(() => import('@/pages/Landing'));
+const About = lazy(() => import('@/pages/About'));
 const Login = lazy(() => import('@/pages/Login'));
+const TenantRegister = lazy(() => import('@/pages/TenantRegister'));
 const PlatformLogin = lazy(() => import('@/pages/PlatformLogin'));
 const Platform = lazy(() => import('@/pages/Platform'));
 const Dashboard = lazy(() => import('@/pages/Dashboard'));
@@ -58,7 +61,7 @@ function AdminOnly() {
   // A platform administrator is at least an administrator — the backend's
   // `adminRequired` lets them through as well, and a guard that is stricter
   // than the server hides a page they may actually use.
-  if (user.role !== 'admin' && user.role !== 'superadmin') return <Navigate to="/" replace />;
+  if (user.role !== 'admin' && user.role !== 'superadmin') return <Navigate to="/app" replace />;
   return <Outlet />;
 }
 
@@ -74,7 +77,7 @@ function SuperadminOnly() {
   if (!user) {
     return <Navigate to="/login" replace state={{ from: returnAddress(location) }} />;
   }
-  if (user.role !== 'superadmin') return <Navigate to="/" replace />;
+  if (user.role !== 'superadmin') return <Navigate to="/app" replace />;
   return <Outlet />;
 }
 
@@ -84,11 +87,18 @@ function PageLoader() {
 const lazyPage = (C: React.LazyExoticComponent<React.ComponentType>) => <Suspense fallback={<PageLoader />}><C /></Suspense>;
 
 export const router = createBrowserRouter([
+  // The public front door: project information and business enquiries. It is
+  // deliberately outside every guard — nobody has a session here yet.
+  { path: '/', element: lazyPage(Landing) },
+  { path: '/about', element: lazyPage(About) },
   // The setup wizard lives outside the auth guard on purpose: it is what
   // creates the first credential, so there is nobody to authenticate yet.
   { path: '/init', element: lazyPage(InitWizard) },
   // The tenant door — the login page names the tenant it signs into.
   { path: '/login', element: lazyPage(Login) },
+  // The application door — public, like the login page: there is no tenant
+  // and no session yet, so it must not sit behind the auth guard.
+  { path: '/register', element: lazyPage(TenantRegister) },
   // The platform door — one layer above every tenant, for platform
   // administrators only. It lives outside the guard for the same reason the
   // wizard does: it is what establishes who the caller is.
@@ -99,24 +109,26 @@ export const router = createBrowserRouter([
     { element: <SuperadminOnly />, children: [
       { path: 'platform', element: lazyPage(Platform) },
     ] },
-    { element: <MainLayout />, children: [
+    // Everything inside the application now lives under /app, leaving / for
+    // the public landing page.
+    { path: 'app', element: <MainLayout />, children: [
       { index: true, element: lazyPage(Dashboard) },
-      { path: 'library', element: lazyPage(Library) },
-      { path: 'library/:id', element: lazyPage(AssetDetail) },
-      { path: 'import', element: lazyPage(Import) },
+      { path: '/app/library', element: lazyPage(Library) },
+      { path: '/app/library/:id', element: lazyPage(AssetDetail) },
+      { path: '/app/import', element: lazyPage(Import) },
       // Back-compat: the legacy /assets/upload route now lands on /import.
-      { path: 'assets/upload', element: <Navigate to="/import" replace /> },
-      { path: 'jobs', element: lazyPage(Jobs) },
-      { path: 'organize', element: lazyPage(Organize) },
+      { path: '/app/assets/upload', element: <Navigate to="/app/import" replace /> },
+      { path: '/app/jobs', element: lazyPage(Jobs) },
+      { path: '/app/organize', element: lazyPage(Organize) },
       // The tenant's own trail: what its people changed. The platform layer's
       // own actions live one layer up, in the platform console.
-      { path: 'audit', element: lazyPage(Audit) },
-      { path: 'integrations', element: lazyPage(Integrations) },
+      { path: '/app/audit', element: lazyPage(Audit) },
+      { path: '/app/integrations', element: lazyPage(Integrations) },
       // The ComfyUI installations that push assets into this tenant. They
       // register themselves; this page is the read side of that.
-      { path: 'comfy-nodes', element: lazyPage(ComfyNodes) },
-      { path: 'settings', element: lazyPage(Settings) },
-      { element: <AdminOnly />, children: [{ path: 'users', element: lazyPage(Users) }] },
+      { path: '/app/comfy-nodes', element: lazyPage(ComfyNodes) },
+      { path: '/app/settings', element: lazyPage(Settings) },
+      { element: <AdminOnly />, children: [{ path: '/app/users', element: lazyPage(Users) }] },
       // The tenant list belongs to the platform administrator alone, and it
       // lives on the platform layer — so an old link to it lands there.
       { element: <SuperadminOnly />, children: [
@@ -124,12 +136,25 @@ export const router = createBrowserRouter([
       ] },
       // The MCP tokens belong to the account itself — every account has one.
       //
-      // The page lives at `/mcp-access`, not at `/mcp`: the MCP protocol's own
-      // endpoint is mounted at `/mcp` and answers every request under that
+      // The page lives at `/app/mcp-access`, not at `/mcp`: the MCP protocol's
+      // own endpoint is mounted at `/mcp` and answers every request under that
       // prefix, so a page there would be a 405 on reload. The machine endpoint
       // keeps the short path — that is the URL an AI client is configured with.
-      { path: 'mcp-access', element: lazyPage(Mcp) },
+      { path: '/app/mcp-access', element: lazyPage(Mcp) },
       { path: '*', element: lazyPage(NotFound) },
     ] },
+    // Deep links from before the landing page existed still reach the app.
+    { path: 'library/*', element: <Navigate to="/app/library" replace /> },
+    { path: 'import', element: <Navigate to="/app/import" replace /> },
+    { path: 'jobs', element: <Navigate to="/app/jobs" replace /> },
+    { path: 'organize', element: <Navigate to="/app/organize" replace /> },
+    { path: 'audit', element: <Navigate to="/app/audit" replace /> },
+    { path: 'integrations', element: <Navigate to="/app/integrations" replace /> },
+    { path: 'comfy-nodes', element: <Navigate to="/app/comfy-nodes" replace /> },
+    { path: 'settings', element: <Navigate to="/app/settings" replace /> },
+    { path: 'users', element: <Navigate to="/app/users" replace /> },
+    { path: 'mcp-access', element: <Navigate to="/app/mcp-access" replace /> },
+    { path: 'tenants', element: <Navigate to="/platform" replace /> },
   ] },
+  { path: '*', element: lazyPage(NotFound) },
 ]);

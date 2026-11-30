@@ -27,10 +27,11 @@
  * then writes the signing key. A failure before the key is written leaves the
  * instance uninitialized and the wizard open for another try.
  *
- * Every endpoint but `status` requires `X-Init-Token`: the token comes from
- * `INIT_TOKEN` or is generated per boot and printed to the console. A wizard
- * that answers to anybody is a way to take an instance over before its owner
- * reaches it.
+ * The wizard is a plain three-page setup flow: no boot-time token and no
+ * credential to copy from the console. It is reachable only while the
+ * instance is uninitialized, and closes as soon as the seed step writes the
+ * signing key and creates the administrator. Deployers should keep the setup
+ * port private until the wizard is finished.
  */
 
 const express = require('express');
@@ -38,9 +39,8 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
-const { nanoid } = require('nanoid');
 const mysql = require('mysql2/promise');
-const { getConfig, DEV_PLACEHOLDER_SECRET } = require('../config');
+const { getConfig, PLACEHOLDER_SECRETS } = require('../config');
 const { initSchema } = require('../lib/schema');
 const { seedDatabase } = require('../lib/seed');
 const { ALL_TENANTS, SUPERADMIN_ROLE } = require('../lib/tenant');
@@ -124,6 +124,23 @@ function wizardDatabaseSettings() {
   };
 }
 
+/**
+ * `/status` decides whether to show the wizard. An unreachable database must
+ * answer "no account found", not 500 — otherwise the page that can fix the
+ * connection is hidden by the connection error itself.
+ *
+ * @param {object|null} serverDb
+ * @returns {Promise<object|null>}
+ */
+async function wizardDbOrNull(serverDb) {
+  try {
+    return await usableDb(serverDb);
+  } catch (error) {
+    console.warn('[init] the wizard cannot reach the configured database:', error.message);
+    return null;
+  }
+}
+
 async function usableDb(serverDb) {
   if (serverDb) return serverDb;
   const settings = wizardDatabaseSettings();
@@ -159,37 +176,33 @@ async function closeWizardDb() {
 /**
  * @param {{
  *   db: object|null,
- *   checkToken: (req: import('express').Request) => boolean,
  *   reload: () => Promise<{ok: true}>,
  * }} deps `reload` points the running application at the configuration the
  *   wizard just wrote; it is required, because a wizard that cannot finish
  *   itself would leave the operator with nothing to do but restart by hand.
  * @returns {import('express').Router}
  */
-function createInitRouter({ db, checkToken, reload }) {
+function createInitRouter({ db, reload }) {
   if (typeof reload !== 'function') {
     throw new Error('createInitRouter needs a reload function');
   }
   const router = express.Router();
 
   // --- the gate -------------------------------------------------------------
-  // `status` stays open: the frontend needs it to decide whether to show the
-  // wizard at all. Everything else is 404 once the instance is initialized,
-  // and 403 without the token.
+  // `status` stays open so the page can decide whether to show the wizard.
+  // Every other step is refused once the instance is initialized — the setup
+  // door closes itself when there is nothing left to set up.
   router.use(asyncHandler(async (req, res, next) => {
     if (req.path === '/status' && req.method === 'GET') return next();
-    const status = await initStatus({ envFile: envFileOf(), db: await usableDb(db) });
+    const status = await initStatus({ envFile: envFileOf(), db: await wizardDbOrNull(db) });
     if (status.initialized) {
       return res.status(404).json({ detail: 'Not found' });
-    }
-    if (!checkToken(req)) {
-      return res.status(403).json({ detail: 'Invalid init token' });
     }
     return next();
   }));
 
   router.get('/status', asyncHandler(async (_req, res) => {
-    return res.json(await initStatus({ envFile: envFileOf(), db: await usableDb(db) }));
+    return res.json(await initStatus({ envFile: envFileOf(), db: await wizardDbOrNull(db) }));
   }));
 
   // --- step 1: the database -------------------------------------------------
@@ -261,7 +274,7 @@ function createInitRouter({ db, checkToken, reload }) {
     // itself. A real secret that is already present is left alone.
     const existingSecret = readEnvFile(envFile).JWT_SECRET || '';
     const keepsSecret =
-      existingSecret.trim().length > 0 && existingSecret !== DEV_PLACEHOLDER_SECRET;
+      existingSecret.trim().length > 0 && !PLACEHOLDER_SECRETS.includes(existingSecret.trim());
     writeEnvFile(
       envFile,
       mergeEnv(envFile, {
@@ -325,12 +338,14 @@ function createInitRouter({ db, checkToken, reload }) {
         return res.status(409).json({ detail: 'That username is taken' });
       }
 
-      const userId = nanoid();
-      await wizardDb
+      const inserted = await wizardDb
         .prepare(
-          'INSERT INTO users (id, tenant_id, username, email, password_hash, role, is_active) VALUES (?, ?, ?, ?, ?, ?, 1)',
+          'INSERT INTO users (tenant_id, username, email, password_hash, role, is_active) VALUES (?, ?, ?, ?, ?, 1)',
         )
-        .run(userId, ALL_TENANTS, username, email, bcrypt.hashSync(password, 10), SUPERADMIN_ROLE);
+        .run(ALL_TENANTS, username, email, bcrypt.hashSync(password, 10), SUPERADMIN_ROLE);
+      // Users are numbered by MySQL from 1 — a token can name this account
+      // with a plain integer, with no string-id translation anywhere.
+      const userId = Number(inserted.insertId ?? inserted.lastInsertRowid);
 
       return res.json({ ok: true, tenant_id: ALL_TENANTS, user_id: userId });
     } finally {
@@ -436,7 +451,8 @@ function createInitRouter({ db, checkToken, reload }) {
     // and never learns it.
     const latest = readEnvFile(envFile);
     const existingSecret = String(latest.JWT_SECRET || '').trim();
-    const keepsSecret = existingSecret.length > 0 && existingSecret !== DEV_PLACEHOLDER_SECRET;
+    const keepsSecret =
+      existingSecret.length > 0 && !PLACEHOLDER_SECRETS.includes(existingSecret.trim());
     const jwtSecret = keepsSecret
       ? existingSecret
       : crypto.randomBytes(32).toString('hex');
@@ -464,22 +480,6 @@ function createInitRouter({ db, checkToken, reload }) {
   return router;
 }
 
-/**
- * The `X-Init-Token` guard.
- *
- * @param {string} expected
- * @returns {(req: import('express').Request) => boolean}
- */
-function tokenChecker(expected) {
-  return (req) => {
-    const provided = String(req.headers['x-init-token'] || '');
-    if (!provided || provided.length !== expected.length) return false;
-    // Constant-time: a wizard token is a credential like any other.
-    return crypto.timingSafeEqual(Buffer.from(provided), Buffer.from(expected));
-  };
-}
-
 module.exports = createInitRouter;
-module.exports.tokenChecker = tokenChecker;
 module.exports.envFileOf = envFileOf;
 module.exports.closeWizardDb = closeWizardDb;

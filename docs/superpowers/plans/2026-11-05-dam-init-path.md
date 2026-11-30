@@ -21,7 +21,7 @@
 - **布尔值以 `is` / `has` / `can` 开头；前端不用 `any`。**
 - **每完成一个任务都要提交**，提交信息末尾带 `Co-Authored-By: Claude Code <noreply@anthropic.com>`。
 - **提交前必须跑**：`npm run test:backend` 与 `npm run test:contract`。
-- **测试跑在 3307 的一次性实例上**（`DB_PORT=3307 DB_USER=dam DB_PASSWORD=`）。**绝不让任何测试指向 3306。** `tests/backend/init.test.js` 的 `adminConnection()` / `querySchema()` 在 `DB_*` 未设时默认连 `127.0.0.1:3306` + `root` —— 每次跑之前必须导出那三个变量。
+- **测试端口历史说明**：这一轮当时跑在独立的 3307 一次性实例上，刻意不碰 3306。后来已统一改为默认端口 3306，测试与运行期配置都不再需要单独指定 `DB_PORT`。
 - **绝不打印 `.env` 的 `DB_PASSWORD`；绝不把口令写在命令行上。**
 - **不手工改用户的 `.env`** —— 本轮只改 `.env.example` 模板。
 - **所有面向用户的文案用中文。**
@@ -42,7 +42,7 @@
 运行时测试需要一个 MySQL 8 实例。用仓库自带的一次性实例：
 
 ```bash
-export DB_PORT=3307 DB_USER=dam DB_PASSWORD=
+export DB_PORT=3306 DB_USER=dam DB_PASSWORD=
 ```
 
 未启动时从 `E:\mysql\bin\` 用 datadir `.mysql-dev/data` 起一个。**不要用 3306**（那是用户自己的实例，上面还有别的项目的库）。
@@ -98,7 +98,7 @@ export DB_PORT=3307 DB_USER=dam DB_PASSWORD=
 - [ ] **Step 2: 跑测试确认失败**
 
 ```bash
-export DB_PORT=3307 DB_USER=dam DB_PASSWORD=
+export DB_PORT=3306 DB_USER=dam DB_PASSWORD=
 node tests/backend/init.test.js
 ```
 
@@ -146,7 +146,7 @@ function createDb(pool) {
 - [ ] **Step 4: 跑测试确认通过**
 
 ```bash
-export DB_PORT=3307 DB_USER=dam DB_PASSWORD=
+export DB_PORT=3306 DB_USER=dam DB_PASSWORD=
 node tests/backend/init.test.js
 ```
 
@@ -188,7 +188,7 @@ caller closes it, after it knows the new one works."
 - [ ] **Step 2: 跑测试确认失败**
 
 ```bash
-export DB_PORT=3307 DB_USER=dam DB_PASSWORD=
+export DB_PORT=3306 DB_USER=dam DB_PASSWORD=
 node tests/backend/init.test.js
 ```
 
@@ -224,7 +224,7 @@ function applyEnvToProcess(envFile) {
 - [ ] **Step 4: 跑测试确认通过**
 
 ```bash
-export DB_PORT=3307 DB_USER=dam DB_PASSWORD=
+export DB_PORT=3306 DB_USER=dam DB_PASSWORD=
 node tests/backend/init.test.js
 ```
 
@@ -277,7 +277,7 @@ started with."
 - [ ] **Step 2: 跑测试确认失败**
 
 ```bash
-export DB_PORT=3307 DB_USER=dam DB_PASSWORD=
+export DB_PORT=3306 DB_USER=dam DB_PASSWORD=
 node tests/backend/init.test.js
 ```
 
@@ -353,7 +353,7 @@ module.exports = { reloadConfiguration };
 - [ ] **Step 4: 跑测试确认通过**
 
 ```bash
-export DB_PORT=3307 DB_USER=dam DB_PASSWORD=
+export DB_PORT=3306 DB_USER=dam DB_PASSWORD=
 node tests/backend/init.test.js
 ```
 
@@ -392,7 +392,7 @@ git commit -m "feat(reload): the application can pick up a new .env without rest
 - [ ] **Step 2: 跑测试确认失败**
 
 ```bash
-export DB_PORT=3307 DB_USER=dam DB_PASSWORD=
+export DB_PORT=3306 DB_USER=dam DB_PASSWORD=
 node tests/backend/init.test.js
 ```
 
@@ -417,7 +417,7 @@ node tests/backend/init.test.js
 - [ ] **Step 4: 跑测试确认通过**
 
 ```bash
-export DB_PORT=3307 DB_USER=dam DB_PASSWORD=
+export DB_PORT=3306 DB_USER=dam DB_PASSWORD=
 node tests/backend/init.test.js
 ```
 
@@ -475,7 +475,7 @@ middle no longer locks the tags out forever."
 - [ ] **Step 2: 跑测试确认失败**
 
 ```bash
-export DB_PORT=3307 DB_USER=dam DB_PASSWORD=
+export DB_PORT=3306 DB_USER=dam DB_PASSWORD=
 node tests/backend/init.test.js
 ```
 
@@ -574,14 +574,14 @@ node tests/backend/init.test.js
 - [ ] **Step 4: 跑测试确认通过**
 
 ```bash
-export DB_PORT=3307 DB_USER=dam DB_PASSWORD=
+export DB_PORT=3306 DB_USER=dam DB_PASSWORD=
 node tests/backend/init.test.js
 ```
 
 - [ ] **Step 5: 跑全量后端与契约**
 
 ```bash
-export DB_PORT=3307 DB_USER=dam DB_PASSWORD=
+export DB_PORT=3306 DB_USER=dam DB_PASSWORD=
 npm run test:backend
 npm run test:contract
 ```
@@ -644,7 +644,7 @@ try {
 - [ ] **Step 2: 跑测试确认失败**
 
 ```bash
-export DB_PORT=3307 DB_USER=dam DB_PASSWORD=
+export DB_PORT=3306 DB_USER=dam DB_PASSWORD=
 node tests/backend/init.test.js
 ```
 
@@ -693,7 +693,7 @@ node tests/backend/init.test.js
 - [ ] **Step 4: 跑测试确认通过**
 
 ```bash
-export DB_PORT=3307 DB_USER=dam DB_PASSWORD=
+export DB_PORT=3306 DB_USER=dam DB_PASSWORD=
 node tests/backend/init.test.js
 ```
 
@@ -732,7 +732,7 @@ still generates the twelve images when that is what you want."
 - [ ] **Step 2: 跑测试确认失败**
 
 ```bash
-export DB_PORT=3307 DB_USER=dam DB_PASSWORD=
+export DB_PORT=3306 DB_USER=dam DB_PASSWORD=
 node tests/backend/init.test.js
 ```
 
@@ -762,7 +762,7 @@ JWT_SECRET=
 - [ ] **Step 4: 跑测试确认通过**
 
 ```bash
-export DB_PORT=3307 DB_USER=dam DB_PASSWORD=
+export DB_PORT=3306 DB_USER=dam DB_PASSWORD=
 node tests/backend/init.test.js
 ```
 
@@ -883,7 +883,7 @@ the operator to restart the process."
 这个脚本**不在** `tests/backend/run.js` 的 SUITES 里（那是 `bd4b715` 留下的手工验收脚本），所以"失败"由人工观察：
 
 ```bash
-export DB_PORT=3307 DB_USER=dam DB_PASSWORD=
+export DB_PORT=3306 DB_USER=dam DB_PASSWORD=
 node tests/backend/acceptance.probe.js
 ```
 
@@ -921,7 +921,7 @@ node tests/backend/acceptance.probe.js
 - [ ] **Step 4: 跑测试确认通过**
 
 ```bash
-export DB_PORT=3307 DB_USER=dam DB_PASSWORD=
+export DB_PORT=3306 DB_USER=dam DB_PASSWORD=
 node tests/backend/acceptance.probe.js
 ```
 

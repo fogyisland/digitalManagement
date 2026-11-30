@@ -33,7 +33,7 @@ const SERVER = path.join(ROOT, 'src', 'server', 'server.js');
 dotenv.config({ path: path.join(ROOT, '.env') });
 
 const DB_HOST = process.env.DB_HOST || '127.0.0.1';
-const DB_PORT = parseInt(process.env.DB_PORT || '3307', 10);
+const DB_PORT = parseInt(process.env.DB_PORT || '3306', 10);
 const DB_USER = process.env.DB_USER || 'dam';
 const DB_PASSWORD = process.env.DB_PASSWORD || '';
 
@@ -289,9 +289,9 @@ async function main() {
     // the `X-Tenant` header actually resolved. The name is ASCII because a
     // header value has to be a byte string: a tenant named "甲方租户" cannot
     // travel in a header at all, which is why the UI sends the id.
-    for (const [tenant, tenantName, tenantSlug] of [
-      ['tenant-a', 'Tenant A', 'tenant-a-slug'],
-      ['tenant-b', 'Tenant B', 'tenant-b-slug'],
+    for (const [tenant, tenantName, tenantSlug, userId] of [
+      ['tenant-a', 'Tenant A', 'tenant-a-slug', 1],
+      ['tenant-b', 'Tenant B', 'tenant-b-slug', 2],
     ]) {
       await db.query('INSERT INTO tenants (id, name, slug, status) VALUES (?, ?, ?, ?)', [
         tenant,
@@ -301,7 +301,7 @@ async function main() {
       ]);
       await db.query(
         'INSERT INTO users (id, tenant_id, username, email, password_hash, role) VALUES (?, ?, ?, ?, ?, ?)',
-        [`u-${tenant}`, tenant, `owner-${tenant}`, `${tenant}@dam.local`, password, 'admin'],
+        [userId, tenant, `owner-${tenant}`, `${tenant}@dam.local`, password, 'admin'],
       );
       await db.query('INSERT INTO categories (id, tenant_id, name, slug) VALUES (?, ?, ?, ?)', [
         `cat-${tenant}`,
@@ -344,7 +344,7 @@ async function main() {
     // The platform administrator: role `superadmin`, tenant `*`.
     await db.query(
       'INSERT INTO users (id, tenant_id, username, email, password_hash, role) VALUES (?, ?, ?, ?, ?, ?)',
-      ['u-root', '*', 'root', 'root@dam.local', password, 'superadmin'],
+      [3, '*', 'root', 'root@dam.local', password, 'superadmin'],
     );
     await db.end();
 

@@ -30,11 +30,11 @@ export const usersApi = {
   create: (payload: UserCreatePayload) => apiPost<User>('/users', payload),
 
   /** `PUT /users/:id` */
-  update: (id: string, payload: UserUpdatePayload) =>
+  update: (id: number, payload: UserUpdatePayload) =>
     apiPut<User>(`/users/${id}`, payload),
 
   /** `DELETE /users/:id` */
-  remove: (id: string) => apiDelete<void>(`/users/${id}`),
+  remove: (id: number) => apiDelete<void>(`/users/${id}`),
 
   /**
    * `POST /users/:id/reset-password`
@@ -43,6 +43,6 @@ export const usersApi = {
    * the query string as well, but a password in a URL ends up in access logs
    * and browser history, so that form is refused.
    */
-  resetPassword: (id: string, new_password: string) =>
+  resetPassword: (id: number, new_password: string) =>
     apiPost<void>(`/users/${id}/reset-password`, { new_password }),
 }

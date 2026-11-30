@@ -7,6 +7,7 @@
  *   POST /auth/login            {username, password, tenant?} -> LoginResponse
  *   POST /auth/platform-login   {username, password}          -> LoginResponse
  *   GET  /auth/tenants          (public)                     -> {items: TenantDirectoryEntry[]}
+ *   POST /auth/tenant-register  (public)                     -> a pending application
  *   POST /auth/refresh          {refresh_token}                -> TokenResponse
  *   POST /auth/logout           (Bearer)                       -> 204
  *   GET  /auth/me               (Bearer)                       -> User
@@ -28,6 +29,8 @@ const { issueTokenPair, revokeToken, revokeUserSessions, isRevoked, bearerToken,
 const { resolveTenantFromUser, loadTenant, SUPERADMIN_ROLE } = require('../lib/tenant');
 const { toUser } = require('../lib/dto');
 const { asyncHandler } = require('../lib/http');
+const { submitRegistration } = require('../lib/tenant-registration');
+const { notifyAdmins } = require('../lib/mailer');
 const {
   createLoginThrottle,
   PLATFORM_SCOPE,
@@ -156,12 +159,50 @@ function createAuthRouter({ db }) {
   // a session — and it carries nothing but the id, the name and the state. The
   // assets, the accounts and the counts of a tenant are not anybody's business
   // before they sign in.
-  router.get('/auth/tenants', asyncHandler(async (_req, res) => {
-    const rows = await db
-      .prepare('SELECT id, name, status FROM tenants ORDER BY name ASC')
-      .all();
-    return res.json({
-      items: rows.map((row) => ({ id: row.id, name: row.name, status: row.status })),
+  router.get('/auth/tenants', asyncHandler(async (req, res) => {
+    // A fresh instance has no database yet. The tenant directory is genuinely
+    // empty then — answering 500 only teaches the login page to show a broken
+    // error where "当前没有租户" is the truth.
+    if (req.app.locals.isConfigured === false) return res.json({ items: [] });
+    try {
+      const rows = await db
+        .prepare('SELECT id, name, status FROM tenants ORDER BY name ASC')
+        .all();
+      return res.json({
+        items: rows.map((row) => ({ id: row.id, name: row.name, status: row.status })),
+      });
+    } catch (error) {
+      // A configured instance whose database is down is a real failure, but
+      // the caller deserves a precise status instead of a generic 500 that
+      // may include internals.
+      console.warn('[auth] tenant directory is unavailable:', error.message);
+      return res.status(503).json({ detail: '租户目录暂不可用，请稍后重试' });
+    }
+  }));
+
+  /**
+   * Tenant self-registration. A pending application is created; a platform
+   * administrator approves it before a tenant and an account exist. The
+   * notification is best-effort — mail trouble must not refuse the request.
+   */
+  router.post('/auth/tenant-register', asyncHandler(async (req, res) => {
+    const application = await submitRegistration(db, req.body || {});
+    const mail = await notifyAdmins(db, {
+      subject: '新的租户注册申请待审批',
+      text: [
+        `租户名称：${application.name}`,
+        `租户标识：${application.slug}`,
+        `申请人：${application.admin_username} <${application.admin_email}>`,
+        `申请编号：${application.id}`,
+        '请到平台控制台的「租户 → 注册申请」中审批。',
+      ].join('\n'),
+    });
+    return res.status(201).json({
+      ok: true,
+      status: 'pending',
+      id: application.id,
+      message: '申请已提交，等待平台管理员审批',
+      notification: mail.ok ? 'sent' : 'failed',
     });
   }));
 
