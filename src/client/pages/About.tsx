@@ -20,7 +20,7 @@ import {
   UserOutlined,
 } from '@ant-design/icons';
 import { Link } from 'react-router-dom';
-import { ThemeToggle } from '@/components/ui';
+import { ProductLogo, ThemeToggle } from '@/components/ui';
 import { tokens } from '@/theme/tokens';
 
 const { Title, Paragraph, Text } = Typography;
@@ -150,6 +150,9 @@ export default function About(): JSX.Element {
         </section>
 
         <section style={panelStyle()}>
+          <div style={{ marginBottom: tokens.space[4] }}>
+            <ProductLogo wordmark size={44} />
+          </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: tokens.space[2], marginBottom: tokens.space[3] }}>
             <CodeOutlined style={{ color: tokens.color.accent }} />
             <Title level={4} style={{ margin: 0, color: tokens.color.text }}>

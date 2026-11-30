@@ -28,6 +28,8 @@ type ColorPalette = {
   accentHover: string;
   /** Foreground to put on top of the accent colour. */
   onAccent: string;
+  /** Deliberately light backdrop for the supplied artwork, in both palettes. */
+  logoBackdrop: string;
   success: string;
   danger: string;
   comfyui: string;
@@ -64,6 +66,7 @@ const DARK_COLOR: ColorPalette = {
   accent: '#f5a524',
   accentHover: '#f7b94a',
   onAccent: '#0d1117',
+  logoBackdrop: '#f3f6fa',
   success: '#3fb950',
   danger: '#f85149',
   comfyui: '#f78166',
@@ -95,6 +98,7 @@ const LIGHT_COLOR: ColorPalette = {
   accent: '#a84700',
   accentHover: '#c05600',
   onAccent: '#ffffff',
+  logoBackdrop: '#f3f6fa',
   success: '#1a7f37',
   danger: '#cf222e',
   comfyui: '#bc4c2e',

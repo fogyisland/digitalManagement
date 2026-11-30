@@ -26,7 +26,7 @@ import {
   VideoCameraOutlined,
 } from '@ant-design/icons';
 import { Link } from 'react-router-dom';
-import { ThemeToggle } from '@/components/ui';
+import { ProductLogo, ThemeToggle } from '@/components/ui';
 import { tokens } from '@/theme/tokens';
 
 const { Title, Paragraph, Text } = Typography;
@@ -119,22 +119,7 @@ export default function Landing(): JSX.Element {
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: tokens.space[2] }}>
-          <div
-            aria-hidden
-            style={{
-              width: 34,
-              height: 34,
-              borderRadius: tokens.radius.md,
-              display: 'inline-flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              background: `linear-gradient(135deg, ${tokens.color.accent} 0%, ${tokens.color.comfyui} 100%)`,
-              color: tokens.color.onAccent,
-              fontWeight: tokens.fontWeight.bold,
-            }}
-          >
-            D
-          </div>
+          <ProductLogo size={34} />
           <Text style={{ color: tokens.color.text, fontWeight: tokens.fontWeight.semibold }}>
             数字资产管理系统
           </Text>

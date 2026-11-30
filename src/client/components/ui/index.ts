@@ -5,6 +5,7 @@ export { default as PageHeader } from './PageHeader';
 export { default as Pill } from './Pill';
 export { default as StateBlock, resolveDataStatus } from './StateBlock';
 export { default as ThemeToggle } from './ThemeToggle';
+export { default as ProductLogo } from './ProductLogo';
 
 export type { FormModalProps } from './FormModal';
 export type { HintProps } from './Hint';

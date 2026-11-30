@@ -24,7 +24,7 @@ import {
 import { useNavigate } from 'react-router-dom';
 import { useAuthStore } from '@/stores/authStore';
 import { useTenantStore } from '@/stores/tenantStore';
-import { ThemeToggle } from '@/components/ui';
+import { ProductLogo, ThemeToggle } from '@/components/ui';
 import { tokens } from '@/theme/tokens';
 import Tenants from './Tenants';
 import Mcp from './Mcp';
@@ -67,23 +67,7 @@ export default function Platform(): JSX.Element {
           background: tokens.color.bgAlt,
         }}
       >
-        <div
-          aria-hidden
-          style={{
-            width: 32,
-            height: 32,
-            borderRadius: tokens.radius.md,
-            background: `linear-gradient(135deg, ${tokens.color.accent} 0%, ${tokens.color.comfyui} 100%)`,
-            display: 'inline-flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            fontWeight: tokens.fontWeight.bold,
-            color: tokens.color.onAccent,
-            fontSize: 15,
-          }}
-        >
-          D
-        </div>
+        <ProductLogo size={34} />
 
         <div style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.2 }}>
           <span style={{ fontWeight: tokens.fontWeight.semibold, fontSize: tokens.fontSize.lg }}>

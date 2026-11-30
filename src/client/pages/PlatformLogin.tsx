@@ -21,6 +21,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { authApi } from '@/api/auth';
 import { useAuthStore } from '@/stores/authStore';
 import { useTenantStore } from '@/stores/tenantStore';
+import { ProductLogo } from '@/components/ui';
 import { tokens } from '@/theme/tokens';
 import { describeError } from '@/utils/errors';
 
@@ -101,23 +102,7 @@ export default function PlatformLogin(): JSX.Element {
             marginBottom: tokens.space[5],
           }}
         >
-          <div
-            aria-hidden
-            style={{
-              width: 40,
-              height: 40,
-              borderRadius: tokens.radius.md,
-              background: `linear-gradient(135deg, ${tokens.color.accent} 0%, ${tokens.color.comfyui} 100%)`,
-              display: 'inline-flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              fontWeight: tokens.fontWeight.bold,
-              color: tokens.color.onAccent,
-              fontSize: 18,
-            }}
-          >
-            D
-          </div>
+          <ProductLogo size={40} />
           <div style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.2 }}>
             <Title
               level={3}

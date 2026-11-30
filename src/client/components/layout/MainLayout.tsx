@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  Avatar,
   Breadcrumb,
   Button,
   Dropdown,
@@ -36,7 +35,7 @@ import { useAuthStore } from '@/stores/authStore';
 import { useAppStore } from '@/stores/appStore';
 import { useThemeStore } from '@/stores/themeStore';
 import TenantSelect from '@/components/layout/TenantSelect';
-import { ThemeToggle } from '@/components/ui';
+import { ProductLogo, ThemeToggle } from '@/components/ui';
 import { tokens } from '@/theme/tokens';
 
 const { Sider, Header, Content } = Layout;
@@ -411,23 +410,9 @@ export default function MainLayout(): JSX.Element {
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', minHeight: 32 }}>
-            <div
-              aria-hidden
-              style={{
-                width: 28,
-                height: 28,
-                borderRadius: tokens.radius.md,
-                background: `linear-gradient(135deg, ${tokens.color.accent} 0%, ${tokens.color.comfyui} 100%)`,
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                fontWeight: tokens.fontWeight.bold,
-                color: tokens.color.onAccent,
-                marginRight: tokens.space[3],
-              }}
-            >
-              D
-            </div>
+            <span style={{ marginRight: tokens.space[3], display: 'inline-flex' }}>
+              <ProductLogo size={28} />
+            </span>
             <div style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.2 }}>
               <span style={{ fontSize: 14, fontWeight: tokens.fontWeight.semibold }}>DAM</span>
               <span style={{ fontSize: 11, color: tokens.color.textMuted }}>数字资产平台</span>
@@ -540,16 +525,7 @@ export default function MainLayout(): JSX.Element {
             />
             <Dropdown menu={{ items: userMenuItems }} placement="bottomRight">
               <Space style={{ cursor: 'pointer', minWidth: 0 }}>
-                <Avatar
-                  size="small"
-                  style={{
-                    background: `linear-gradient(135deg, ${tokens.color.accent}, ${tokens.color.comfyui})`,
-                    color: tokens.color.onAccent,
-                    fontWeight: tokens.fontWeight.semibold,
-                  }}
-                >
-                  {(user?.display_name?.[0] ?? user?.username?.[0] ?? 'U').toUpperCase()}
-                </Avatar>
+                <ProductLogo size={24} />
                 <span
                   style={{
                     color: tokens.color.text,
