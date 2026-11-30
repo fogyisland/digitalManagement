@@ -12,14 +12,21 @@
 const crypto = require('crypto');
 const { getConfig } = require('../config');
 
-const MCP_SCOPES = ['read', 'write', 'delete'];
+const MCP_SCOPES = ['read', 'write', 'delete', 'manage', 'platform'];
 
-/** What each role may do through MCP; the token never carries more. */
+/**
+ * What each role may do through MCP; the token never carries more.
+ *
+ * `manage` is the tenant administrator's scope: accounts and token approvals
+ * inside one tenant. `platform` is the platform administrator's alone: tenants
+ * and platform-wide reads. The two are deliberately separate — a tenant
+ * administrator must never gain platform reach through a token.
+ */
 const ROLE_SCOPES = {
   viewer: ['read'],
   editor: ['read', 'write'],
-  admin: ['read', 'write', 'delete'],
-  superadmin: ['read', 'write', 'delete'],
+  admin: ['read', 'write', 'delete', 'manage'],
+  superadmin: ['read', 'write', 'delete', 'manage', 'platform'],
 };
 
 /** The states of an application for a credential. */

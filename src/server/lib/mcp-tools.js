@@ -41,6 +41,7 @@ const { toolsForScopes } = require('./mcp-tool-catalogue');
 const mcpWriteTools = require('./mcp-write-tools');
 const { registerWriteTools, jsonResult, errorResult } = mcpWriteTools;
 const { registerOrganizeTools } = require('./mcp-organize-tools');
+const { registerManagementTools } = require('./mcp-management-tools');
 
 /**
  * The tool set of one account.
@@ -342,6 +343,7 @@ function createMcpServer(db, principal) {
   // They live in `mcp-organize-tools.js`, behind the same catalogue and the
   // same gate.
   registerOrganizeTools({ server, mayUse, catalogueFor, scope, principal, db });
+  registerManagementTools({ server, mayUse, catalogueFor, scope, principal, db });
 
   return server;
 }

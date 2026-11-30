@@ -568,7 +568,7 @@ export interface TenantRegistrationListResponse {
    -------------------------------------------------------------------------- */
 
 /** MCP 令牌能做的事。角色决定上限，令牌只能更少。 */
-export type McpScope = 'read' | 'write' | 'delete'
+export type McpScope = 'read' | 'write' | 'delete' | 'manage' | 'platform'
 
 /**
  * 一个 MCP 令牌。

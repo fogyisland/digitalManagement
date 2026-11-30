@@ -63,14 +63,16 @@ interface CreateTokenValues {
 const ROLE_SCOPES: Record<string, McpScope[]> = {
   viewer: ['read'],
   editor: ['read', 'write'],
-  admin: ['read', 'write', 'delete'],
-  superadmin: ['read', 'write', 'delete'],
+  admin: ['read', 'write', 'delete', 'manage'],
+  superadmin: ['read', 'write', 'delete', 'manage', 'platform'],
 };
 
 const SCOPE_LABELS: Record<McpScope, string> = {
   read: '读取（列表 / 详情 / 统计）',
   write: '写入（上传 / 修改）',
   delete: '删除（进回收站 / 彻底删除）',
+  manage: '租户管理（用户管理、令牌审批）',
+  platform: '平台管理（租户管理、平台统计）',
 };
 
 /** Which applications the review queue shows. */

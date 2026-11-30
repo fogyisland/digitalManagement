@@ -437,7 +437,10 @@ curl -X POST http://localhost:8000/mcp \
 | --- | --- |
 | `viewer` | 读：`list_assets`、`get_asset`、`get_asset_workflow`、`list_categories`、`list_tags`、`get_library_stats` |
 | `editor` | 读 + 写：再加 `upload_asset`、`update_asset`、`create_category`、`update_category`、`create_tag`、`update_tag` |
-| `admin` / `superadmin` | 读 + 写 + 删：再加 `delete_asset`、`restore_asset`、`delete_category`、`delete_tag` |
+| `admin`（租户管理员） | 读 + 写 + 删 + **租户管理**：再加 `delete_asset`、`restore_asset`、`delete_category`、`delete_tag`，以及 `list_users`、`create_user`、`update_user`、`delete_user`、`reset_user_password`、`list_mcp_requests`、`approve_mcp_request`、`reject_mcp_request` |
+| `superadmin`（平台管理员） | 租户管理员的全部能力 + **平台管理**：`list_tenants`、`create_tenant`、`update_tenant`、`delete_tenant`、`list_tenant_registrations`、`approve_tenant_registration`、`reject_tenant_registration`、`platform_stats`、`list_platform_accounts`、`resolve_token_binding` |
+
+三个层级的工具集是严格分开的：普通账号只能管理资产，租户管理员只能管理**自己租户内**的用户与令牌申请，平台管理员才拥有租户与平台级能力。令牌即使被手工改成更强的 scope，服务端也会按签发账号的角色再次收紧。
 
 分类和标签的写入走的是和 HTTP 那扇门**同一套规则**：名字是身份（slug 唯一，重了要报错），删之前先把引用摘干净（删分类会先把资产和子分类的引用置空，删标签会先删 `asset_tags` 关联），改动都会写进审计轨迹（`category.*` 和 `tag.*`）。产出流程的读取（`get_asset_workflow`）和 HTTP 的 `GET /api/v1/assets/:id/workflow` 是同一个动作。
 

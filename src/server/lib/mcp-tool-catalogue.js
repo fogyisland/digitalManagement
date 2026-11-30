@@ -161,6 +161,138 @@ const MCP_TOOL_CATALOGUE = [
       'Delete a tag. The assets that carried it lose the tag rather than ' +
       'pointing at something that is gone.',
   },
+
+  // --- Tenant administrator: accounts and token approvals -----------------
+  {
+    name: 'list_users',
+    title: '列出用户',
+    scope: 'manage',
+    description:
+      "List the accounts of the tenant. A platform administrator's token sees " +
+      'accounts of every tenant.',
+  },
+  {
+    name: 'create_user',
+    title: '新建用户',
+    scope: 'manage',
+    description:
+      'Create an account in the tenant. Give username, password and role ' +
+      '(admin, editor or viewer). The platform administrator role cannot be ' +
+      'granted through this tool.',
+  },
+  {
+    name: 'update_user',
+    title: '修改用户',
+    scope: 'manage',
+    description:
+      "Change an account's role, status, email or display name. The last active " +
+      'administrator of a tenant cannot be demoted or disabled.',
+  },
+  {
+    name: 'delete_user',
+    title: '删除用户',
+    scope: 'manage',
+    description: 'Delete an account of the tenant. You cannot delete yourself.',
+  },
+  {
+    name: 'reset_user_password',
+    title: '重置密码',
+    scope: 'manage',
+    description:
+      "Reset an account's password and end all of its sessions. The new password " +
+      'must be given in the call and is never returned.',
+  },
+  {
+    name: 'list_mcp_requests',
+    title: '列出令牌申请',
+    scope: 'manage',
+    description:
+      'List MCP token applications of the tenant, including their applicant and status.',
+  },
+  {
+    name: 'approve_mcp_request',
+    title: '批准令牌申请',
+    scope: 'manage',
+    description:
+      'Approve a pending MCP token application. Optionally narrow the scopes ' +
+      'below what the applicant asked for.',
+  },
+  {
+    name: 'reject_mcp_request',
+    title: '拒绝令牌申请',
+    scope: 'manage',
+    description: 'Reject a pending MCP token application, with an optional reason.',
+  },
+
+  // --- Platform administrator: tenants and platform-wide reads ------------
+  {
+    name: 'list_tenants',
+    title: '列出租户',
+    scope: 'platform',
+    description: 'List every tenant of the platform with its id, name, slug and status.',
+  },
+  {
+    name: 'create_tenant',
+    title: '新建租户',
+    scope: 'platform',
+    description:
+      'Create a tenant. Give name and slug; an ASCII id may be supplied. The ' +
+      'starter catalogue is created with it.',
+  },
+  {
+    name: 'update_tenant',
+    title: '修改租户',
+    scope: 'platform',
+    description: "Change a tenant's name, slug or status (active / suspended).",
+  },
+  {
+    name: 'delete_tenant',
+    title: '删除租户',
+    scope: 'platform',
+    description:
+      'Delete a tenant and everything inside it — assets, accounts, keys, files ' +
+      'and catalogue. This cannot be undone.',
+  },
+  {
+    name: 'list_tenant_registrations',
+    title: '列出租户注册申请',
+    scope: 'platform',
+    description: 'List tenant self-registration applications and their approval status.',
+  },
+  {
+    name: 'approve_tenant_registration',
+    title: '批准租户注册',
+    scope: 'platform',
+    description:
+      'Approve a tenant registration. This creates the tenant and its first ' +
+      'administrator with the password the applicant submitted.',
+  },
+  {
+    name: 'reject_tenant_registration',
+    title: '拒绝租户注册',
+    scope: 'platform',
+    description: 'Reject a tenant registration with an optional reason.',
+  },
+  {
+    name: 'platform_stats',
+    title: '平台统计',
+    scope: 'platform',
+    description: 'Platform-wide totals: tenants, accounts, assets, storage and catalogue counts.',
+  },
+  {
+    name: 'list_platform_accounts',
+    title: '列出平台账号',
+    scope: 'platform',
+    description: 'List accounts across all tenants, with optional keyword and role filters.',
+  },
+  {
+    name: 'resolve_token_binding',
+    title: '反查令牌绑定',
+    scope: 'platform',
+    description:
+      'Resolve a presented MCP token back to the user, tenant and scopes it was ' +
+      'approved for. A platform-only capability.',
+  },
 ];
 
 /**
