@@ -32,21 +32,10 @@ const {
   migrateToMultiTenant,
 } = require('./tenant-schema');
 
-/**
- * The character set and collation every table uses.
- *
- * `DEFAULT CHARSET=` is the table-option form MySQL expects; a bare
- * `utf8mb4` there is a parse error.
- */
+/** Table charset. `DEFAULT CHARSET=` is the form MySQL expects. */
 const CHARSET = 'DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci';
 
-/**
- * The primary key type.
- *
- * The ids are nanoid strings, so a fixed-width `VARCHAR` is both smaller
- * than `TEXT` and indexable — MySQL cannot index a `TEXT` column without a
- * prefix length.
- */
+/** Primary key type: nanoid strings, fixed-width and indexable. */
 const ID = 'VARCHAR(64)';
 
 /**
@@ -71,6 +60,14 @@ const TENANTS_TABLE_SQL = `CREATE TABLE IF NOT EXISTS tenants (
   settings_json TEXT,
   quota_bytes BIGINT,
   default_user_quota_bytes BIGINT,
+  storage_backend VARCHAR(16) NOT NULL DEFAULT 'local',
+  s3_endpoint VARCHAR(255),
+  s3_bucket VARCHAR(191),
+  s3_region VARCHAR(64),
+  s3_prefix VARCHAR(191),
+  s3_access_key VARCHAR(191),
+  s3_secret_key VARCHAR(255),
+  s3_path_style TINYINT(1) NOT NULL DEFAULT 0,
   created_at ${TIMESTAMP},
   UNIQUE KEY uq_tenants_slug (slug)
 ) ENGINE=InnoDB ${CHARSET}`;

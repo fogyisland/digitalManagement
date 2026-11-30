@@ -11,9 +11,9 @@
  * and per job.
  */
 
-const fs = require('fs');
 const path = require('path');
 const { nanoid } = require('nanoid');
+const { put: putStoredFile } = require('./storage-backend');
 
 /**
  * Persist the JSON a node submitted for one job.
@@ -42,9 +42,7 @@ async function saveWorkflow(db, storageDir, input) {
     .get(tenantId, jobId);
   const id = existing ? existing.id : nanoid();
   const relativePath = path.join('workflows', `${id}.json`);
-  const absolute = path.join(storageDir, relativePath);
-  fs.mkdirSync(path.dirname(absolute), { recursive: true });
-  fs.writeFileSync(absolute, jsonText, 'utf8');
+  await putStoredFile(db, tenantId, relativePath, jsonText, 'application/json');
 
   const name = String(input.name || '').trim() || jobId;
   if (existing) {

@@ -31,10 +31,11 @@ const fs = require('fs');
 const path = require('path');
 const { getConfig } = require('../config');
 const { verifySignedPath } = require('../lib/storage-url');
+const { presign } = require('../lib/storage-backend');
 const { asyncHandler } = require('../lib/http');
 
 /** The subdirectories that hold an asset's files. */
-const FILE_KINDS = ['originals', 'thumbnails', 'placeholders'];
+const FILE_KINDS = ['originals', 'thumbnails', 'placeholders', 'workflows'];
 
 /** The content types the stored files can have. */
 const MIME_TYPES = {
@@ -186,11 +187,23 @@ function createStorageRouter({ db }) {
         return res.status(404).json({ detail: 'Not found' });
       }
 
-      const asset = await findAsset(assetId);
-      if (!asset) {
+      // A workflow JSON is not an asset: it is the document that produced a
+      // batch of assets, and it lives in its own table. Its URL is signed the
+      // same way, so the same permission rules apply to both kinds of file.
+      const workflow = kind === 'workflows'
+        ? await db
+            .prepare('SELECT id, tenant_id, file_path FROM personal_workflows WHERE id = ?')
+            .get(assetId)
+        : null;
+      const asset = workflow ? null : await findAsset(assetId);
+      const ownerTenant = workflow ? workflow.tenant_id : asset?.tenant_id;
+      if (!ownerTenant) {
         return res.status(404).json({ detail: 'Not found' });
       }
-      if (!assetOwnsPath(asset, relativePath)) {
+      const ownsPath = workflow
+        ? String(workflow.file_path || '').split(path.sep).join('/') === relativePath.split(path.sep).join('/')
+        : assetOwnsPath(asset, relativePath);
+      if (!ownsPath) {
         return res.status(404).json({ detail: 'Not found' });
       }
 
@@ -199,7 +212,7 @@ function createStorageRouter({ db }) {
       const signature = req.query.sig;
       const hasSignature = expiry !== undefined || signature !== undefined;
       if (hasSignature) {
-        const verdict = verifySignedPath(relativePath, asset.tenant_id, expiry, signature);
+        const verdict = verifySignedPath(relativePath, ownerTenant, expiry, signature);
         if (!verdict.ok) {
           return res.status(403).json({ detail: 'The link is not valid' });
         }
@@ -210,7 +223,7 @@ function createStorageRouter({ db }) {
         if (!scope) {
           return res.status(401).json({ detail: 'Missing token' });
         }
-        if (scope.tenantId !== asset.tenant_id) {
+        if (scope.tenantId !== ownerTenant) {
           return res.status(404).json({ detail: 'Not found' });
         }
       }
@@ -220,9 +233,16 @@ function createStorageRouter({ db }) {
       // somebody else's signed link. The browser case sends no token, and the
       // API case sends no signature, so neither is affected.
       const tokenScope = await resolveTokenScope(req, db);
-      if (tokenScope && tokenScope.tenantId !== asset.tenant_id) {
+      if (tokenScope && tokenScope.tenantId !== ownerTenant) {
         return res.status(404).json({ detail: 'Not found' });
       }
+
+      // An S3-backed tenant has no local file to send. Redirect the browser to
+      // a short-lived signed object URL; the `/storage/...` link it was given
+      // still carries this instance's own signature, so the authorization
+      // check above is what grants the redirect.
+      const directUrl = await presign(db, ownerTenant, relativePath, 3600);
+      if (directUrl) return res.redirect(302, directUrl);
 
       const absolute = resolveInside(getConfig().storageDir, relativePath);
       if (!absolute || !fs.existsSync(absolute)) {

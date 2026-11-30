@@ -1692,6 +1692,65 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
 
+  /api/v1/storage-settings:
+    get:
+      tags: [集成]
+      summary: 租户的存储后端
+      description: |
+        每个租户**二选一**：平台提供的本地存储，或 S3 兼容对象存储。密钥是只写字段，
+        读取接口只回是否已经配置。
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: 当前配置
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StorageSettings' }
+    put:
+      tags: [集成]
+      summary: 切换租户的存储后端
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                storage_backend: { type: string, enum: [local, s3] }
+                s3_endpoint: { type: string, description: S3 兼容服务地址 }
+                s3_bucket: { type: string }
+                s3_region: { type: string, default: us-east-1 }
+                s3_prefix: { type: string, description: 对象键前缀 }
+                s3_access_key: { type: string }
+                s3_secret_key: { type: string, format: password, writeOnly: true }
+                clear_s3_secret: { type: boolean, description: 配合空 secret 清除已存密码 }
+                s3_path_style: { type: boolean, description: MinIO 等使用 /bucket/key 路径 }
+      responses:
+        '200':
+          description: 已保存
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StorageSettings' }
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+  /api/v1/storage-settings/test:
+    post:
+      tags: [集成]
+      summary: 测试 S3 连接
+      description: 用已保存的凭据列一次 bucket；失败时返回具体原因。
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: 测试结果
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  reason: { type: string }
+
   /api/v1/workflows:
     get:
       tags: [集成]
@@ -3141,6 +3200,19 @@ components:
           type: array
           items: { type: string, enum: [read, write, delete] }
         status: { type: string, enum: [pending, approved, rejected] }
+
+    StorageSettings:
+      type: object
+      description: 租户的存储后端；S3 密钥只写，这里只回是否配置过。
+      properties:
+        storage_backend: { type: string, enum: [local, s3] }
+        s3_endpoint: { type: string }
+        s3_bucket: { type: string }
+        s3_region: { type: string }
+        s3_prefix: { type: string }
+        s3_access_key_set: { type: boolean }
+        s3_secret_key_set: { type: boolean }
+        s3_path_style: { type: boolean }
 
     Workflow:
       type: object

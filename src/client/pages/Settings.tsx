@@ -1,14 +1,6 @@
 /**
- * Settings.
- *
- * Three-panel workspace:
- *   - 修改密码   password change form
- *   - 个人信息   user info (mono for ids)
- *   - 系统信息   API endpoints + storage path (mono <code> blocks)
- *
- * Layout uses the shared `PageHeader` / `Panel` components; the legacy
- * `dam-card` / `page-header` classes are gone and AntD's `Descriptions` is
- * themed via `labelStyle` to match the muted eyebrow tone.
+ * Settings — password, personal info, system info and the tenant's storage
+ * backend. Shared `PageHeader` / `Panel` components own the visual language.
  */
 import { useEffect, useState, type ReactNode } from 'react';
 import { App, Button, Form, Input, Space, Table, Typography } from 'antd';
@@ -19,6 +11,7 @@ import { settingsApi } from '@/api/settings';
 import { useAuthStore } from '@/stores/authStore';
 import { useTenantStore } from '@/stores/tenantStore';
 import { PageHeader, Panel, Pill } from '@/components/ui';
+import StorageBackendPanel from '@/components/settings/StorageBackendPanel';
 import { assetTypeLabel } from '@/components/library/labels';
 import type { AssetManifestEntry, AssetManifestPage } from '@/types';
 import { tokens } from '@/theme/tokens';
@@ -493,6 +486,8 @@ export default function Settings(): JSX.Element {
           </>
         ) : null}
       </Panel>
+
+      <StorageBackendPanel />
     </div>
   );
 }

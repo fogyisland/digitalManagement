@@ -70,6 +70,8 @@ const ADMIN_FACTORIES = [
   { factory: 'comfy-nodes' },
   // The personal workflow library: JSON documents written by ComfyUI nodes.
   { factory: 'workflows' },
+  // Per-tenant storage backend selection (platform filesystem or S3).
+  { factory: 'storage-settings' },
   // The manifest index is the library's own listing. It used to be a static
   // file under the storage root, which enumerated every tenant's assets to
   // anybody; it is served here, to an authenticated caller, scoped to their

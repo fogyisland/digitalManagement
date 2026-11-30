@@ -43,6 +43,14 @@ const COMFY_NODES_COLUMN_DEFS = ['user_id BIGINT UNSIGNED'];
 const TENANTS_COLUMN_DEFS = [
   'quota_bytes BIGINT',
   'default_user_quota_bytes BIGINT',
+  "storage_backend VARCHAR(16) NOT NULL DEFAULT 'local'",
+  's3_endpoint VARCHAR(255)',
+  's3_bucket VARCHAR(191)',
+  's3_region VARCHAR(64)',
+  's3_prefix VARCHAR(191)',
+  's3_access_key VARCHAR(191)',
+  's3_secret_key VARCHAR(255)',
+  's3_path_style TINYINT(1) NOT NULL DEFAULT 0',
 ];
 
 const TENANT_REGISTRATION_COLUMN_DEFS = ['status_token_hash VARCHAR(64)'];

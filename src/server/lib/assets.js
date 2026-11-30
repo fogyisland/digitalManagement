@@ -35,6 +35,7 @@ const { attachTags } = assetTags;
 const { emitAssetEvent, restoreAsset, resolveCategoryId } = assetWrites;
 const { parseWebhookEvents } = require('./dto');
 const { assertQuota } = require('./quota');
+const { put: putStoredFile } = require('./storage-backend');
 const {
   extensionOf,
   contentTypeForUpload,
@@ -136,12 +137,16 @@ async function processUpload({ db, storageDir, file, ownerId, source, extra, ten
   const storageName = `${id}${extension}`;
   const storagePath = path.join('originals', storageName);
   const destination = path.join(storageDir, storagePath);
-  if (sourcePath) {
-    // The file is already on disk — it is moved into place, not read.
-    fs.copyFileSync(sourcePath, destination);
-  } else {
-    fs.writeFileSync(destination, file.buffer);
-  }
+  // The tenant may keep its files locally or in an S3-compatible store. The
+  // backend decides where the bytes go; the relative path stays the same in
+  // both cases so signed links and asset rows never change shape.
+  await putStoredFile(
+    db,
+    effectiveTenantId,
+    storagePath,
+    sourcePath ? { path: sourcePath } : file.buffer,
+    mimeType,
+  );
 
   let width = null;
   let height = null;
@@ -158,10 +163,11 @@ async function processUpload({ db, storageDir, file, ownerId, source, extra, ten
       height = meta.height ?? null;
       const thumbName = `${id}.webp`;
       const thumbRelative = path.join('thumbnails', thumbName);
-      await sharp(pixels)
+      const thumbnail = await sharp(pixels)
         .resize(400, 400, { fit: 'cover' })
         .webp({ quality: 80 })
-        .toFile(path.join(storageDir, thumbRelative));
+        .toBuffer();
+      await putStoredFile(db, effectiveTenantId, thumbRelative, thumbnail, 'image/webp');
       // The path is recorded only once the file is really there. A thumbnail
       // that could not be written must not leave a link behind that opens
       // nothing: the interface would show a broken image, and the reader

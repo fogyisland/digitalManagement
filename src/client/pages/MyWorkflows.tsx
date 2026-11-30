@@ -10,10 +10,11 @@ import { useCallback, useEffect, useState } from 'react';
 import { App, Button, Space, Table, Typography } from 'antd';
 import { CloudDownloadOutlined, ReloadOutlined, StarOutlined } from '@ant-design/icons';
 import { workflowsApi } from '@/api/workflows';
+import { assetsApi } from '@/api/assets';
 import { useAuthStore } from '@/stores/authStore';
 import { PageHeader, Panel, StateBlock } from '@/components/ui';
 import { tokens } from '@/theme/tokens';
-import type { Workflow } from '@/types';
+import type { Asset, Workflow } from '@/types';
 import { describeError } from '@/utils/errors';
 import { formatBytes, formatDate } from '@/utils/format';
 
@@ -27,12 +28,32 @@ export default function MyWorkflows(): JSX.Element {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<Error | undefined>();
   const [promoting, setPromoting] = useState<string | null>(null);
+  /** The personal photos each workflow produced, keyed by job id. */
+  const [photosByJob, setPhotosByJob] = useState<Record<string, Asset[]>>({});
 
   const load = useCallback(async (): Promise<void> => {
     setLoading(true);
     try {
       const response = await workflowsApi.list();
-      setItems(response.items ?? []);
+      const workflows = response.items ?? [];
+      setItems(workflows);
+      // The workflow library and the personal photo library are the same
+      // content seen two ways: show the output next to its JSON document.
+      const pairs = await Promise.all(
+        workflows.map(async (workflow) => {
+          try {
+            const photos = await assetsApi.list({
+              job_id: workflow.job_id,
+              library_kind: 'personal',
+              page_size: 6,
+            });
+            return [workflow.job_id, photos.items] as const;
+          } catch {
+            return [workflow.job_id, []] as const;
+          }
+        }),
+      );
+      setPhotosByJob(Object.fromEntries(pairs));
       setError(undefined);
     } catch (e: unknown) {
       setItems([]);
@@ -131,6 +152,39 @@ export default function MyWorkflows(): JSX.Element {
                 render: (value: string) => (
                   <Text style={{ color: tokens.color.textMuted }}>{formatDate(value)}</Text>
                 ),
+              },
+              {
+                title: '个人库照片',
+                key: 'photos',
+                render: (_value, row) => {
+                  const photos = photosByJob[row.job_id] ?? [];
+                  if (photos.length === 0) {
+                    return <Text style={{ color: tokens.color.textMuted }}>暂无产出</Text>;
+                  }
+                  return (
+                    <Space size={4} wrap>
+                      {photos.map((photo) => (
+                        <a
+                          key={photo.id}
+                          href={`/app/library/${photo.id}`}
+                          title={photo.title || photo.original_name}
+                        >
+                          <img
+                            src={photo.preview_url ?? undefined}
+                            alt={photo.title || photo.original_name}
+                            style={{
+                              width: 46,
+                              height: 46,
+                              objectFit: 'cover',
+                              borderRadius: tokens.radius.sm,
+                              border: `1px solid ${tokens.color.border}`,
+                            }}
+                          />
+                        </a>
+                      ))}
+                    </Space>
+                  );
+                },
               },
               {
                 title: '操作',

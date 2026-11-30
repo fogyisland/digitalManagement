@@ -733,6 +733,18 @@ export interface TenantRegistrationStatusView {
   reviewed_at: string | null
 }
 
+/** 租户存储后端；S3 密钥只写，读取只回是否配置过。 */
+export interface StorageSettings {
+  storage_backend: 'local' | 's3'
+  s3_endpoint: string
+  s3_bucket: string
+  s3_region: string
+  s3_prefix: string
+  s3_access_key_set: boolean
+  s3_secret_key_set: boolean
+  s3_path_style: boolean
+}
+
 /** `toWorkflow()` —— ComfyUI 节点提交的个人工作流 JSON 记录。 */
 export interface Workflow {
   id: string
