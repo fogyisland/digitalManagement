@@ -113,8 +113,8 @@ function presignGet(config, key, expiresSeconds = 3600, now = new Date()) {
   return `${origin}${uri}?${canonicalQuery(params)}&X-Amz-Signature=${signature}`;
 }
 
-/** Authorization header for a header-signed request. */
-function authorization(config, method, uri, host, date, dateStamp, payloadHash, extraHeaders = {}) {
+/** Authorization header for a header-signed request. `query` is canonical. */
+function authorization(config, method, uri, host, date, dateStamp, payloadHash, extraHeaders = {}, query = '') {
   const signedNames = Object.keys(extraHeaders).sort().concat('host').sort();
   const headerLines = signedNames
     .map((name) => (name === 'host' ? `host:${host}` : `${name}:${extraHeaders[name]}`))
@@ -123,7 +123,7 @@ function authorization(config, method, uri, host, date, dateStamp, payloadHash, 
   const canonicalRequest = [
     method,
     uri,
-    '',
+    query,
     canonicalHeaders,
     signedNames.join(';'),
     payloadHash,
@@ -200,26 +200,7 @@ async function testConnection(config) {
   const host = config.pathStyle ? url.host : `${config.bucket}.${url.host}`;
   const payloadHash = sha256('');
   const extra = { 'x-amz-content-sha256': payloadHash, 'x-amz-date': date };
-  const canonicalRequest = [
-    'GET',
-    uri,
-    query,
-    `host:${host}\n${Object.keys(extra).sort().map((k) => `${k}:${extra[k]}`).join('\n')}\n`,
-    `${Object.keys(extra).sort().concat('host').sort().join(';')}`,
-    payloadHash,
-  ].join('\n');
-  const stringToSign = [
-    ALGORITHM,
-    date,
-    credentialScope(dateStamp, config.region),
-    sha256(canonicalRequest),
-  ].join('\n');
-  const signature = crypto
-    .createHmac('sha256', signingKey(config.secretKey, dateStamp, config.region))
-    .update(stringToSign)
-    .digest('hex');
-  const signedHeaders = Object.keys(extra).sort().concat('host').sort().join(';');
-  const auth = `${ALGORITHM} Credential=${config.accessKey}/${credentialScope(dateStamp, config.region)}, SignedHeaders=${signedHeaders}, Signature=${signature}`;
+  const auth = authorization(config, 'GET', uri, host, date, dateStamp, payloadHash, extra, query);
   url.host = host;
   url.pathname = uri;
   url.search = query;

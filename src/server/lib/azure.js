@@ -140,7 +140,7 @@ async function testConnection(config) {
     'GET', '', '', '', '', '', '', '', '', '', '', '',
     `x-ms-date:${headers['x-ms-date']}\n`,
     `x-ms-version:${API_VERSION}\n`,
-    `/${config.account}\ncomp:list`,
+    `/${config.account}/\ncomp:list`,
   ].join('\n');
   const sign = crypto
     .createHmac('sha256', Buffer.from(config.key, 'base64'))

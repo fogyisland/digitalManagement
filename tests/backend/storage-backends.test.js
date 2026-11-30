@@ -33,6 +33,10 @@ async function main() {
     s3.signingKey('b', '20130524', 'us-east-1').toString('hex'),
   );
   assert.equal(s3.credentialScope('20130524', 'us-east-1'), '20130524/us-east-1/s3/aws4_request');
+  // Query parameters are sorted by name and percent-encoded; that ordering is
+  // what both AWS and every compatible provider verifies.
+  assert.equal(s3.canonicalQuery({ b: '2', a: '1' }), 'a=1&b=2');
+  assert.equal(s3.canonicalQuery({ 'X-Amz-Credential': 'a/b' }), 'X-Amz-Credential=a%2Fb');
 
   // A presigned URL must be stable for the same instant and carry one 64-hex
   // signature. A signature that changes on every call makes a cached link
