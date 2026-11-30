@@ -18,11 +18,17 @@ const SOURCE_TOOL_OPTIONS = [
   { value: 'admin', label: '管理后台' },
 ];
 
+const LIBRARY_KIND_OPTIONS: { value: 'personal' | 'company'; label: string }[] = [
+  { value: 'personal', label: '个人库' },
+  { value: 'company', label: '公司资产库' },
+];
+
 export interface LibraryFiltersState {
   keywordInput: string;
   assetType: AssetType | undefined;
   categoryId: string | undefined;
   sourceTool: string | undefined;
+  libraryKind: 'personal' | 'company' | undefined;
 }
 
 export interface LibraryFiltersHandlers {
@@ -31,6 +37,7 @@ export interface LibraryFiltersHandlers {
   onAssetTypeChange: (v: AssetType | undefined) => void;
   onCategoryIdChange: (v: string | undefined) => void;
   onSourceToolChange: (v: string | undefined) => void;
+  onLibraryKindChange: (v: 'personal' | 'company' | undefined) => void;
   onReset: () => void;
 }
 
@@ -111,6 +118,15 @@ export default function LibraryFilters({
           onChange={(v: string | undefined) => handlers.onSourceToolChange(v)}
           style={{ width: 150 }}
           options={SOURCE_TOOL_OPTIONS}
+        />
+        <Select
+          placeholder="个人库 / 公司库"
+          aria-label="按所属库筛选"
+          allowClear
+          value={state.libraryKind}
+          onChange={(v: 'personal' | 'company' | undefined) => handlers.onLibraryKindChange(v)}
+          style={{ width: 160 }}
+          options={LIBRARY_KIND_OPTIONS}
         />
         <Button onClick={handlers.onReset}>重置</Button>
       </Space>

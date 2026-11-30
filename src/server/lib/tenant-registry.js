@@ -27,6 +27,11 @@ const fs = require('fs');
 const path = require('path');
 const { nanoid } = require('nanoid');
 const { slugify } = require('./util');
+const {
+  normalizeQuotaBytes,
+  DEFAULT_TENANT_QUOTA_BYTES,
+  DEFAULT_USER_QUOTA_BYTES,
+} = require('./quota');
 
 /** The longest id and slug the `tenants` table accepts. */
 const MAX_KEY_LENGTH = 64;
@@ -66,6 +71,7 @@ const TENANT_OWNED_TABLES = [
   'comfy_nodes',
   'manifest_writes',
   'mcp_tokens',
+  'personal_workflows',
   'request_logs',
   'revoked_tokens',
   'tags',
@@ -196,6 +202,20 @@ function normalizeTenantInput(input, options = {}) {
     out.status = 'active';
   }
 
+  // Storage is allocated top-down: the platform administrator sets what a
+  // tenant gets, and the tenant administrator later splits it between people.
+  // A missing value gets a usable default; an explicit null means unlimited.
+  if (body.quota_bytes !== undefined) {
+    out.quota_bytes = normalizeQuotaBytes(body.quota_bytes);
+  } else if (!partial) {
+    out.quota_bytes = DEFAULT_TENANT_QUOTA_BYTES;
+  }
+  if (body.default_user_quota_bytes !== undefined) {
+    out.default_user_quota_bytes = normalizeQuotaBytes(body.default_user_quota_bytes);
+  } else if (!partial) {
+    out.default_user_quota_bytes = DEFAULT_USER_QUOTA_BYTES;
+  }
+
   return out;
 }
 
@@ -209,7 +229,7 @@ function normalizeTenantInput(input, options = {}) {
 async function findTenant(db, id) {
   if (!id) return null;
   const row = await db
-    .prepare('SELECT id, name, slug, status, created_at FROM tenants WHERE id = ?')
+    .prepare('SELECT id, name, slug, status, quota_bytes, default_user_quota_bytes, created_at FROM tenants WHERE id = ?')
     .get(String(id));
   return row || null;
 }
@@ -248,8 +268,15 @@ async function createTenant(db, input) {
   }
 
   await db
-    .prepare('INSERT INTO tenants (id, name, slug, status) VALUES (?, ?, ?, ?)')
-    .run([fields.id, fields.name, fields.slug, fields.status]);
+    .prepare('INSERT INTO tenants (id, name, slug, status, quota_bytes, default_user_quota_bytes) VALUES (?, ?, ?, ?, ?, ?)')
+    .run([
+      fields.id,
+      fields.name,
+      fields.slug,
+      fields.status,
+      fields.quota_bytes,
+      fields.default_user_quota_bytes,
+    ]);
 
   // The starter catalogue — the four categories and the eight tags — so
   // the tenant is not an empty shell on the first visit.
@@ -273,6 +300,8 @@ async function createTenant(db, input) {
     name: fields.name,
     slug: fields.slug,
     status: fields.status,
+    quota_bytes: fields.quota_bytes,
+    default_user_quota_bytes: fields.default_user_quota_bytes,
     created_at: null,
   };
 }
@@ -301,6 +330,11 @@ async function updateTenant(db, id, input) {
     name: fields.name === undefined ? current.name : fields.name,
     slug: fields.slug === undefined ? current.slug : fields.slug,
     status: fields.status === undefined ? current.status : fields.status,
+    quota_bytes: fields.quota_bytes === undefined ? current.quota_bytes : fields.quota_bytes,
+    default_user_quota_bytes:
+      fields.default_user_quota_bytes === undefined
+        ? current.default_user_quota_bytes
+        : fields.default_user_quota_bytes,
   };
 
   if (next.slug !== current.slug) {
@@ -313,8 +347,17 @@ async function updateTenant(db, id, input) {
   }
 
   await db
-    .prepare('UPDATE tenants SET name = ?, slug = ?, status = ? WHERE id = ?')
-    .run([next.name, next.slug, next.status, current.id]);
+    .prepare(
+      'UPDATE tenants SET name = ?, slug = ?, status = ?, quota_bytes = ?, default_user_quota_bytes = ? WHERE id = ?',
+    )
+    .run([
+      next.name,
+      next.slug,
+      next.status,
+      next.quota_bytes ?? null,
+      next.default_user_quota_bytes ?? null,
+      current.id,
+    ]);
 
   return { ...current, ...next };
 }

@@ -85,7 +85,7 @@ function createPublicRouter({ db, uploader }) {
           db,
           storageDir: getConfig().storageDir,
           file,
-          ownerId: null,
+          ownerId: req.apiKey?.user_id ?? null,
           source: 'public',
           extra,
           tenantId: req.tenantScope.tenantId,

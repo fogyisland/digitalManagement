@@ -11,8 +11,8 @@
    3. 词表（status / role / asset_type / scopes）必须与后端白名单完全一致。
    4. 不允许出现后端 DTO 中不存在的字段（那会让前端读到 undefined）。
 
-   后端 DTO 字段数校验：toAsset 31 键 / toUser 9 / toApiKey 9 / toTag 6 /
-   toCategory 7 / toWebhook 6 / toPage 5。
+   后端 DTO 字段数校验：toAsset 34 键 / toUser 10 / toApiKey 10 / toTag 6 /
+   toCategory 7 / toWebhook 7 / toPage 5。
    ============================================ */
 
 /* --------------------------------------------------------------------------
@@ -84,6 +84,12 @@ export interface Asset {
   deleted_at: string | null
   /** 上传者用户 id。 */
   uploaded_by: string | null
+  /** 内容归属的个人 id —— 接入的内容进个人库，租户管理员可审核进公司库。 */
+  owner_user_id: number | null
+  /** personal = 个人库；company = 已进入公司资产库。 */
+  library_kind: 'personal' | 'company'
+  /** 内容过期时间；null 表示由所属个人/租户策略决定。 */
+  expires_at: string | null
   source: string
   source_tool: string | null
   prompt: string | null
@@ -194,6 +200,10 @@ export interface AssetListParams {
   category_id?: string
   tag_names?: string
   uploader_id?: string
+  /** 只看某个人的个人库内容。 */
+  owner_user_id?: number
+  /** personal = 个人库，company = 公司资产库。 */
+  library_kind?: 'personal' | 'company'
   /**
    * 按 ComfyUI 任务 id 精确查找。
    *
@@ -228,6 +238,8 @@ export interface User {
   is_superuser: boolean
   /** 用户所属租户；平台超管的租户为 `*`。 */
   tenant_id: string | null
+  /** 个人空间配额（字节）；null 表示沿用租户默认。 */
+  quota_bytes: number | null
   last_login_at: string | null
   created_at: string
 }
@@ -239,6 +251,8 @@ export interface UserCreatePayload {
   password: string
   display_name?: string | null
   role: UserRole
+  /** 以字节计；留空沿用租户默认。 */
+  quota_bytes?: number | null
 }
 
 /** `PUT /users/:id` 的请求体。 */
@@ -248,6 +262,7 @@ export interface UserUpdatePayload {
   role?: UserRole
   status?: UserStatus
   password?: string
+  quota_bytes?: number | null
 }
 
 /** `GET /users` 的查询参数。 */
@@ -274,6 +289,10 @@ export interface Tenant {
   name: string
   slug: string
   status: string
+  /** 租户总空间配额（字节）；null 表示不限。 */
+  quota_bytes: number | null
+  /** 租户内每个成员的默认空间（字节）。 */
+  default_user_quota_bytes: number | null
   created_at: string
   /** 租户里有多少资产 —— 停用或删除之前，平台管理员先看这个。 */
   asset_count: number
@@ -292,6 +311,8 @@ export interface TenantInput {
   slug?: string
   id?: string
   status?: 'active' | 'suspended'
+  quota_bytes?: number | null
+  default_user_quota_bytes?: number | null
 }
 
 /**
@@ -712,6 +733,20 @@ export interface TenantRegistrationStatusView {
   reviewed_at: string | null
 }
 
+/** `toWorkflow()` —— ComfyUI 节点提交的个人工作流 JSON 记录。 */
+export interface Workflow {
+  id: string
+  tenant_id: string | null
+  /** 提交它的个人账号；租户管理员可查看本租户所有人的记录。 */
+  user_id: number | null
+  job_id: string
+  name: string
+  file_size: number
+  /** 签名下载地址，浏览器可直接打开。 */
+  file_url: string
+  created_at: string
+}
+
 /* --------------------------------------------------------------------------
    Tag — 镜像 toTag()
    -------------------------------------------------------------------------- */
@@ -767,6 +802,8 @@ export interface ApiKey {
   key_prefix: string
   /** 掩码后的密钥，仅供展示。 */
   key_masked: string
+  /** 持有这个 Key 的个人账号 id；接入层归个人。 */
+  user_id: number | null
   scopes: ApiKeyScope[]
   /** 这个 Key 是干什么用的——「渲染农场用的」「CI 流水线用的」。 */
   description: string | null
@@ -786,6 +823,7 @@ export interface ApiKeyCreated {
   name: string
   key: string
   key_prefix: string
+  user_id: number | null
   scopes: ApiKeyScope[]
   description: string | null
   expires_at: string | null
@@ -809,6 +847,8 @@ export interface WebhookEndpoint {
   id: string
   name: string
   url: string
+  /** 配置这个端点的个人账号 id。 */
+  user_id: number | null
   is_active: boolean
   /** 订阅的事件列表；空数组表示订阅全部事件。 */
   events: WebhookEvent[]

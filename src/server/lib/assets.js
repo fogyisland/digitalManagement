@@ -34,6 +34,7 @@ const { detectAssetType, findAssetById } = assetQuery;
 const { attachTags } = assetTags;
 const { emitAssetEvent, restoreAsset, resolveCategoryId } = assetWrites;
 const { parseWebhookEvents } = require('./dto');
+const { assertQuota } = require('./quota');
 const {
   extensionOf,
   contentTypeForUpload,
@@ -99,6 +100,11 @@ async function processUpload({ db, storageDir, file, ownerId, source, extra, ten
   const extension = extensionOf(file.originalname);
   assertAllowedUploadType(extension, file.originalname);
   const mimeType = contentTypeForUpload(extension);
+
+  // Content is charged to the person who ingested it and to the tenant they
+  // belong to. Refuse before writing a byte — a rejected upload leaves no
+  // file, no row and no thumbnail behind.
+  await assertQuota(db, effectiveTenantId, ownerId || null, Number(file.size) || 0);
 
   const sourcePath = file.path || null;
   const hash = sourcePath
@@ -179,7 +185,16 @@ async function processUpload({ db, storageDir, file, ownerId, source, extra, ten
     description = null,
     category_id = null,
     tag_names = null,
+    library_kind = null,
+    expires_at = null,
   } = extra || {};
+  // Ingested content starts in the person's own library. A tenant administrator
+  // can later promote it into the company library; the caller cannot choose
+  // that on ingestion.
+  const libraryKind = library_kind === 'company' ? 'company' : 'personal';
+  const expiresAt = expires_at
+    ? String(expires_at).replace('T', ' ').slice(0, 19)
+    : null;
   // The metadata arrives as **text** and is stored as text.
   //
   // It used to be parsed on the way in and re-serialized here, so a payload
@@ -211,9 +226,9 @@ async function processUpload({ db, storageDir, file, ownerId, source, extra, ten
   await db
     .prepare(
       `INSERT INTO assets (id, tenant_id, title, description, filename, original_name, mime_type, file_size, file_hash, asset_type,
-       category_id, width, height, duration, storage_path, thumbnail_path, uploaded_by, source, status,
+       category_id, width, height, duration, storage_path, thumbnail_path, uploaded_by, owner_user_id, library_kind, expires_at, source, status,
        source_tool, prompt, seed, model_name, job_id, metadata_json, workflow_json)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
     id,
@@ -233,6 +248,9 @@ async function processUpload({ db, storageDir, file, ownerId, source, extra, ten
     storagePath,
     thumbnailPath,
     ownerId || null,
+    ownerId || null,
+    libraryKind,
+    expiresAt,
     source || 'admin',
     'ready',
     source_tool,

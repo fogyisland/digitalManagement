@@ -51,6 +51,7 @@ const TENANT_SCOPED_TABLES = [
   'token_registry',
   'revoked_tokens',
   'comfy_nodes',
+  'personal_workflows',
 ];
 
 /**

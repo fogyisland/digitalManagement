@@ -38,6 +38,7 @@ const {
   applicantOf,
 } = require('../lib/tenant-registration');
 const { notifyAddress, testDelivery } = require('../lib/mailer');
+const { revokePersonalCredentials } = require('../lib/credential-revocation');
 const {
   platformStats,
   listAccounts,
@@ -88,6 +89,12 @@ function createPlatformRouter({ db }) {
     superadminRequired(db),
     asyncHandler(async (req, res) => {
       const updated = await updateAccount(db, req.params.id, req.body || {});
+      // A disabled account must lose its credentials too, on whichever door
+      // disabled it — the tenant users page and this platform page both lead
+      // to the same access layer.
+      if (updated.status === 'disabled') {
+        await revokePersonalCredentials(db, updated.tenant_id, updated.id);
+      }
       await revokeUserSessions(db, updated.id);
       await writeAudit(db, {
         action: 'platform.account.updated',

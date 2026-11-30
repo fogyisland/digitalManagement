@@ -16,7 +16,13 @@
  */
 
 const { ensureColumns, existingIndexes } = require('./db');
-const { tenantRegistrationTableSql, TENANT_REGISTRATION_COLUMN_DEFS } = require('./schema-tenant-registration');
+const { tenantRegistrationTableSql } = require('./schema-tenant-registration');
+const {
+  ASSETS_COLUMN_DEFS, USERS_COLUMN_DEFS, TAGS_COLUMN_DEFS,
+  API_KEYS_COLUMN_DEFS, WEBHOOK_ENDPOINTS_COLUMN_DEFS,
+  COMFY_NODES_COLUMN_DEFS, TENANTS_COLUMN_DEFS,
+  TENANT_REGISTRATION_COLUMN_DEFS,
+} = require('./schema-columns');
 const {
   DEFAULT_TENANT_ID,
   TENANT_ID_COLUMN,
@@ -53,35 +59,6 @@ const USER_ID = 'BIGINT UNSIGNED';
 /** A timestamp column. `DATETIME` with a `CURRENT_TIMESTAMP` default. */
 const TIMESTAMP = 'DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP';
 
-/** Columns added to `assets` after the initial release. */
-const ASSETS_COLUMN_DEFS = [
-  'source_tool TEXT',
-  'prompt TEXT',
-  'seed BIGINT',
-  'model_name VARCHAR(191)',
-  'job_id VARCHAR(64)',
-  'metadata_json TEXT',
-  // The ComfyUI workflow that produced the asset. It is a document of its
-  // own — a graph, often tens of kilobytes — so it gets its own column
-  // instead of being folded into `metadata_json`, which is the free-form
-  // text a person types. MEDIUMTEXT, not TEXT: a workflow with several
-  // nodes and their parameters outgrows the 64 KB TEXT limit.
-  'workflow_json MEDIUMTEXT',
-  'deleted_at DATETIME',
-];
-
-/** Columns added to `users` after the initial release. */
-const USERS_COLUMN_DEFS = ['display_name VARCHAR(191)', 'last_login_at DATETIME'];
-
-/** Columns added to `tags` after the initial release. */
-const TAGS_COLUMN_DEFS = ['description TEXT'];
-
-/** Columns added to `api_keys` after the initial release. */
-const API_KEYS_COLUMN_DEFS = ['description TEXT'];
-
-/** Columns added to `webhook_endpoints` after the initial release. */
-const WEBHOOK_ENDPOINTS_COLUMN_DEFS = ['events TEXT'];
-
 /**
  * The `tenants` table — the first table, because every other table's rows
  * point at one of its rows.
@@ -92,6 +69,8 @@ const TENANTS_TABLE_SQL = `CREATE TABLE IF NOT EXISTS tenants (
   slug VARCHAR(191) NOT NULL,
   status VARCHAR(32) NOT NULL DEFAULT 'active',
   settings_json TEXT,
+  quota_bytes BIGINT,
+  default_user_quota_bytes BIGINT,
   created_at ${TIMESTAMP},
   UNIQUE KEY uq_tenants_slug (slug)
 ) ENGINE=InnoDB ${CHARSET}`;
@@ -152,6 +131,7 @@ const BASE_SCHEMA_SQL = [
   is_active TINYINT(1) NOT NULL DEFAULT 1,
   display_name VARCHAR(191),
   last_login_at DATETIME,
+  quota_bytes BIGINT,
   created_at ${TIMESTAMP},
   UNIQUE KEY ${tenantUniqueKeyName('users', 'username')} (tenant_id, username)
 ) ENGINE=InnoDB ${CHARSET}`,
@@ -201,6 +181,9 @@ const BASE_SCHEMA_SQL = [
   thumbnail_path VARCHAR(255),
   status VARCHAR(32) NOT NULL DEFAULT 'ready',
   uploaded_by ${USER_ID},
+  owner_user_id ${USER_ID},
+  library_kind VARCHAR(16) NOT NULL DEFAULT 'personal',
+  expires_at DATETIME,
   source VARCHAR(32) NOT NULL DEFAULT 'admin',
   source_tool TEXT,
   prompt TEXT,
@@ -235,6 +218,7 @@ const BASE_SCHEMA_SQL = [
   `CREATE TABLE IF NOT EXISTS comfy_nodes (
   id ${ID} NOT NULL PRIMARY KEY,
   ${TENANT_ID_COLUMN},
+  user_id ${USER_ID},
   node_key VARCHAR(64) NOT NULL,
   name VARCHAR(191) NOT NULL,
   version VARCHAR(64),
@@ -249,6 +233,7 @@ const BASE_SCHEMA_SQL = [
   `CREATE TABLE IF NOT EXISTS api_keys (
   id ${ID} NOT NULL PRIMARY KEY,
   ${TENANT_ID_COLUMN},
+  user_id ${USER_ID},
   name VARCHAR(191) NOT NULL,
   key_prefix VARCHAR(32) NOT NULL,
   key_hash VARCHAR(191) NOT NULL,
@@ -329,6 +314,7 @@ const BASE_SCHEMA_SQL = [
   `CREATE TABLE IF NOT EXISTS webhook_endpoints (
   id ${ID} NOT NULL PRIMARY KEY,
   ${TENANT_ID_COLUMN},
+  user_id ${USER_ID},
   name VARCHAR(191) NOT NULL,
   url VARCHAR(1024) NOT NULL,
   secret VARCHAR(191) NOT NULL,
@@ -347,6 +333,20 @@ const BASE_SCHEMA_SQL = [
   attempts INT NOT NULL DEFAULT 0,
   last_error TEXT,
   created_at ${TIMESTAMP}
+) ENGINE=InnoDB ${CHARSET}`,
+
+  // Personal workflow JSON, submitted with photos by a ComfyUI node and owned
+  // by the person whose API key announced it.
+  `CREATE TABLE IF NOT EXISTS personal_workflows (
+  id ${ID} NOT NULL PRIMARY KEY,
+  ${TENANT_ID_COLUMN},
+  user_id ${USER_ID},
+  job_id VARCHAR(191) NOT NULL,
+  name VARCHAR(191) NOT NULL,
+  file_path VARCHAR(255) NOT NULL,
+  file_size BIGINT NOT NULL DEFAULT 0,
+  created_at ${TIMESTAMP},
+  UNIQUE KEY ${tenantUniqueKeyName('personal_workflows', 'job_id')} (tenant_id, job_id)
 ) ENGINE=InnoDB ${CHARSET}`,
 
   `CREATE TABLE IF NOT EXISTS manifest_writes (
@@ -474,6 +474,8 @@ async function initSchema(db) {
     await ensureColumns(db, 'api_keys', API_KEYS_COLUMN_DEFS);
     await ensureColumns(db, 'webhook_endpoints', WEBHOOK_ENDPOINTS_COLUMN_DEFS);
     await ensureColumns(db, 'tenant_registrations', TENANT_REGISTRATION_COLUMN_DEFS);
+    await ensureColumns(db, 'tenants', TENANTS_COLUMN_DEFS);
+    await ensureColumns(db, 'comfy_nodes', COMFY_NODES_COLUMN_DEFS);
   }
   await ensureIndexes(db);
   // The tenant layer comes last: the columns have to exist before the

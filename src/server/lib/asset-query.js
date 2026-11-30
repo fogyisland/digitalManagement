@@ -32,7 +32,8 @@ const ASSET_COLUMNS = `
   a.id, a.tenant_id, a.title, a.description, a.filename, a.original_name, a.mime_type,
   a.file_size, a.file_hash, a.asset_type, a.category_id, a.width, a.height,
   a.duration, a.storage_path, a.thumbnail_path, a.status, a.deleted_at,
-  a.uploaded_by, a.source, a.source_tool, a.prompt, a.seed, a.model_name,
+  a.uploaded_by, a.owner_user_id, a.library_kind, a.expires_at,
+  a.source, a.source_tool, a.prompt, a.seed, a.model_name,
   a.job_id, a.metadata_json, a.created_at, a.updated_at,
   -- The workflow itself is a document that can run to tens of kilobytes, so a
   -- listing does not carry it. What a listing needs is the fact that there is
@@ -80,6 +81,8 @@ function detectAssetType(mime) {
  *   category_id     — exact category
  *   tag_names       — comma separated tag names; every listed tag must match
  *   uploader_id     — exact uploader
+ *   owner_user_id   — exact owner (the person whose library it lives in)
+ *   library_kind    — personal | company
  *   source_tool     — exact source tool
  *   job_id          — exact upstream job id
  *   status          — one of ASSET_STATUSES
@@ -128,6 +131,20 @@ function buildAssetWhere(scope, query) {
   if (query.uploader_id) {
     where.push('a.uploaded_by = ?');
     params.push(String(query.uploader_id));
+  }
+
+  if (query.owner_user_id) {
+    where.push('a.owner_user_id = ?');
+    params.push(String(query.owner_user_id));
+  }
+
+  if (query.library_kind) {
+    const kind = String(query.library_kind);
+    if (kind !== 'personal' && kind !== 'company') {
+      throw Object.assign(new Error(`Unsupported library_kind: ${kind}`), { status: 400 });
+    }
+    where.push('a.library_kind = ?');
+    params.push(kind);
   }
 
   if (query.source_tool) {

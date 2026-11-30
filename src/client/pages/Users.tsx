@@ -15,6 +15,7 @@ import {
   Empty,
   Form,
   Input,
+  InputNumber,
   Popconfirm,
   Select,
   Space,
@@ -35,12 +36,20 @@ import { toError, describeError } from '@/utils/errors';
 
 const { Text } = Typography;
 
+/** 表单用 GB 填写，提交时换算成字节；空表示沿用租户默认。 */
+const GB = 1024 * 1024 * 1024;
+const quotaToBytes = (gb: number | null | undefined): number | null =>
+  gb === null || gb === undefined || gb === 0 ? null : Math.round(gb * GB);
+const bytesToGb = (bytes: number | null | undefined): number | null =>
+  bytes === null || bytes === undefined ? null : Math.round((bytes / GB) * 100) / 100;
+
 interface CreateUserValues {
   username: string;
   email: string;
   display_name?: string;
   role: UserRole;
   password: string;
+  quota_gb?: number | null;
 }
 
 interface EditUserValues {
@@ -48,6 +57,7 @@ interface EditUserValues {
   display_name?: string;
   role?: UserRole;
   status?: UserStatus;
+  quota_gb?: number | null;
 }
 
 interface ResetPasswordValues {
@@ -178,7 +188,7 @@ export default function Users(): JSX.Element {
 
   const onCreate = async (values: CreateUserValues): Promise<void> => {
     try {
-      await usersApi.create(values);
+      await usersApi.create({ ...values, quota_bytes: quotaToBytes(values.quota_gb) });
     } catch (e: unknown) {
       // The failure is reported here rather than left to the modal: this
       // way the reader is told *what* failed, and the modal's own catch
@@ -199,6 +209,7 @@ export default function Users(): JSX.Element {
       display_name: u.display_name ?? undefined,
       role: u.role,
       status: u.status,
+      quota_gb: bytesToGb(u.quota_bytes),
     });
     setEditOpen(true);
   };
@@ -206,7 +217,10 @@ export default function Users(): JSX.Element {
   const onSave = async (values: EditUserValues): Promise<void> => {
     if (!editing) return;
     try {
-      await usersApi.update(editing.id, values);
+      await usersApi.update(editing.id, {
+        ...values,
+        quota_bytes: quotaToBytes(values.quota_gb),
+      });
     } catch (e: unknown) {
       message.error(describeError(e, '保存用户失败'));
       return;
@@ -492,6 +506,13 @@ export default function Users(): JSX.Element {
           <Form.Item name="password" label="密码" rules={[{ required: true, min: 6 }]}>
             <Input.Password />
           </Form.Item>
+          <Form.Item
+            name="quota_gb"
+            label="个人空间（GB）"
+            extra="留空表示沿用租户默认；接入的内容按这个额度计费。"
+          >
+            <InputNumber min={0} step={0.5} style={{ width: '100%' }} placeholder="留空=租户默认" />
+          </Form.Item>
         </Form>
       </FormModal>
 
@@ -516,6 +537,13 @@ export default function Users(): JSX.Element {
           </Form.Item>
           <Form.Item name="status" label="状态">
             <Select options={STATUS_OPTIONS} />
+          </Form.Item>
+          <Form.Item
+            name="quota_gb"
+            label="个人空间（GB）"
+            extra="留空表示沿用租户默认；改为 0 表示不限。"
+          >
+            <InputNumber min={0} step={0.5} style={{ width: '100%' }} placeholder="留空=租户默认" />
           </Form.Item>
         </Form>
       </FormModal>

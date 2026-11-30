@@ -56,7 +56,7 @@ function createTenantsRouter({ db }) {
     asyncHandler(async (_req, res) => {
       const rows = await db
         .prepare(
-          'SELECT id, name, slug, status, created_at FROM tenants ORDER BY created_at ASC, name ASC',
+          'SELECT id, name, slug, status, quota_bytes, default_user_quota_bytes, created_at FROM tenants ORDER BY created_at ASC, name ASC',
         )
         .all();
       // The counts are what the platform administrator looks at before they

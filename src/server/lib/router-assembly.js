@@ -68,6 +68,8 @@ const ADMIN_FACTORIES = [
   // The ComfyUI installations that push assets into this tenant. They
   // register themselves through the ingest door; this is the read side.
   { factory: 'comfy-nodes' },
+  // The personal workflow library: JSON documents written by ComfyUI nodes.
+  { factory: 'workflows' },
   // The manifest index is the library's own listing. It used to be a static
   // file under the storage root, which enumerated every tenant's assets to
   // anybody; it is served here, to an authenticated caller, scoped to their

@@ -28,6 +28,7 @@ const { apiKeyRequired } = require('../lib/auth');
 const { toAsset } = require('../lib/dto');
 const { findAssetById, processUpload, replaceTags, resolveCategoryId } = require('../lib/assets');
 const { registerNode } = require('../lib/comfy-nodes');
+const { saveWorkflow } = require('../lib/personal-workflows');
 const { currentSettings } = require('../lib/platform-settings');
 const { fetchRemoteFile } = require('../lib/net');
 const { metadataText, parseSeed } = require('../lib/util');
@@ -158,7 +159,7 @@ function createIngestRouter({ db, uploader }) {
             mimetype: downloaded.mimetype,
             size: downloaded.buffer.length,
           },
-          ownerId: null,
+          ownerId: req.apiKey?.user_id ?? null,
           source: 'ingest',
           tenantId,
           extra: uploadExtras(body),
@@ -194,7 +195,7 @@ function createIngestRouter({ db, uploader }) {
           db,
           storageDir: getConfig().storageDir,
           file,
-          ownerId: null,
+          ownerId: req.apiKey?.user_id ?? null,
           source: 'ingest',
           tenantId,
           extra: perFile,
@@ -307,6 +308,9 @@ function createIngestRouter({ db, uploader }) {
         version: body.version,
         comfyuiVersion: body.comfyui_version,
         platform: body.platform,
+        // The node is registered by the person whose key announced it; that
+        // person's library is where its jobs land.
+        userId: req.apiKey?.user_id ?? null,
       });
 
       // The platform's own answer wins: it is the address an operator says
@@ -359,7 +363,7 @@ function createIngestRouter({ db, uploader }) {
           db,
           storageDir: getConfig().storageDir,
           file: req.files[index],
-          ownerId: null,
+          ownerId: req.apiKey?.user_id ?? null,
           source: 'ingest',
           tenantId: req.tenantScope.tenantId,
           extra: perFile,
@@ -375,6 +379,17 @@ function createIngestRouter({ db, uploader }) {
         }
         items.push(toAsset(result.asset));
       }
+      // The JSON document is the person's workflow record, kept next to the
+      // photos it produced. It is written by the same request, under the same
+      // owner, so a workflow can never belong to a different account than its
+      // output.
+      await saveWorkflow(db, getConfig().storageDir, {
+        tenantId: req.tenantScope.tenantId,
+        userId: req.apiKey?.user_id ?? null,
+        jobId,
+        jsonText: body.workflow_json,
+        name: extras.title || jobId,
+      });
       return res.status(anyCreated ? 201 : 200).json({ items, count: items.length });
     }),
   );

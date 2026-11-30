@@ -25,6 +25,7 @@ import {
   Button,
   Form,
   Input,
+  InputNumber,
   Modal,
   Popconfirm,
   Select,
@@ -58,16 +59,26 @@ import { toError, describeError } from '@/utils/errors';
 
 const { Text } = Typography;
 
+const GB = 1024 * 1024 * 1024;
+const toBytes = (gb: number | null | undefined): number | null =>
+  gb === null || gb === undefined || gb === 0 ? null : Math.round(gb * GB);
+const toGb = (bytes: number | null | undefined): number | null =>
+  bytes === null || bytes === undefined ? null : Math.round((bytes / GB) * 100) / 100;
+
 interface CreateTenantValues {
   name: string;
   slug?: string;
   id?: string;
+  quota_gb?: number | null;
+  default_user_quota_gb?: number | null;
 }
 
 interface EditTenantValues {
   name?: string;
   slug?: string;
   status?: 'active' | 'suspended';
+  quota_gb?: number | null;
+  default_user_quota_gb?: number | null;
 }
 
 const STATUS_OPTIONS: { value: 'active' | 'suspended'; label: string }[] = [
@@ -184,7 +195,11 @@ export default function Tenants(): JSX.Element {
   const onCreate = async (values: CreateTenantValues): Promise<void> => {
     let created: Tenant;
     try {
-      created = await tenantsApi.create(values as TenantInput);
+      created = await tenantsApi.create({
+        ...values,
+        quota_bytes: toBytes(values.quota_gb),
+        default_user_quota_bytes: toBytes(values.default_user_quota_gb),
+      } as TenantInput);
     } catch (e: unknown) {
       message.error(describeError(e, '创建租户失败'));
       return;
@@ -201,6 +216,8 @@ export default function Tenants(): JSX.Element {
       name: tenant.name,
       slug: tenant.slug,
       status: tenant.status === 'suspended' ? 'suspended' : 'active',
+      quota_gb: toGb(tenant.quota_bytes),
+      default_user_quota_gb: toGb(tenant.default_user_quota_bytes),
     });
     setEditOpen(true);
   };
@@ -208,7 +225,11 @@ export default function Tenants(): JSX.Element {
   const onSave = async (values: EditTenantValues): Promise<void> => {
     if (!editing) return;
     try {
-      await tenantsApi.update(editing.id, values);
+      await tenantsApi.update(editing.id, {
+        ...values,
+        quota_bytes: toBytes(values.quota_gb),
+        default_user_quota_bytes: toBytes(values.default_user_quota_gb),
+      });
     } catch (e: unknown) {
       message.error(describeError(e, '保存租户失败'));
       return;
@@ -581,6 +602,20 @@ export default function Tenants(): JSX.Element {
           >
             <Input placeholder="留空则自动生成" />
           </Form.Item>
+          <Form.Item
+            name="quota_gb"
+            label="租户总空间（GB）"
+            extra="留空由服务端使用默认值；填 0 表示不限。"
+          >
+            <InputNumber min={0} step={1} style={{ width: '100%' }} placeholder="默认 1 GB" />
+          </Form.Item>
+          <Form.Item
+            name="default_user_quota_gb"
+            label="成员默认空间（GB）"
+            extra="租户管理员可再为单个成员调整。"
+          >
+            <InputNumber min={0} step={0.5} style={{ width: '100%' }} placeholder="默认 0.25 GB" />
+          </Form.Item>
         </Form>
       </FormModal>
 
@@ -602,6 +637,12 @@ export default function Tenants(): JSX.Element {
           </Form.Item>
           <Form.Item name="status" label="状态">
             <Select options={STATUS_OPTIONS} />
+          </Form.Item>
+          <Form.Item name="quota_gb" label="租户总空间（GB）" extra="填 0 表示不限。">
+            <InputNumber min={0} step={1} style={{ width: '100%' }} />
+          </Form.Item>
+          <Form.Item name="default_user_quota_gb" label="成员默认空间（GB）">
+            <InputNumber min={0} step={0.5} style={{ width: '100%' }} />
           </Form.Item>
         </Form>
       </FormModal>

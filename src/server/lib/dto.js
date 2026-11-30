@@ -87,6 +87,9 @@ function toAsset(row) {
     status: row.status,
     deleted_at: row.deleted_at ?? null,
     uploaded_by: row.uploaded_by ?? null,
+    owner_user_id: row.owner_user_id ?? null,
+    library_kind: row.library_kind || 'personal',
+    expires_at: row.expires_at ?? null,
     source: row.source,
     source_tool: row.source_tool ?? null,
     prompt: row.prompt ?? null,
@@ -145,6 +148,8 @@ function toUser(row) {
     // Deprecated alias of `is_tenant_admin` — see the note above.
     is_superuser: isTenantAdmin,
     tenant_id: row.tenant_id ?? null,
+    // NULL means "use the tenant's default allowance".
+    quota_bytes: row.quota_bytes ?? null,
     last_login_at: row.last_login_at ?? null,
     created_at: row.created_at,
   };
@@ -166,6 +171,8 @@ function toApiKey(row) {
     name: row.name,
     key_prefix: row.key_prefix,
     key_masked: `${row.key_prefix}************************`,
+    // The account this credential speaks for — the access layer is personal.
+    user_id: row.user_id ?? null,
     scopes: String(row.scopes || '')
       .split(',')
       .map((scope) => scope.trim())
@@ -266,6 +273,8 @@ function toTenant(row) {
     name: row.name,
     slug: row.slug,
     status: row.status,
+    quota_bytes: row.quota_bytes ?? null,
+    default_user_quota_bytes: row.default_user_quota_bytes ?? null,
     created_at: row.created_at,
     // How much the tenant holds — what the platform administrator looks at
     // before they suspend or remove it.
@@ -308,6 +317,7 @@ function toWebhook(row) {
     id: row.id,
     name: row.name,
     url: row.url,
+    user_id: row.user_id ?? null,
     is_active: !!row.is_active,
     events: parseWebhookEvents(row.events),
     created_at: row.created_at,
@@ -335,8 +345,32 @@ function toPage(items, total, page, pageSize) {
   };
 }
 
+/**
+ * Serialize a personal workflow row. The file itself is reached through a
+ * signed URL so the browser can download it without an Authorization header.
+ *
+ * @param {Record<string, any>|null|undefined} row
+ * @returns {{id: string, tenant_id: string|null, user_id: number|null,
+ *            job_id: string, name: string, file_size: number,
+ *            file_url: string, created_at: string}|null}
+ */
+function toWorkflow(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    tenant_id: row.tenant_id ?? null,
+    user_id: row.user_id ?? null,
+    job_id: row.job_id,
+    name: row.name,
+    file_size: Number(row.file_size || 0),
+    file_url: storageUrl(row.file_path, row.tenant_id),
+    created_at: row.created_at,
+  };
+}
+
 module.exports = {
   storageUrl,
+  toWorkflow,
   parseTagNames,
   parseWebhookEvents,
   toAsset,

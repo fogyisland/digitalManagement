@@ -74,6 +74,7 @@ function buildQuery(params: {
   assetType?: AssetType;
   categoryId?: string;
   sourceTool?: string;
+  libraryKind?: 'personal' | 'company';
   page: number;
   pageSize: number;
   /** The recycle bin — the one view where deleted assets show up. */
@@ -84,6 +85,7 @@ function buildQuery(params: {
   if (params.assetType) search.set('asset_type', params.assetType);
   if (params.categoryId) search.set('category_id', params.categoryId);
   if (params.sourceTool) search.set('source_tool', params.sourceTool);
+  if (params.libraryKind) search.set('library_kind', params.libraryKind);
   // The recycle bin is the *only* place soft-deleted assets show up:
   // `status=deleted` filters them in, while the default view hides them.
   // `include_deleted=true` would mix both views together.
@@ -126,6 +128,11 @@ export default function Library(): JSX.Element {
    * component never remounted to pick the new query up.
    */
   const appliedQ = searchParams.get('q') ?? '';
+  const appliedLibraryKindParam = searchParams.get('library_kind');
+  const appliedLibraryKind: 'personal' | 'company' | undefined =
+    appliedLibraryKindParam === 'personal' || appliedLibraryKindParam === 'company'
+      ? appliedLibraryKindParam
+      : undefined;
 
   const [keywordInput, setKeywordInput] = useState<string>(appliedQ);
   const [assetType, setAssetType] = useState<AssetType | undefined>(undefined);
@@ -160,7 +167,16 @@ export default function Library(): JSX.Element {
   );
 
   const assetsState = useApi<PageResponse<Asset>>(
-    buildQuery({ q: appliedQ, assetType, categoryId, sourceTool, page, pageSize, trash }),
+    buildQuery({
+      q: appliedQ,
+      assetType,
+      categoryId,
+      sourceTool,
+      libraryKind: appliedLibraryKind,
+      page,
+      pageSize,
+      trash,
+    }),
   );
 
   // Reset selection whenever the result set changes underneath us.
@@ -393,6 +409,7 @@ export default function Library(): JSX.Element {
     setPage(1);
     const next = new URLSearchParams(searchParams);
     next.delete('q');
+    next.delete('library_kind');
     setSearchParams(next, { replace: true });
   };
 
@@ -403,6 +420,7 @@ export default function Library(): JSX.Element {
     assetType,
     categoryId,
     sourceTool,
+    libraryKind: appliedLibraryKind,
   };
 
   const filterHandlers: LibraryFiltersHandlers = {
@@ -418,6 +436,13 @@ export default function Library(): JSX.Element {
     },
     onSourceToolChange: (v) => {
       setSourceTool(v);
+      onFilterChange();
+    },
+    onLibraryKindChange: (v) => {
+      const next = new URLSearchParams(searchParams);
+      if (v) next.set('library_kind', v);
+      else next.delete('library_kind');
+      setSearchParams(next, { replace: true });
       onFilterChange();
     },
     onReset: () => onReset(),

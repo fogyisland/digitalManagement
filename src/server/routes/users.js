@@ -22,6 +22,7 @@ const { toUser, toPage } = require('../lib/dto');
 const { parsePositiveInt } = require('../lib/util');
 const { isAllTenants, resolveWriteTenant } = require('../lib/tenant');
 const { auditAction } = require('../lib/audit');
+const { revokePersonalCredentials } = require('../lib/credential-revocation');
 const { asyncHandler } = require('../lib/http');
 const { databaseErrorBody } = require('../lib/error-response');
 
@@ -210,6 +211,11 @@ function createUsersRouter({ db }) {
     const row = await db
       .prepare('SELECT * FROM users WHERE id = ? AND tenant_id = ?')
       .get(target.id, tenantId);
+    // Disabling a person revokes everything that spoken for them. A live key
+    // or token would otherwise keep acting after the account was shut down.
+    if (nextIsActive === 0) {
+      await revokePersonalCredentials(db, tenantId, target.id);
+    }
     await auditAction(db, req, {
       action: 'user.updated',
       resourceType: 'user',
@@ -245,6 +251,7 @@ function createUsersRouter({ db }) {
         return res.status(400).json({ detail: 'The last active admin cannot be deleted' });
       }
     }
+    await revokePersonalCredentials(db, tenantId, target.id);
     await db.prepare('DELETE FROM users WHERE id = ? AND tenant_id = ?').run(target.id, tenantId);
     await auditAction(db, req, {
       action: 'user.deleted',

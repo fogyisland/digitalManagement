@@ -40,7 +40,7 @@ const NODE_STALE_MS = NODE_STALE_MINUTES * 60 * 1000;
  * The status is not among them: it changes with the clock rather than with the
  * row, and a stored copy would go stale by itself.
  */
-const NODE_COLUMNS = `id, node_key, name, version, comfyui_version, platform,
+const NODE_COLUMNS = `id, node_key, name, version, comfyui_version, platform, user_id,
        last_seen_at, created_at, updated_at`;
 
 /**
@@ -141,10 +141,10 @@ async function registerNode(db, input) {
     await db
       .prepare(
         `UPDATE comfy_nodes SET name = ?, version = ?, comfyui_version = ?, platform = ?,
-                last_seen_at = ?
+                user_id = COALESCE(?, user_id), last_seen_at = ?
            WHERE id = ? AND tenant_id = ?`,
       )
-      .run(name, version, comfyuiVersion, platform, seenAt, existing.id, tenantId);
+      .run(name, version, comfyuiVersion, platform, input.userId ?? null, seenAt, existing.id, tenantId);
     const row = await db
       .prepare(`SELECT ${NODE_COLUMNS} FROM comfy_nodes WHERE id = ? AND tenant_id = ?`)
       .get(existing.id, tenantId);
@@ -154,10 +154,10 @@ async function registerNode(db, input) {
   const id = nanoid();
   await db
     .prepare(
-      `INSERT INTO comfy_nodes (id, tenant_id, node_key, name, version, comfyui_version, platform, last_seen_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO comfy_nodes (id, tenant_id, user_id, node_key, name, version, comfyui_version, platform, last_seen_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
-    .run(id, tenantId, nodeKey, name, version, comfyuiVersion, platform, seenAt);
+    .run(id, tenantId, input.userId ?? null, nodeKey, name, version, comfyuiVersion, platform, seenAt);
 
   const row = await db
     .prepare(`SELECT ${NODE_COLUMNS} FROM comfy_nodes WHERE id = ? AND tenant_id = ?`)

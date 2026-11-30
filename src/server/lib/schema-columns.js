@@ -1,0 +1,59 @@
+'use strict';
+
+/**
+ * Post-release columns, kept apart from the DDL so `schema.js` stays under the
+ * project's file-size ceiling. Every list here is applied by `ensureColumns` on
+ * an existing database; a fresh database already carries the columns in DDL.
+ *
+ * Ownership columns are `BIGINT UNSIGNED` because `users.id` is a MySQL
+ * auto-increment integer. A missing owner means "not attributed to a person" —
+ * legacy rows from before this release — and such rows keep working.
+ */
+
+const ASSETS_COLUMN_DEFS = [
+  'source_tool TEXT',
+  'prompt TEXT',
+  'seed BIGINT',
+  'model_name VARCHAR(191)',
+  'job_id VARCHAR(64)',
+  'metadata_json TEXT',
+  // A workflow is a document of its own, often tens of kilobytes; MEDIUMTEXT
+  // because it outgrows the 64 KB TEXT limit.
+  'workflow_json MEDIUMTEXT',
+  'deleted_at DATETIME',
+  "owner_user_id BIGINT UNSIGNED",
+  "library_kind VARCHAR(16) NOT NULL DEFAULT 'personal'",
+  'expires_at DATETIME',
+];
+
+const USERS_COLUMN_DEFS = [
+  'display_name VARCHAR(191)',
+  'last_login_at DATETIME',
+  'quota_bytes BIGINT',
+];
+
+const TAGS_COLUMN_DEFS = ['description TEXT'];
+
+const API_KEYS_COLUMN_DEFS = ['description TEXT', 'user_id BIGINT UNSIGNED'];
+
+const WEBHOOK_ENDPOINTS_COLUMN_DEFS = ['events TEXT', 'user_id BIGINT UNSIGNED'];
+
+const COMFY_NODES_COLUMN_DEFS = ['user_id BIGINT UNSIGNED'];
+
+const TENANTS_COLUMN_DEFS = [
+  'quota_bytes BIGINT',
+  'default_user_quota_bytes BIGINT',
+];
+
+const TENANT_REGISTRATION_COLUMN_DEFS = ['status_token_hash VARCHAR(64)'];
+
+module.exports = {
+  ASSETS_COLUMN_DEFS,
+  USERS_COLUMN_DEFS,
+  TAGS_COLUMN_DEFS,
+  API_KEYS_COLUMN_DEFS,
+  WEBHOOK_ENDPOINTS_COLUMN_DEFS,
+  COMFY_NODES_COLUMN_DEFS,
+  TENANTS_COLUMN_DEFS,
+  TENANT_REGISTRATION_COLUMN_DEFS,
+};

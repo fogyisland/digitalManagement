@@ -17,6 +17,7 @@ import {
   CloudServerOutlined,
   ClusterOutlined,
   DashboardOutlined,
+  CodeOutlined,
   HistoryOutlined,
   ImportOutlined,
   KeyOutlined,
@@ -69,6 +70,12 @@ const NAV_GROUPS: NavGroup[] = [
       { key: 'library', path: `${APP_HOME}/library`, label: '资产库', icon: <AppstoreOutlined /> },
       { key: 'import', path: `${APP_HOME}/import`, label: '导入', icon: <ImportOutlined /> },
       { key: 'jobs', path: `${APP_HOME}/jobs`, label: '任务', icon: <VideoCameraOutlined /> },
+      {
+        key: 'my-workflows',
+        path: `${APP_HOME}/my-workflows`,
+        label: '我的工作流库',
+        icon: <CodeOutlined />,
+      },
     ],
   },
   {

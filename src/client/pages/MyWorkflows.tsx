@@ -1,0 +1,163 @@
+/**
+ * MyWorkflows — the personal workflow library.
+ *
+ * Every ComfyUI node writes its workflow JSON together with the photos it
+ * produced. This page lists those JSON records: a person sees their own, a
+ * tenant administrator sees everyone in the tenant and may promote a job's
+ * photos into the shared company asset library.
+ */
+import { useCallback, useEffect, useState } from 'react';
+import { App, Button, Space, Table, Typography } from 'antd';
+import { CloudDownloadOutlined, ReloadOutlined, StarOutlined } from '@ant-design/icons';
+import { workflowsApi } from '@/api/workflows';
+import { useAuthStore } from '@/stores/authStore';
+import { PageHeader, Panel, StateBlock } from '@/components/ui';
+import { tokens } from '@/theme/tokens';
+import type { Workflow } from '@/types';
+import { describeError } from '@/utils/errors';
+import { formatBytes, formatDate } from '@/utils/format';
+
+const { Text } = Typography;
+
+export default function MyWorkflows(): JSX.Element {
+  const { message } = App.useApp();
+  const user = useAuthStore((s) => s.user);
+  const isAdmin = user?.role === 'admin' || user?.role === 'superadmin';
+  const [items, setItems] = useState<Workflow[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<Error | undefined>();
+  const [promoting, setPromoting] = useState<string | null>(null);
+
+  const load = useCallback(async (): Promise<void> => {
+    setLoading(true);
+    try {
+      const response = await workflowsApi.list();
+      setItems(response.items ?? []);
+      setError(undefined);
+    } catch (e: unknown) {
+      setItems([]);
+      setError(new Error(describeError(e, '加载工作流库失败')));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const onPromote = async (workflow: Workflow): Promise<void> => {
+    setPromoting(workflow.id);
+    try {
+      const result = await workflowsApi.promote(workflow.id);
+      message.success(`已将 ${result.promoted} 条产出照片移入公司资产库`);
+      await load();
+    } catch (e: unknown) {
+      message.error(describeError(e, '晋升工作流产出失败'));
+    } finally {
+      setPromoting(null);
+    }
+  };
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: tokens.space[4] }}>
+      <PageHeader
+        title="我的工作流库"
+        subtitle="ComfyUI 节点随照片一起提交的 workflow JSON，按任务保存在个人名下"
+        extra={
+          <Button icon={<ReloadOutlined />} loading={loading} onClick={() => void load()}>
+            刷新
+          </Button>
+        }
+      />
+
+      <Panel>
+        {error ? (
+          <StateBlock
+            status="error"
+            title="工作流库加载失败"
+            error={error}
+            errorFallback="无法读取工作流记录"
+            onRetry={() => void load()}
+          />
+        ) : (
+          <Table<Workflow>
+            rowKey="id"
+            loading={loading}
+            dataSource={items}
+            locale={{ emptyText: <Text style={{ color: tokens.color.textMuted }}>暂无工作流记录</Text> }}
+            pagination={{ pageSize: 20, showSizeChanger: false }}
+            columns={[
+              {
+                title: '任务 / 工作流',
+                dataIndex: 'name',
+                render: (name: string, row) => (
+                  <div style={{ display: 'flex', flexDirection: 'column' }}>
+                    <Text style={{ color: tokens.color.text, fontWeight: tokens.fontWeight.medium }}>
+                      {name}
+                    </Text>
+                    <Text
+                      style={{
+                        color: tokens.color.textMuted,
+                        fontFamily: tokens.font.mono,
+                        fontSize: tokens.fontSize.xs,
+                      }}
+                    >
+                      {row.job_id}
+                    </Text>
+                  </div>
+                ),
+              },
+              {
+                title: '提交人',
+                dataIndex: 'user_id',
+                width: 100,
+                render: (id: number | null) => (
+                  <Text style={{ color: tokens.color.textMuted }}>{id ?? '—'}</Text>
+                ),
+              },
+              {
+                title: 'JSON 大小',
+                dataIndex: 'file_size',
+                width: 110,
+                render: (size: number) => (
+                  <Text style={{ color: tokens.color.textMuted }}>{formatBytes(size)}</Text>
+                ),
+              },
+              {
+                title: '提交时间',
+                dataIndex: 'created_at',
+                width: 160,
+                render: (value: string) => (
+                  <Text style={{ color: tokens.color.textMuted }}>{formatDate(value)}</Text>
+                ),
+              },
+              {
+                title: '操作',
+                key: 'actions',
+                width: 220,
+                render: (_value, row) => (
+                  <Space size="small">
+                    <a href={row.file_url} target="_blank" rel="noreferrer">
+                      <CloudDownloadOutlined /> 下载 JSON
+                    </a>
+                    {isAdmin ? (
+                      <Button
+                        size="small"
+                        icon={<StarOutlined />}
+                        loading={promoting === row.id}
+                        onClick={() => void onPromote(row)}
+                      >
+                        产出晋升公司库
+                      </Button>
+                    ) : null}
+                  </Space>
+                ),
+              },
+            ]}
+          />
+        )}
+      </Panel>
+    </div>
+  );
+}

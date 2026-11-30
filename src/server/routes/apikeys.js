@@ -41,18 +41,19 @@ function createApiKeysRouter({ db }) {
     authRequired(db),
     asyncHandler(async (req, res) => {
       const scope = req.tenantScope;
+      const columns =
+        'id, name, key_prefix, scopes, description, is_active, last_used_at, expires_at, created_at, user_id';
       // tenant-lint: allow a superadmin reads across every tenant
       const rows = isAllTenants(scope)
-        ? await db
+        ? await db.prepare(`SELECT ${columns} FROM api_keys ORDER BY created_at DESC`).all()
+        : // A credential belongs to the person who made it. A tenant
+          // administrator manages people and their content, not other
+          // people's keys; only the platform layer reads across accounts.
+          await db
             .prepare(
-              'SELECT id, name, key_prefix, scopes, description, is_active, last_used_at, expires_at, created_at FROM api_keys ORDER BY created_at DESC',
+              `SELECT ${columns} FROM api_keys WHERE tenant_id = ? AND user_id = ? ORDER BY created_at DESC`,
             )
-            .all()
-        : await db
-            .prepare(
-              'SELECT id, name, key_prefix, scopes, description, is_active, last_used_at, expires_at, created_at FROM api_keys WHERE tenant_id = ? ORDER BY created_at DESC',
-            )
-            .all(scope.tenantId);
+            .all(scope.tenantId, req.user.id);
       return res.json(rows.map(toApiKey));
     }),
   );
@@ -95,11 +96,12 @@ function createApiKeysRouter({ db }) {
       const tenantId = await resolveWriteTenant(db, req.tenantScope);
       await db
         .prepare(
-          'INSERT INTO api_keys (id, tenant_id, name, key_prefix, key_hash, scopes, description, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+          'INSERT INTO api_keys (id, tenant_id, user_id, name, key_prefix, key_hash, scopes, description, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
         )
         .run(
           id,
           tenantId,
+          req.user.id,
           String(name),
           prefix,
           hash,
@@ -120,6 +122,7 @@ function createApiKeysRouter({ db }) {
         name: String(name),
         key: raw,
         key_prefix: prefix,
+        user_id: req.user.id,
         scopes: effectiveScopes,
         description: description ? String(description) : null,
         expires_at: expiresAt,
@@ -140,6 +143,9 @@ function createApiKeysRouter({ db }) {
         .prepare('SELECT * FROM api_keys WHERE id = ? AND tenant_id = ?')
         .get(req.params.id, tenantId);
       if (!key) return res.status(404).json({ detail: 'Not found' });
+      if (req.user.role !== 'superadmin' && key.user_id !== req.user.id) {
+        return res.status(403).json({ detail: 'This key belongs to another account' });
+      }
       const { name, scopes, expires_at, is_active, description } = req.body || {};
 
       let nextScopes;
@@ -208,9 +214,12 @@ function createApiKeysRouter({ db }) {
     // says so, instead of a 404 that reads like a missing row.
     const tenantId = await resolveWriteTenant(db, req.tenantScope);
       const key = await db
-        .prepare('SELECT id FROM api_keys WHERE id = ? AND tenant_id = ?')
+        .prepare('SELECT id, user_id FROM api_keys WHERE id = ? AND tenant_id = ?')
         .get(req.params.id, tenantId);
       if (!key) return res.status(404).json({ detail: 'Not found' });
+      if (req.user.role !== 'superadmin' && key.user_id !== req.user.id) {
+        return res.status(403).json({ detail: 'This key belongs to another account' });
+      }
       await db
         .prepare('UPDATE api_keys SET is_active = 0 WHERE id = ? AND tenant_id = ?')
         .run(key.id, tenantId);

@@ -386,11 +386,23 @@ function apiKeyRequired(db, requiredScope) {
       const key = await db
         .prepare(
           `SELECT id, name, key_prefix, key_hash, scopes, is_active, last_used_at,
-                  expires_at, created_at, tenant_id
+                  expires_at, created_at, tenant_id, user_id
              FROM api_keys WHERE key_hash = ? AND is_active = 1`,
         )
         .get(hash);
       if (!key) return res.status(401).json({ detail: 'Invalid API key' });
+      // A key speaks for a person. If that account has been removed or
+      // disabled, the credential stops working even though the key row itself
+      // was never edited.
+      if (key.user_id) {
+        // tenant-lint: allow the key's owner is checked inside the key's tenant
+        const owner = await db
+          .prepare('SELECT id, is_active FROM users WHERE id = ? AND tenant_id = ?')
+          .get(key.user_id, key.tenant_id);
+        if (!owner || !owner.is_active) {
+          return res.status(401).json({ detail: 'The account behind this API key is no longer active' });
+        }
+      }
       const expiresAt = parseDateTime(key.expires_at);
       if (expiresAt && expiresAt < new Date()) {
         return res.status(401).json({ detail: 'API key expired' });

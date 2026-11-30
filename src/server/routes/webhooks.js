@@ -113,18 +113,16 @@ function createWebhooksRouter({ db }) {
 
   router.get('/webhooks', authRequired(db), asyncHandler(async (req, res) => {
     const scope = req.tenantScope;
+    const columns = 'id, name, url, is_active, events, created_at, user_id';
     // tenant-lint: allow a superadmin reads across every tenant
     const rows = isAllTenants(scope)
-      ? await db
+      ? await db.prepare(`SELECT ${columns} FROM webhook_endpoints ORDER BY created_at DESC`).all()
+      : // A webhook is one person's integration, not a shared tenant setting.
+        await db
           .prepare(
-            'SELECT id, name, url, is_active, events, created_at FROM webhook_endpoints ORDER BY created_at DESC',
+            `SELECT ${columns} FROM webhook_endpoints WHERE tenant_id = ? AND user_id = ? ORDER BY created_at DESC`,
           )
-          .all()
-      : await db
-          .prepare(
-            'SELECT id, name, url, is_active, events, created_at FROM webhook_endpoints WHERE tenant_id = ? ORDER BY created_at DESC',
-          )
-          .all(scope.tenantId);
+          .all(scope.tenantId, req.user.id);
     return res.json(rows.map(toWebhook));
   }));
 
@@ -153,11 +151,12 @@ function createWebhooksRouter({ db }) {
     const tenantId = await resolveWriteTenant(db, req.tenantScope);
     await db
       .prepare(
-        'INSERT INTO webhook_endpoints (id, tenant_id, name, url, secret, events) VALUES (?, ?, ?, ?, ?, ?)',
+        'INSERT INTO webhook_endpoints (id, tenant_id, user_id, name, url, secret, events) VALUES (?, ?, ?, ?, ?, ?, ?)',
       )
       .run(
         id,
         tenantId,
+        req.user.id,
         String(name).trim(),
         url,
         secret,
@@ -175,6 +174,7 @@ function createWebhooksRouter({ db }) {
       url,
       secret,
       events: normalized.events,
+      user_id: req.user.id,
       warning: 'Save this secret now. It will not be shown again.',
     });
   }));
@@ -188,6 +188,9 @@ function createWebhooksRouter({ db }) {
       .prepare('SELECT * FROM webhook_endpoints WHERE id = ? AND tenant_id = ?')
       .get(req.params.id, tenantId);
     if (!endpoint) return res.status(404).json({ detail: 'Not found' });
+    if (req.user.role !== 'superadmin' && endpoint.user_id !== req.user.id) {
+      return res.status(403).json({ detail: 'This webhook belongs to another account' });
+    }
 
     const { name, url, events, is_active } = req.body || {};
 
@@ -255,9 +258,12 @@ function createWebhooksRouter({ db }) {
     // says so, instead of a 404 that reads like a missing row.
     const tenantId = await resolveWriteTenant(db, req.tenantScope);
     const endpoint = await db
-      .prepare('SELECT id FROM webhook_endpoints WHERE id = ? AND tenant_id = ?')
+      .prepare('SELECT id, user_id FROM webhook_endpoints WHERE id = ? AND tenant_id = ?')
       .get(req.params.id, tenantId);
     if (!endpoint) return res.status(404).json({ detail: 'Not found' });
+    if (req.user.role !== 'superadmin' && endpoint.user_id !== req.user.id) {
+      return res.status(403).json({ detail: 'This webhook belongs to another account' });
+    }
     // Soft-disable: keep the row for history + signature verification, but
     // stop emitting new events.
     await db

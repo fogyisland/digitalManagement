@@ -159,6 +159,7 @@ export const OTHERLY_GATED_WRITE_ROUTES = [
   { method: 'PUT', path: '/users/:id', gate: 'adminRequired' },
   { method: 'DELETE', path: '/users/:id', gate: 'adminRequired' },
   { method: 'POST', path: '/users/:id/reset-password', gate: 'adminRequired' },
+  { method: 'POST', path: '/workflows/:id/promote', gate: 'adminRequired' },
 
   // The platform administrator's own door.
   { method: 'POST', path: '/tenants', gate: 'superadminRequired' },

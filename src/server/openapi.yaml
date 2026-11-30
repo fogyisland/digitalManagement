@@ -1692,6 +1692,86 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
 
+  /api/v1/workflows:
+    get:
+      tags: [集成]
+      summary: 个人工作流库
+      description: |
+        ComfyUI 节点在上传照片时一并提交的 workflow JSON。个人只看自己的；
+        租户管理员看本租户下所有人的；平台管理员看全部。
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: 工作流记录
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/Workflow' }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/v1/workflows/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [集成]
+      summary: 读取一条工作流记录
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: 记录
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Workflow' }
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/v1/workflows/{id}/promote:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    post:
+      tags: [集成]
+      summary: 把工作流产出的照片审进公司资产库
+      description: |
+        租户管理员的决定：把该 job 产出的个人照片标记为 `company`。工作流本身仍留在个人库。
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: 晋升了多少条资产
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  promoted: { type: integer }
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/v1/workflows/{id}/file:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [集成]
+      summary: 工作流 JSON 的签名下载地址
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: 签名地址
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  url: { type: string, format: uri }
+        '404':
+          $ref: '#/components/responses/NotFound'
+
   /api/v1/comfy-nodes:
     get:
       tags: [集成]
@@ -3061,6 +3141,19 @@ components:
           type: array
           items: { type: string, enum: [read, write, delete] }
         status: { type: string, enum: [pending, approved, rejected] }
+
+    Workflow:
+      type: object
+      description: ComfyUI 节点提交的个人工作流 JSON 记录。
+      properties:
+        id: { type: string }
+        tenant_id: { type: string, nullable: true }
+        user_id: { type: integer, nullable: true, description: 提交这个工作流的个人账号 }
+        job_id: { type: string }
+        name: { type: string }
+        file_size: { type: integer }
+        file_url: { type: string, format: uri, description: 签名下载地址 }
+        created_at: { type: string }
 
     Webhook:
       type: object

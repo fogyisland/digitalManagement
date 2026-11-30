@@ -19,6 +19,7 @@ const Organize = lazy(() => import('@/pages/Organize'));
 const Audit = lazy(() => import('@/pages/Audit'));
 const Integrations = lazy(() => import('@/pages/Integrations'));
 const ComfyNodes = lazy(() => import('@/pages/ComfyNodes'));
+const MyWorkflows = lazy(() => import('@/pages/MyWorkflows'));
 const Settings = lazy(() => import('@/pages/Settings'));
 const Users = lazy(() => import('@/pages/Users'));
 const Mcp = lazy(() => import('@/pages/Mcp'));
@@ -127,6 +128,7 @@ export const router = createBrowserRouter([
       // The ComfyUI installations that push assets into this tenant. They
       // register themselves; this page is the read side of that.
       { path: '/app/comfy-nodes', element: lazyPage(ComfyNodes) },
+      { path: '/app/my-workflows', element: lazyPage(MyWorkflows) },
       { path: '/app/settings', element: lazyPage(Settings) },
       { element: <AdminOnly />, children: [{ path: '/app/users', element: lazyPage(Users) }] },
       // The tenant list belongs to the platform administrator alone, and it
@@ -151,6 +153,7 @@ export const router = createBrowserRouter([
     { path: 'audit', element: <Navigate to="/app/audit" replace /> },
     { path: 'integrations', element: <Navigate to="/app/integrations" replace /> },
     { path: 'comfy-nodes', element: <Navigate to="/app/comfy-nodes" replace /> },
+    { path: 'my-workflows', element: <Navigate to="/app/my-workflows" replace /> },
     { path: 'settings', element: <Navigate to="/app/settings" replace /> },
     { path: 'users', element: <Navigate to="/app/users" replace /> },
     { path: 'mcp-access', element: <Navigate to="/app/mcp-access" replace /> },
