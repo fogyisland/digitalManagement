@@ -300,6 +300,7 @@ function main() {
 
   // --- The operator's files ------------------------------------------------
   copy(path.join(TEMPLATE_DIR, 'start.sh'), path.join(SERVER_DIR, 'start.sh'));
+  copy(path.join(TEMPLATE_DIR, 'deploy.sh'), path.join(SERVER_DIR, 'deploy.sh'));
   copy(
     path.join(TEMPLATE_DIR, 'nginx.conf.example'),
     path.join(SERVER_DIR, 'nginx.conf.example'),
