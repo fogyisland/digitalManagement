@@ -3,15 +3,16 @@
 /**
  * Per-tenant storage backend selection.
  *
- * A tenant uses either the platform's filesystem or an S3-compatible object
- * store, never both for a new write. A tenant administrator may switch their
- * own tenant; the platform administrator may switch any tenant with X-Tenant.
- * Credentials are write-only — the read side reports only whether they are set.
+ * Four choices, one at a time: the platform filesystem, an S3-compatible
+ * object store, Azure Blob Storage, or Baidu Netdisk. A tenant administrator
+ * switches their own tenant; the platform administrator may switch any tenant.
+ * Every credential is write-only — the read side reports only whether it is
+ * set.
  *
  * Contract:
  *   GET  /storage-settings        -> StorageSettings
- *   PUT  /storage-settings        {storage_backend?, s3_*, clear_s3_secret?} -> StorageSettings
- *   POST /storage-settings/test   -> {ok: boolean, reason?: string}
+ *   PUT  /storage-settings        {storage_backend?, ...provider fields} -> StorageSettings
+ *   POST /storage-settings/test   -> {ok, reason?}
  */
 
 const express = require('express');
@@ -21,19 +22,37 @@ const { resolveWriteTenant } = require('../lib/tenant');
 const { auditAction } = require('../lib/audit');
 const storageBackend = require('../lib/storage-backend');
 
-const STORAGE_COLUMNS =
-  'storage_backend, s3_endpoint, s3_bucket, s3_region, s3_prefix, s3_access_key, s3_secret_key, s3_path_style';
+const COLUMNS = [
+  'storage_backend',
+  's3_endpoint', 's3_bucket', 's3_region', 's3_prefix', 's3_access_key', 's3_secret_key', 's3_path_style',
+  'azure_account', 'azure_container', 'azure_key', 'azure_suffix', 'azure_prefix',
+  'baidu_app_name', 'baidu_app_key', 'baidu_app_secret', 'baidu_refresh_token', 'baidu_prefix',
+].join(', ');
+
+function text(value) {
+  return String(value || '');
+}
 
 function toSettings(row) {
   return {
-    storage_backend: row.storage_backend === 's3' ? 's3' : 'local',
-    s3_endpoint: String(row.s3_endpoint || ''),
-    s3_bucket: String(row.s3_bucket || ''),
-    s3_region: String(row.s3_region || ''),
-    s3_prefix: String(row.s3_prefix || ''),
+    storage_backend: ['s3', 'azure', 'baidu'].includes(row.storage_backend) ? row.storage_backend : 'local',
+    s3_endpoint: text(row.s3_endpoint),
+    s3_bucket: text(row.s3_bucket),
+    s3_region: text(row.s3_region) || 'us-east-1',
+    s3_prefix: text(row.s3_prefix),
+    s3_path_style: Boolean(row.s3_path_style),
     s3_access_key_set: Boolean(row.s3_access_key),
     s3_secret_key_set: Boolean(row.s3_secret_key),
-    s3_path_style: Boolean(row.s3_path_style),
+    azure_account: text(row.azure_account),
+    azure_container: text(row.azure_container),
+    azure_suffix: text(row.azure_suffix) || 'blob.core.windows.net',
+    azure_prefix: text(row.azure_prefix),
+    azure_key_set: Boolean(row.azure_key),
+    baidu_app_name: text(row.baidu_app_name),
+    baidu_app_key: text(row.baidu_app_key),
+    baidu_prefix: text(row.baidu_prefix),
+    baidu_app_secret_set: Boolean(row.baidu_app_secret),
+    baidu_refresh_token_set: Boolean(row.baidu_refresh_token),
   };
 }
 
@@ -43,7 +62,7 @@ function createStorageSettingsRouter({ db }) {
 
   async function readRow(tenantId) {
     // tenant-lint: allow the storage settings belong to the tenant they serve
-    return db.prepare(`SELECT ${STORAGE_COLUMNS} FROM tenants WHERE id = ?`).get(tenantId);
+    return db.prepare(`SELECT ${COLUMNS} FROM tenants WHERE id = ?`).get(tenantId);
   }
 
   router.get('/storage-settings', requireAdmin, asyncHandler(async (req, res) => {
@@ -59,52 +78,48 @@ function createStorageSettingsRouter({ db }) {
     if (!current) return res.status(404).json({ detail: 'Tenant not found' });
     const body = req.body || {};
     const backend = body.storage_backend === undefined ? current.storage_backend : String(body.storage_backend);
-    if (backend !== 'local' && backend !== 's3') {
-      return res.status(400).json({ detail: 'storage_backend must be local or s3' });
+    if (!['local', 's3', 'azure', 'baidu'].includes(backend)) {
+      return res.status(400).json({ detail: 'storage_backend must be local, s3, azure or baidu' });
     }
-    const pick = (name, fallback) =>
-      body[name] === undefined ? fallback : String(body[name] || '').trim();
-    const next = {
-      backend,
-      endpoint: pick('s3_endpoint', current.s3_endpoint || ''),
-      bucket: pick('s3_bucket', current.s3_bucket || ''),
-      region: pick('s3_region', current.s3_region || 'us-east-1'),
-      prefix: pick('s3_prefix', current.s3_prefix || ''),
-      accessKey: pick('s3_access_key', current.s3_access_key || ''),
-      pathStyle:
-        body.s3_path_style === undefined
-          ? Boolean(current.s3_path_style)
-          : Boolean(body.s3_path_style),
-    };
-    const secret = body.s3_secret_key === undefined
-      ? String(current.s3_secret_key || '')
-      : body.clear_s3_secret
-        ? ''
-        : String(body.s3_secret_key || '');
+    // A field that is absent keeps its value; an explicit empty string clears.
+    const pick = (name, fallback) => (body[name] === undefined ? fallback : String(body[name] || '').trim());
+    const secret = (name, fallback) => (body[name] === undefined ? fallback : String(body[name] || ''));
 
+    const next = [
+      backend,
+      pick('s3_endpoint', current.s3_endpoint),
+      pick('s3_bucket', current.s3_bucket),
+      pick('s3_region', current.s3_region) || 'us-east-1',
+      pick('s3_prefix', current.s3_prefix),
+      pick('s3_access_key', current.s3_access_key),
+      secret('s3_secret_key', current.s3_secret_key),
+      body.s3_path_style === undefined ? Boolean(current.s3_path_style) : Boolean(body.s3_path_style),
+      pick('azure_account', current.azure_account),
+      pick('azure_container', current.azure_container),
+      secret('azure_key', current.azure_key),
+      pick('azure_suffix', current.azure_suffix) || 'blob.core.windows.net',
+      pick('azure_prefix', current.azure_prefix),
+      pick('baidu_app_name', current.baidu_app_name),
+      pick('baidu_app_key', current.baidu_app_key),
+      secret('baidu_app_secret', current.baidu_app_secret),
+      secret('baidu_refresh_token', current.baidu_refresh_token),
+      pick('baidu_prefix', current.baidu_prefix),
+    ];
     // tenant-lint: allow the update is scoped by the tenant it configures
     await db
       .prepare(
         `UPDATE tenants SET storage_backend = ?, s3_endpoint = ?, s3_bucket = ?, s3_region = ?,
-           s3_prefix = ?, s3_access_key = ?, s3_secret_key = ?, s3_path_style = ?
+           s3_prefix = ?, s3_access_key = ?, s3_secret_key = ?, s3_path_style = ?,
+           azure_account = ?, azure_container = ?, azure_key = ?, azure_suffix = ?, azure_prefix = ?,
+           baidu_app_name = ?, baidu_app_key = ?, baidu_app_secret = ?, baidu_refresh_token = ?, baidu_prefix = ?
          WHERE id = ?`,
       )
-      .run(
-        next.backend,
-        next.endpoint,
-        next.bucket,
-        next.region,
-        next.prefix,
-        next.accessKey,
-        secret,
-        next.pathStyle ? 1 : 0,
-        tenantId,
-      );
+      .run(...next, tenantId);
     await auditAction(db, req, {
       action: 'tenant.storage.updated',
       resourceType: 'tenant',
       resourceId: tenantId,
-      details: { storage_backend: next.backend, s3_bucket: next.bucket },
+      details: { storage_backend: backend },
     });
     return res.json(toSettings(await readRow(tenantId)));
   }));

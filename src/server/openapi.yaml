@@ -1716,8 +1716,8 @@ paths:
             schema:
               type: object
               properties:
-                storage_backend: { type: string, enum: [local, s3] }
-                s3_endpoint: { type: string, description: S3 兼容服务地址 }
+                storage_backend: { type: string, enum: [local, s3, azure, baidu] }
+                s3_endpoint: { type: string, description: S3 兼容服务地址（阿里云 OSS / 腾讯 COS / MinIO） }
                 s3_bucket: { type: string }
                 s3_region: { type: string, default: us-east-1 }
                 s3_prefix: { type: string, description: 对象键前缀 }
@@ -1725,6 +1725,16 @@ paths:
                 s3_secret_key: { type: string, format: password, writeOnly: true }
                 clear_s3_secret: { type: boolean, description: 配合空 secret 清除已存密码 }
                 s3_path_style: { type: boolean, description: MinIO 等使用 /bucket/key 路径 }
+                azure_account: { type: string, description: Azure 存储账户 }
+                azure_container: { type: string, description: Azure container }
+                azure_key: { type: string, format: password, writeOnly: true, description: Azure Shared Key }
+                azure_suffix: { type: string, default: blob.core.windows.net }
+                azure_prefix: { type: string, description: Blob 前缀 }
+                baidu_app_name: { type: string, description: 开放平台应用名（/apps 下的目录名） }
+                baidu_app_key: { type: string }
+                baidu_app_secret: { type: string, format: password, writeOnly: true }
+                baidu_refresh_token: { type: string, format: password, writeOnly: true }
+                baidu_prefix: { type: string, description: 应用内目录前缀 }
       responses:
         '200':
           description: 已保存
@@ -3203,9 +3213,9 @@ components:
 
     StorageSettings:
       type: object
-      description: 租户的存储后端；S3 密钥只写，这里只回是否配置过。
+      description: 租户的存储后端；四选一，密钥只写，这里只回是否配置过。
       properties:
-        storage_backend: { type: string, enum: [local, s3] }
+        storage_backend: { type: string, enum: [local, s3, azure, baidu] }
         s3_endpoint: { type: string }
         s3_bucket: { type: string }
         s3_region: { type: string }
@@ -3213,6 +3223,16 @@ components:
         s3_access_key_set: { type: boolean }
         s3_secret_key_set: { type: boolean }
         s3_path_style: { type: boolean }
+        azure_account: { type: string }
+        azure_container: { type: string }
+        azure_suffix: { type: string }
+        azure_prefix: { type: string }
+        azure_key_set: { type: boolean }
+        baidu_app_name: { type: string }
+        baidu_app_key: { type: string }
+        baidu_prefix: { type: string }
+        baidu_app_secret_set: { type: boolean }
+        baidu_refresh_token_set: { type: boolean }
 
     Workflow:
       type: object

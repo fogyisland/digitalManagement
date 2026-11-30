@@ -51,6 +51,16 @@ const TENANTS_COLUMN_DEFS = [
   's3_access_key VARCHAR(191)',
   's3_secret_key VARCHAR(255)',
   's3_path_style TINYINT(1) NOT NULL DEFAULT 0',
+  'azure_account VARCHAR(191)',
+  'azure_container VARCHAR(191)',
+  'azure_key VARCHAR(255)',
+  'azure_suffix VARCHAR(191)',
+  'azure_prefix VARCHAR(191)',
+  'baidu_app_name VARCHAR(191)',
+  'baidu_app_key VARCHAR(191)',
+  'baidu_app_secret VARCHAR(255)',
+  'baidu_refresh_token VARCHAR(255)',
+  'baidu_prefix VARCHAR(191)',
 ];
 
 const TENANT_REGISTRATION_COLUMN_DEFS = ['status_token_hash VARCHAR(64)'];

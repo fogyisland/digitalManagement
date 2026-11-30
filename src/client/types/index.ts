@@ -733,9 +733,9 @@ export interface TenantRegistrationStatusView {
   reviewed_at: string | null
 }
 
-/** 租户存储后端；S3 密钥只写，读取只回是否配置过。 */
+/** 租户存储后端；四选一，密钥只写，读取只回是否配置过。 */
 export interface StorageSettings {
-  storage_backend: 'local' | 's3'
+  storage_backend: 'local' | 's3' | 'azure' | 'baidu'
   s3_endpoint: string
   s3_bucket: string
   s3_region: string
@@ -743,6 +743,16 @@ export interface StorageSettings {
   s3_access_key_set: boolean
   s3_secret_key_set: boolean
   s3_path_style: boolean
+  azure_account: string
+  azure_container: string
+  azure_suffix: string
+  azure_prefix: string
+  azure_key_set: boolean
+  baidu_app_name: string
+  baidu_app_key: string
+  baidu_prefix: string
+  baidu_app_secret_set: boolean
+  baidu_refresh_token_set: boolean
 }
 
 /** `toWorkflow()` —— ComfyUI 节点提交的个人工作流 JSON 记录。 */

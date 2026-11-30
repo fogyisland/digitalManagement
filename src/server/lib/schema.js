@@ -1,18 +1,9 @@
 'use strict';
 
 /**
- * Database schema and idempotent migrations.
- *
- * This module owns the DDL: every `CREATE TABLE` and every `ALTER` the
- * server runs against a fresh or an existing database. The first-boot data
- * lives next door in `seed.js`; `server.js` only wires both into the app
- * lifecycle.
- *
- * Migrations are written as "add the column if it is missing" rather than
- * "ALTER unconditionally": MySQL 5.7 has no `ADD COLUMN IF NOT EXISTS`, and
- * running a plain ALTER on every boot crashes the second boot with
- * `ER_DUP_FIELDNAME`. We deliberately do NOT wrap these in try/catch — that
- * would silently swallow real errors such as a permissions problem.
+ * Schema and idempotent migrations. Columns are added only when missing —
+ * MySQL 5.7 has no `ADD COLUMN IF NOT EXISTS`, and a plain ALTER crashes the
+ * second boot with `ER_DUP_FIELDNAME`.
  */
 
 const { ensureColumns, existingIndexes } = require('./db');
@@ -68,6 +59,16 @@ const TENANTS_TABLE_SQL = `CREATE TABLE IF NOT EXISTS tenants (
   s3_access_key VARCHAR(191),
   s3_secret_key VARCHAR(255),
   s3_path_style TINYINT(1) NOT NULL DEFAULT 0,
+  azure_account VARCHAR(191),
+  azure_container VARCHAR(191),
+  azure_key VARCHAR(255),
+  azure_suffix VARCHAR(191),
+  azure_prefix VARCHAR(191),
+  baidu_app_name VARCHAR(191),
+  baidu_app_key VARCHAR(191),
+  baidu_app_secret VARCHAR(255),
+  baidu_refresh_token VARCHAR(255),
+  baidu_prefix VARCHAR(191),
   created_at ${TIMESTAMP},
   UNIQUE KEY uq_tenants_slug (slug)
 ) ENGINE=InnoDB ${CHARSET}`;

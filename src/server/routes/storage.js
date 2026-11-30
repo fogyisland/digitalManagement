@@ -31,7 +31,7 @@ const fs = require('fs');
 const path = require('path');
 const { getConfig } = require('../config');
 const { verifySignedPath } = require('../lib/storage-url');
-const { presign } = require('../lib/storage-backend');
+const { presign, read: readRemote } = require('../lib/storage-backend');
 const { asyncHandler } = require('../lib/http');
 
 /** The subdirectories that hold an asset's files. */
@@ -243,6 +243,16 @@ function createStorageRouter({ db }) {
       // check above is what grants the redirect.
       const directUrl = await presign(db, ownerTenant, relativePath, 3600);
       if (directUrl) return res.redirect(302, directUrl);
+
+      // Azure and Baidu have no public object URL to redirect to, so their
+      // bytes are streamed here. The credential never leaves the server.
+      const remote = await readRemote(db, ownerTenant, relativePath);
+      if (remote && remote.buffer) {
+        res.setHeader('Content-Type', remote.contentType || contentTypeFor(fileName));
+        res.setHeader('Content-Length', String(remote.buffer.length));
+        res.setHeader('Cache-Control', 'private, max-age=3600');
+        return res.end(remote.buffer);
+      }
 
       const absolute = resolveInside(getConfig().storageDir, relativePath);
       if (!absolute || !fs.existsSync(absolute)) {
