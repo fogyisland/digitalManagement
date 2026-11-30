@@ -56,12 +56,12 @@ function target(config, key) {
   return { host: url.host, uri: keyPath, origin: url.toString().replace(/\/+$/, '') };
 }
 
-function credentialScope(dateStamp, region) {
-  return `${dateStamp}/${region}/s3/aws4_request`;
+function credentialScope(dateStamp, region, service = 's3') {
+  return `${dateStamp}/${region}/${service}/aws4_request`;
 }
 
-function signingKey(secret, dateStamp, region) {
-  return hmac(hmac(hmac(hmac(`AWS4${secret}`, dateStamp), region), 's3'), 'aws4_request');
+function signingKey(secret, dateStamp, region, service = 's3') {
+  return hmac(hmac(hmac(hmac(`AWS4${secret}`, dateStamp), region), service), 'aws4_request');
 }
 
 function canonicalQuery(params) {
@@ -80,8 +80,7 @@ function canonicalQuery(params) {
  * @param {number} [expiresSeconds]
  * @returns {string}
  */
-function presignGet(config, key, expiresSeconds = 3600) {
-  const now = new Date();
+function presignGet(config, key, expiresSeconds = 3600, now = new Date()) {
   const date = amzDate(now);
   const dateStamp = date.slice(0, 8);
   const { host, uri, origin } = target(config, key);
@@ -233,4 +232,15 @@ async function testConnection(config) {
   return true;
 }
 
-module.exports = { presignGet, putObject, deleteObject, testConnection, encodeKey };
+module.exports = {
+  presignGet,
+  putObject,
+  deleteObject,
+  testConnection,
+  encodeKey,
+  // Exposed for the signature test: the canonical string is what AWS and every
+  // S3-compatible provider must agree on.
+  canonicalQuery,
+  signingKey,
+  credentialScope,
+};

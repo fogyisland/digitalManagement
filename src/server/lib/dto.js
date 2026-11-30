@@ -90,6 +90,7 @@ function toAsset(row) {
     owner_user_id: row.owner_user_id ?? null,
     library_kind: row.library_kind || 'personal',
     expires_at: row.expires_at ?? null,
+    storage_backend: row.storage_backend || 'local',
     source: row.source,
     source_tool: row.source_tool ?? null,
     prompt: row.prompt ?? null,
@@ -363,6 +364,7 @@ function toWorkflow(row) {
     job_id: row.job_id,
     name: row.name,
     file_size: Number(row.file_size || 0),
+    storage_backend: row.storage_backend || 'local',
     file_url: storageUrl(row.file_path, row.tenant_id),
     created_at: row.created_at,
   };

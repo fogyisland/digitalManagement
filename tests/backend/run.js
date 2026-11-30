@@ -43,6 +43,16 @@ const SUITES = [
   // origin. A file the browser parses as a document is a page the uploader
   // wrote, so there is a list of what may be stored at all.
   'upload-types.test.js',
+  // Per-person and per-tenant storage ceilings, and the personal workflow
+  // library a ComfyUI node writes. Both are pure arithmetic/file-shape checks;
+  // no cloud account is needed.
+  'quota.test.js',
+  'personal-workflows.test.js',
+  // Removing a person must stop the credentials that spoke for them.
+  'credential-revocation.test.js',
+  // The S3, Azure and Baidu adapters are checked on the parts a provider
+  // verifies: SigV4 derivation and the object path each backend builds.
+  'storage-backends.test.js',
   // The login door is the only door that cannot ask who you are — so it is
   // the only door that has to count. A door with no failure counter has no
   // speed limit, and the credential lookup behind it read every column of

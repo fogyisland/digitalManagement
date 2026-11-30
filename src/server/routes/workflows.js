@@ -24,7 +24,7 @@ const { toWorkflow, storageUrl } = require('../lib/dto');
 const { auditAction } = require('../lib/audit');
 
 const WORKFLOW_COLUMNS =
-  'id, tenant_id, user_id, job_id, name, file_path, file_size, created_at';
+  'id, tenant_id, user_id, job_id, name, file_path, file_size, storage_backend, created_at';
 
 /**
  * @param {{db: object}} deps

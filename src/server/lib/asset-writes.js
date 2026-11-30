@@ -34,6 +34,7 @@ const { DEFAULT_TENANT_ID } = require('./tenant-schema');
 const { toAsset, parseWebhookEvents } = require('./dto');
 const webhookLib = require('./webhook');
 const { findAssetById } = require('./asset-query');
+const storageBackend = require('./storage-backend');
 const {
   detachAllTags,
   replaceTags,
@@ -173,9 +174,14 @@ async function restoreAsset(db, scope, asset) {
  * @returns {Promise<void>}
  */
 async function permanentlyDeleteAsset(db, storageDir, scope, asset) {
+  // The row says where the bytes live. Delete from that backend, not from
+  // whatever the tenant is configured to use today: switching storage must not
+  // strand — or silently keep — an old file.
   try {
-    fs.unlinkSync(path.join(storageDir, asset.storage_path));
-    if (asset.thumbnail_path) fs.unlinkSync(path.join(storageDir, asset.thumbnail_path));
+    await storageBackend.remove(db, asset.tenant_id, asset.storage_path, asset.storage_backend);
+    if (asset.thumbnail_path) {
+      await storageBackend.remove(db, asset.tenant_id, asset.thumbnail_path, asset.storage_backend);
+    }
   } catch (e) {
     console.warn('[delete] file removal failed:', e.message);
   }

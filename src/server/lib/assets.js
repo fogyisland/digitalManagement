@@ -28,6 +28,7 @@ const { parseSeed, metadataText } = require('./util');
 const { DEFAULT_TENANT_ID } = require('./tenant-schema');
 const { isAllTenants } = require('./tenant');
 const assetQuery = require('./asset-query');
+const storageConfig = require('./storage-backend');
 const assetTags = require('./asset-tags');
 const assetWrites = require('./asset-writes');
 const { detectAssetType, findAssetById } = assetQuery;
@@ -35,7 +36,7 @@ const { attachTags } = assetTags;
 const { emitAssetEvent, restoreAsset, resolveCategoryId } = assetWrites;
 const { parseWebhookEvents } = require('./dto');
 const { assertQuota } = require('./quota');
-const { put: putStoredFile } = require('./storage-backend');
+const { put: putStoredFile } = storageConfig;
 const {
   extensionOf,
   contentTypeForUpload,
@@ -107,6 +108,10 @@ async function processUpload({ db, storageDir, file, ownerId, source, extra, ten
   // file, no row and no thumbnail behind.
   await assertQuota(db, effectiveTenantId, ownerId || null, Number(file.size) || 0);
 
+  // The row records which backend holds the bytes. A tenant may switch later;
+  // the file stays where it was written, and the read side asks the row, not
+  // the current tenant setting.
+  const activeBackend = (await storageConfig.configFor(db, effectiveTenantId)).storage_backend;
   const sourcePath = file.path || null;
   const hash = sourcePath
     ? await hashFile(sourcePath)
@@ -146,6 +151,7 @@ async function processUpload({ db, storageDir, file, ownerId, source, extra, ten
     storagePath,
     sourcePath ? { path: sourcePath } : file.buffer,
     mimeType,
+    activeBackend,
   );
 
   let width = null;
@@ -167,7 +173,7 @@ async function processUpload({ db, storageDir, file, ownerId, source, extra, ten
         .resize(400, 400, { fit: 'cover' })
         .webp({ quality: 80 })
         .toBuffer();
-      await putStoredFile(db, effectiveTenantId, thumbRelative, thumbnail, 'image/webp');
+      await putStoredFile(db, effectiveTenantId, thumbRelative, thumbnail, 'image/webp', activeBackend);
       // The path is recorded only once the file is really there. A thumbnail
       // that could not be written must not leave a link behind that opens
       // nothing: the interface would show a broken image, and the reader
@@ -232,9 +238,9 @@ async function processUpload({ db, storageDir, file, ownerId, source, extra, ten
   await db
     .prepare(
       `INSERT INTO assets (id, tenant_id, title, description, filename, original_name, mime_type, file_size, file_hash, asset_type,
-       category_id, width, height, duration, storage_path, thumbnail_path, uploaded_by, owner_user_id, library_kind, expires_at, source, status,
+       category_id, width, height, duration, storage_path, thumbnail_path, uploaded_by, owner_user_id, library_kind, expires_at, storage_backend, source, status,
        source_tool, prompt, seed, model_name, job_id, metadata_json, workflow_json)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
     id,
@@ -257,6 +263,7 @@ async function processUpload({ db, storageDir, file, ownerId, source, extra, ten
     ownerId || null,
     libraryKind,
     expiresAt,
+    activeBackend,
     source || 'admin',
     'ready',
     source_tool,

@@ -11,7 +11,7 @@
    3. 词表（status / role / asset_type / scopes）必须与后端白名单完全一致。
    4. 不允许出现后端 DTO 中不存在的字段（那会让前端读到 undefined）。
 
-   后端 DTO 字段数校验：toAsset 34 键 / toUser 10 / toApiKey 10 / toTag 6 /
+   后端 DTO 字段数校验：toAsset 35 键 / toUser 10 / toApiKey 10 / toTag 6 /
    toCategory 7 / toWebhook 7 / toPage 5。
    ============================================ */
 
@@ -90,6 +90,8 @@ export interface Asset {
   library_kind: 'personal' | 'company'
   /** 内容过期时间；null 表示由所属个人/租户策略决定。 */
   expires_at: string | null
+  /** 写入时使用的存储后端；切换后端不会改变已有文件的读取位置。 */
+  storage_backend: 'local' | 's3' | 'azure' | 'baidu'
   source: string
   source_tool: string | null
   prompt: string | null
@@ -764,6 +766,8 @@ export interface Workflow {
   job_id: string
   name: string
   file_size: number
+  /** 写入时使用的存储后端。 */
+  storage_backend: 'local' | 's3' | 'azure' | 'baidu'
   /** 签名下载地址，浏览器可直接打开。 */
   file_url: string
   created_at: string

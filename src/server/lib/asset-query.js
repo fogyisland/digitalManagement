@@ -32,7 +32,7 @@ const ASSET_COLUMNS = `
   a.id, a.tenant_id, a.title, a.description, a.filename, a.original_name, a.mime_type,
   a.file_size, a.file_hash, a.asset_type, a.category_id, a.width, a.height,
   a.duration, a.storage_path, a.thumbnail_path, a.status, a.deleted_at,
-  a.uploaded_by, a.owner_user_id, a.library_kind, a.expires_at,
+  a.uploaded_by, a.owner_user_id, a.library_kind, a.expires_at, a.storage_backend,
   a.source, a.source_tool, a.prompt, a.seed, a.model_name,
   a.job_id, a.metadata_json, a.created_at, a.updated_at,
   -- The workflow itself is a document that can run to tens of kilobytes, so a

@@ -24,6 +24,7 @@ const ASSETS_COLUMN_DEFS = [
   "owner_user_id BIGINT UNSIGNED",
   "library_kind VARCHAR(16) NOT NULL DEFAULT 'personal'",
   'expires_at DATETIME',
+  "storage_backend VARCHAR(16) NOT NULL DEFAULT 'local'",
 ];
 
 const USERS_COLUMN_DEFS = [
@@ -63,6 +64,8 @@ const TENANTS_COLUMN_DEFS = [
   'baidu_prefix VARCHAR(191)',
 ];
 
+const PERSONAL_WORKFLOW_COLUMN_DEFS = ["storage_backend VARCHAR(16) NOT NULL DEFAULT 'local'"];
+
 const TENANT_REGISTRATION_COLUMN_DEFS = ['status_token_hash VARCHAR(64)'];
 
 module.exports = {
@@ -73,5 +76,6 @@ module.exports = {
   WEBHOOK_ENDPOINTS_COLUMN_DEFS,
   COMFY_NODES_COLUMN_DEFS,
   TENANTS_COLUMN_DEFS,
+  PERSONAL_WORKFLOW_COLUMN_DEFS,
   TENANT_REGISTRATION_COLUMN_DEFS,
 };

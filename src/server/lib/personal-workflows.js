@@ -13,7 +13,7 @@
 
 const path = require('path');
 const { nanoid } = require('nanoid');
-const { put: putStoredFile } = require('./storage-backend');
+const storageBackendModule = require('./storage-backend');
 
 /**
  * Persist the JSON a node submitted for one job.
@@ -42,28 +42,46 @@ async function saveWorkflow(db, storageDir, input) {
     .get(tenantId, jobId);
   const id = existing ? existing.id : nanoid();
   const relativePath = path.join('workflows', `${id}.json`);
-  await putStoredFile(db, tenantId, relativePath, jsonText, 'application/json');
+  const activeBackend = (await storageBackendModule.configFor(db, tenantId)).storage_backend;
+  await storageBackendModule.put(db, tenantId, relativePath, jsonText, 'application/json', activeBackend);
 
   const name = String(input.name || '').trim() || jobId;
   if (existing) {
     await db
       .prepare(
-        `UPDATE personal_workflows SET user_id = ?, name = ?, file_path = ?, file_size = ?
+        `UPDATE personal_workflows SET user_id = ?, name = ?, file_path = ?, file_size = ?, storage_backend = ?
           WHERE id = ? AND tenant_id = ?`,
       )
-      .run(input.userId ?? null, name, relativePath, Buffer.byteLength(jsonText), id, tenantId);
+      .run(
+        input.userId ?? null,
+        name,
+        relativePath,
+        Buffer.byteLength(jsonText),
+        activeBackend,
+        id,
+        tenantId,
+      );
   } else {
     await db
       .prepare(
         `INSERT INTO personal_workflows
-           (id, tenant_id, user_id, job_id, name, file_path, file_size, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, NOW())`,
+           (id, tenant_id, user_id, job_id, name, file_path, file_size, storage_backend, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW())`,
       )
-      .run(id, tenantId, input.userId ?? null, jobId, name, relativePath, Buffer.byteLength(jsonText));
+      .run(
+        id,
+        tenantId,
+        input.userId ?? null,
+        jobId,
+        name,
+        relativePath,
+        Buffer.byteLength(jsonText),
+        activeBackend,
+      );
   }
   return db
     .prepare(
-      'SELECT id, tenant_id, user_id, job_id, name, file_path, file_size, created_at FROM personal_workflows WHERE id = ? AND tenant_id = ?',
+      'SELECT id, tenant_id, user_id, job_id, name, file_path, file_size, storage_backend, created_at FROM personal_workflows WHERE id = ? AND tenant_id = ?',
     )
     .get(id, tenantId);
 }

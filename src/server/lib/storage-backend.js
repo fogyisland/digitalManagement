@@ -77,16 +77,23 @@ function withPrefix(prefix, relativePath) {
   return prefix ? `${prefix}/${clean}` : clean;
 }
 
-/** Write bytes to the tenant's chosen backend. */
-async function put(db, tenantId, relativePath, body, contentType = 'application/octet-stream') {
+/**
+ * Write bytes to the tenant's chosen backend.
+ *
+ * `forcedBackend` pins the write to the backend that was active when the row
+ * was created; it exists so a later switch does not change where an existing
+ * file is looked for.
+ */
+async function put(db, tenantId, relativePath, body, contentType = 'application/octet-stream', forcedBackend) {
   const config = await configFor(db, tenantId);
-  if (config.storage_backend === 's3') {
+  const active = forcedBackend || config.storage_backend;
+  if (active === 's3') {
     return s3.putObject(config.s3, withPrefix(config.s3.prefix, relativePath), body, contentType);
   }
-  if (config.storage_backend === 'azure') {
+  if (active === 'azure') {
     return azure.putObject(config.azure, withPrefix(config.azure.prefix, relativePath), body, contentType);
   }
-  if (config.storage_backend === 'baidu') {
+  if (active === 'baidu') {
     return baidu.putObject(config.baidu, withPrefix(config.baidu.prefix, relativePath), body, contentType);
   }
   const absolute = path.join(getConfig().storageDir, relativePath);
@@ -100,15 +107,16 @@ async function put(db, tenantId, relativePath, body, contentType = 'application/
   }
 }
 
-async function remove(db, tenantId, relativePath) {
+async function remove(db, tenantId, relativePath, forcedBackend) {
   const config = await configFor(db, tenantId);
-  if (config.storage_backend === 's3') {
+  const active = forcedBackend || config.storage_backend;
+  if (active === 's3') {
     return s3.deleteObject(config.s3, withPrefix(config.s3.prefix, relativePath));
   }
-  if (config.storage_backend === 'azure') {
+  if (active === 'azure') {
     return azure.deleteObject(config.azure, withPrefix(config.azure.prefix, relativePath));
   }
-  if (config.storage_backend === 'baidu') {
+  if (active === 'baidu') {
     return baidu.deleteObject(config.baidu, withPrefix(config.baidu.prefix, relativePath));
   }
   const absolute = path.join(getConfig().storageDir, relativePath);
@@ -119,19 +127,20 @@ async function remove(db, tenantId, relativePath) {
  * A direct URL for the object. Only S3 can hand the browser a short-lived
  * signed object URL; the other backends are streamed by this server.
  */
-async function presign(db, tenantId, relativePath, expiresSeconds = 3600) {
+async function presign(db, tenantId, relativePath, expiresSeconds = 3600, forcedBackend) {
   const config = await configFor(db, tenantId);
-  if (config.storage_backend !== 's3') return null;
+  if ((forcedBackend || config.storage_backend) !== 's3') return null;
   return s3.presignGet(config.s3, withPrefix(config.s3.prefix, relativePath), expiresSeconds);
 }
 
 /** Read an object from a backend that cannot be reached by redirect. */
-async function read(db, tenantId, relativePath) {
+async function read(db, tenantId, relativePath, forcedBackend) {
   const config = await configFor(db, tenantId);
-  if (config.storage_backend === 'azure') {
+  const active = forcedBackend || config.storage_backend;
+  if (active === 'azure') {
     return azure.getObject(config.azure, withPrefix(config.azure.prefix, relativePath));
   }
-  if (config.storage_backend === 'baidu') {
+  if (active === 'baidu') {
     return baidu.getObject(config.baidu, withPrefix(config.baidu.prefix, relativePath));
   }
   return null;

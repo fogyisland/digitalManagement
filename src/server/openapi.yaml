@@ -3244,6 +3244,7 @@ components:
         job_id: { type: string }
         name: { type: string }
         file_size: { type: integer }
+        storage_backend: { type: string, enum: [local, s3, azure, baidu] }
         file_url: { type: string, format: uri, description: 签名下载地址 }
         created_at: { type: string }
 

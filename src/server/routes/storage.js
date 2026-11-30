@@ -192,7 +192,7 @@ function createStorageRouter({ db }) {
       // same way, so the same permission rules apply to both kinds of file.
       const workflow = kind === 'workflows'
         ? await db
-            .prepare('SELECT id, tenant_id, file_path FROM personal_workflows WHERE id = ?')
+            .prepare("SELECT id, tenant_id, file_path, 'local' AS storage_backend FROM personal_workflows WHERE id = ?")
             .get(assetId)
         : null;
       const asset = workflow ? null : await findAsset(assetId);
@@ -200,6 +200,10 @@ function createStorageRouter({ db }) {
       if (!ownerTenant) {
         return res.status(404).json({ detail: 'Not found' });
       }
+      // The row names the backend that holds the bytes. A tenant may have
+      // switched since the file was written, so the current tenant setting
+      // must not decide where an existing file is read from.
+      const fileBackend = workflow ? workflow.storage_backend : asset.storage_backend;
       const ownsPath = workflow
         ? String(workflow.file_path || '').split(path.sep).join('/') === relativePath.split(path.sep).join('/')
         : assetOwnsPath(asset, relativePath);
@@ -241,12 +245,12 @@ function createStorageRouter({ db }) {
       // a short-lived signed object URL; the `/storage/...` link it was given
       // still carries this instance's own signature, so the authorization
       // check above is what grants the redirect.
-      const directUrl = await presign(db, ownerTenant, relativePath, 3600);
+      const directUrl = await presign(db, ownerTenant, relativePath, 3600, fileBackend);
       if (directUrl) return res.redirect(302, directUrl);
 
       // Azure and Baidu have no public object URL to redirect to, so their
       // bytes are streamed here. The credential never leaves the server.
-      const remote = await readRemote(db, ownerTenant, relativePath);
+      const remote = await readRemote(db, ownerTenant, relativePath, fileBackend);
       if (remote && remote.buffer) {
         res.setHeader('Content-Type', remote.contentType || contentTypeFor(fileName));
         res.setHeader('Content-Length', String(remote.buffer.length));

@@ -12,7 +12,7 @@ const {
   ASSETS_COLUMN_DEFS, USERS_COLUMN_DEFS, TAGS_COLUMN_DEFS,
   API_KEYS_COLUMN_DEFS, WEBHOOK_ENDPOINTS_COLUMN_DEFS,
   COMFY_NODES_COLUMN_DEFS, TENANTS_COLUMN_DEFS,
-  TENANT_REGISTRATION_COLUMN_DEFS,
+  PERSONAL_WORKFLOW_COLUMN_DEFS, TENANT_REGISTRATION_COLUMN_DEFS,
 } = require('./schema-columns');
 const {
   DEFAULT_TENANT_ID,
@@ -182,6 +182,7 @@ const BASE_SCHEMA_SQL = [
   owner_user_id ${USER_ID},
   library_kind VARCHAR(16) NOT NULL DEFAULT 'personal',
   expires_at DATETIME,
+  storage_backend VARCHAR(16) NOT NULL DEFAULT 'local',
   source VARCHAR(32) NOT NULL DEFAULT 'admin',
   source_tool TEXT,
   prompt TEXT,
@@ -343,6 +344,7 @@ const BASE_SCHEMA_SQL = [
   name VARCHAR(191) NOT NULL,
   file_path VARCHAR(255) NOT NULL,
   file_size BIGINT NOT NULL DEFAULT 0,
+  storage_backend VARCHAR(16) NOT NULL DEFAULT 'local',
   created_at ${TIMESTAMP},
   UNIQUE KEY ${tenantUniqueKeyName('personal_workflows', 'job_id')} (tenant_id, job_id)
 ) ENGINE=InnoDB ${CHARSET}`,
@@ -395,12 +397,7 @@ const BASE_SCHEMA_SQL = [
 ) ENGINE=InnoDB ${CHARSET}`,
 ];
 
-/**
- * The indexes, created only when they are missing.
- *
- * `source_tool` is a TEXT column, and MySQL cannot index a TEXT column
- * without a prefix length — hence the `(191)`.
- */
+/** Indexes, created only when missing. `source_tool` needs a prefix length. */
 const INDEX_DEFS = [
   ['idx_assets_hash', 'assets (file_hash)'],
   ['idx_assets_type', 'assets (asset_type)'],
@@ -474,6 +471,7 @@ async function initSchema(db) {
     await ensureColumns(db, 'tenant_registrations', TENANT_REGISTRATION_COLUMN_DEFS);
     await ensureColumns(db, 'tenants', TENANTS_COLUMN_DEFS);
     await ensureColumns(db, 'comfy_nodes', COMFY_NODES_COLUMN_DEFS);
+    await ensureColumns(db, 'personal_workflows', PERSONAL_WORKFLOW_COLUMN_DEFS);
   }
   await ensureIndexes(db);
   // The tenant layer comes last: the columns have to exist before the

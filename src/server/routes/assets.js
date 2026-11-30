@@ -51,6 +51,7 @@ const {
 const { fetchRemoteFile } = require('../lib/net');
 const { metadataText, safeParse, parseBoolean, parseSeed, slugify } = require('../lib/util');
 const { uploadExtras } = require('../lib/upload');
+const { configFor: storageConfigFor } = require('../lib/storage-backend');
 const { asyncHandler } = require('../lib/http');
 
 /**
@@ -231,6 +232,7 @@ function createAssetsRouter({ db, uploader }) {
       tenantId,
       jobId,
       ownerId: req.user.id,
+      storageBackend: (await storageConfigFor(db, tenantId)).storage_backend,
       title: body.title || null,
       prompt: body.prompt || null,
       seed: body.seed,
@@ -449,8 +451,9 @@ async function createPlaceholderAsset(db, input) {
   await db
     .prepare(
       `INSERT INTO assets (id, tenant_id, title, filename, original_name, mime_type, file_size, file_hash, asset_type,
-       storage_path, thumbnail_path, uploaded_by, source, status, source_tool, prompt, seed, model_name, job_id, metadata_json)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       storage_path, thumbnail_path, uploaded_by, owner_user_id, library_kind, storage_backend,
+       source, status, source_tool, prompt, seed, model_name, job_id, metadata_json)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
     id,
@@ -465,6 +468,9 @@ async function createPlaceholderAsset(db, input) {
     relativePath,
     null,
     input.ownerId,
+    input.ownerId,
+    'personal',
+    input.storageBackend || 'local',
     'comfyui',
     'processing',
     'comfyui',
