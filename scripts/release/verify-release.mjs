@@ -68,6 +68,7 @@ const REQUIRED = [
   'server/scripts/create-database.sql',
   'server/docs/DEPLOY-NGINX.md',
   'server/start.sh',
+  'server/deploy.sh',
   'server/scripts/build.mjs',
   'server/src/client/main.tsx',
   'server/index.html',

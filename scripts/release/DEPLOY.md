@@ -263,21 +263,24 @@ sudo nginx -t && sudo systemctl reload nginx
 
 ## 8. 升级
 
-1. 备份数据库与 `storage/`（**这两样才是数据**，代码可以重来）
-2. 上传新的发布包，**但不要覆盖 `.env` 和 `storage/`**：
+1. 备份数据库（**这是数据**），代码可以重来
+2. 在服务器上用随包提供的 `deploy.sh` 就地升级。它会先备份 `.env` 与 `storage/`，再只替换 `dist/`、`src/server/` 等应用文件，最后重装生产依赖：
 
 ```bash
-# 只换代码，保留配置与数据
-rsync -av --exclude '.env' --exclude 'storage/' up/ deploy@server:/srv/dam/
+# 开发机上：把 up/server 打包后上传
+cd up/server && tar czf /tmp/dam-server.tgz .
+scp /tmp/dam-server.tgz deploy@server:/tmp/
+
+# 服务器上：在应用目录内执行
+cd /srv/dam/server
+./deploy.sh /tmp/dam-server.tgz
+sudo systemctl restart dam          # 或 ./start.sh
 ```
 
-3. 重启：
+脚本默认把备份放到 `/backup/dam-<时间戳>/`，可用 `BACKUP_ROOT` 环境变量改位置。
+它**不会删除整个应用目录**，`.env` 与 `storage/` 原样保留；`dist/` 和 `node_modules/` 会被新包替换/重装。
 
-```bash
-cd /srv/dam && npm ci --omit=dev && sudo systemctl restart dam
-```
-
-数据库的表和列由应用自己在启动时补齐（缺什么加什么），一般不需要手工迁移。
+数据库的表和列由应用自己在启动时补齐（缺什么加什么），一般不需要手工迁移。只有从 `users.id` 还是字符串的旧版本升级，才需要备份后重建库。
 
 ---
 

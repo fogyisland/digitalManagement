@@ -306,6 +306,10 @@ function main() {
   );
   copy(path.join(TEMPLATE_DIR, 'DEPLOY.md'), path.join(SERVER_DIR, 'DEPLOY.md'));
   copy(path.join(TEMPLATE_DIR, 'BUNDLE_DEPLOY.md'), path.join(OUT_DIR, 'DEPLOY.md'));
+  // Windows does not keep the executable bit; set it in the bundle so the
+  // operator can run the scripts directly on Linux.
+  fs.chmodSync(path.join(SERVER_DIR, 'start.sh'), 0o755);
+  fs.chmodSync(path.join(SERVER_DIR, 'deploy.sh'), 0o755);
 
   // --- The ComfyUI half -----------------------------------------------------
   copy(path.join(ROOT_DIR, 'comfyui-node'), COMFY_NODE_DIR);
@@ -344,7 +348,7 @@ function main() {
     '这个包里有什么：',
     '  server/            服务端：dist/、src/server/、前端源码与构建配置、',
     '                     依赖清单、配置模板、可写目录骨架、建库 SQL、',
-    '                     Nginx 样例与启动脚本（可在服务器上重建前端）',
+    '                     Nginx 样例、start.sh 与 deploy.sh 就地升级脚本',
     '  comfyui-node/      ComfyUI 自定义节点包（Python，标准库即可）',
     '  DEPLOY.md          两部分各自的部署步骤',
     '',
