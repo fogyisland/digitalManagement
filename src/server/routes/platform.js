@@ -12,6 +12,7 @@
  *   GET  /platform/traffic        -> {summary, buckets, routes}
  *   GET  /platform/settings       -> PlatformSettings
  *   PUT  /platform/settings       {access_domain?, cors_origins?, ...} -> PlatformSettings
+ *   POST /platform/settings/test-email {to} -> {ok, reason?, accepted?, rejected?}
  *   GET  /platform/tenant-registrations -> {items: TenantRegistration[]}
  *   POST /platform/tenant-registrations/:id/approve -> TenantRegistration
  *   POST /platform/tenant-registrations/:id/reject  -> TenantRegistration
@@ -36,7 +37,7 @@ const {
   decideRegistration,
   applicantOf,
 } = require('../lib/tenant-registration');
-const { notifyAddress } = require('../lib/mailer');
+const { notifyAddress, testDelivery } = require('../lib/mailer');
 const {
   platformStats,
   listAccounts,
@@ -236,6 +237,22 @@ function createPlatformRouter({ db }) {
         ip: req.ip,
       });
       return res.json(saved);
+    }),
+  );
+
+  /**
+   * Send a test message with the currently saved SMTP settings. Delivery is
+   * best-effort and the answer is explicit about what it proves: a server that
+   * accepted the message is not a guarantee that it reached the inbox. The
+   * recipient is supplied by the operator — admin_emails may still be empty
+   * before the first registration arrives.
+   */
+  router.post(
+    '/platform/settings/test-email',
+    superadminRequired(db),
+    asyncHandler(async (req, res) => {
+      const result = await testDelivery(db, (req.body || {}).to);
+      return res.json(result);
     }),
   );
 

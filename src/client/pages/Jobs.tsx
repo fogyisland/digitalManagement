@@ -320,7 +320,7 @@ export default function Jobs(): JSX.Element {
     if (!deepLinkJobId || !deepLinkActive) return;
     if (jobsState.loading || jobsState.error) return;
     const exact = items.find((a) => a.job_id === deepLinkJobId);
-    if (exact) navigate(`/library/${exact.id}`, { replace: true });
+    if (exact) navigate(`/app/library/${exact.id}`, { replace: true });
   }, [deepLinkJobId, deepLinkActive, jobsState.loading, jobsState.error, items, navigate]);
 
   const onSearch = (value: string): void => {
@@ -361,7 +361,7 @@ export default function Jobs(): JSX.Element {
   };
 
   const onOpen = (id: string): void => {
-    navigate(`/library/${id}`);
+    navigate(`/app/library/${id}`);
   };
 
   /**

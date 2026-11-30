@@ -478,6 +478,36 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
 
+  /api/v1/auth/tenant-registration/status:
+    post:
+      tags: [认证]
+      summary: 查询租户申请进度
+      description: |
+        公开的进度查询：必须同时给出提交时返回的 `id` 与 `status_token`。邮箱不是
+        凭证，单凭邮箱查不到任何东西；编号或凭证不对一律回答 404，避免编号被拿去
+        探测别人的申请。批准后返回 `tenant_id`，驳回时返回 `reject_reason`。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id, status_token]
+              properties:
+                id: { type: string, description: 提交时返回的申请编号 }
+                status_token: { type: string, description: 提交时只显示一次的私密凭证 }
+      responses:
+        '200':
+          description: 申请当前进度
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TenantRegistrationStatus' }
+        '404':
+          description: 申请编号或查询凭证不正确
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
   /api/v1/auth/change-password:
     post:
       tags: [认证]
@@ -2287,6 +2317,42 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
 
+  /api/v1/platform/settings/test-email:
+    post:
+      tags: [平台层]
+      summary: 发送 SMTP 测试邮件
+      description: |
+        用当前**已保存**的 SMTP 配置向指定邮箱发一封测试邮件，便于在第一个租户申请到来前
+        验证配置。`ok: true` 只表示 SMTP 服务器**接收**了邮件，不代表已进入收件箱。
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [to]
+              properties:
+                to:
+                  type: string
+                  format: email
+                  description: 测试收件邮箱
+      responses:
+        '200':
+          description: 试发结果；失败时 ok 为 false 并带 reason
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  reason: { type: string }
+                  accepted: { type: array, items: { type: string } }
+                  rejected: { type: array, items: { type: string } }
+                  messageId: { type: string }
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
   # ---------------------------------------------------------- 外部接入 ----
   /api/public/v1/delivery/assets:
     get:
@@ -3044,11 +3110,29 @@ components:
         ok: { type: boolean, example: true }
         status: { type: string, enum: [pending], example: pending }
         id: { type: string }
+        status_token:
+          type: string
+          description: |
+            查询进度的私密凭证，只在这里出现一次。请妥善保存；丢失后无法找回，
+            也无法凭邮箱查询。服务端只存它的 SHA-256 摘要。
         message: { type: string, example: 申请已提交，等待平台管理员审批 }
         notification:
           type: string
           enum: [sent, failed]
           description: 给平台管理员的通知邮件是否送出；邮件故障不影响申请登记
+
+    TenantRegistrationStatus:
+      type: object
+      description: 申请人凭编号与私密凭证查到的进度；不含邮箱或密码等字段。
+      properties:
+        id: { type: string }
+        name: { type: string }
+        slug: { type: string }
+        status: { type: string, enum: [pending, approved, rejected] }
+        reject_reason: { type: string, nullable: true, description: 驳回原因；未被驳回时为 null }
+        tenant_id: { type: string, nullable: true, description: 批准后建出的租户 id }
+        created_at: { type: string }
+        reviewed_at: { type: string, nullable: true }
 
     TenantRegistrationDecided:
       allOf:

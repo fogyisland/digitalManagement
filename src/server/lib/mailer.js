@@ -14,12 +14,14 @@ const nodemailer = require('nodemailer');
 const { mailSettings } = require('./platform-settings');
 
 /**
- * @param {object} db
- * @returns {Promise<import('nodemailer').Transporter|null>} null when not configured
+ * Build a transporter from the stored settings. Kept in one place so the
+ * notification paths and the operator's "send test mail" use identical
+ * timeouts and auth — a test that connects differently proves nothing.
+ *
+ * @param {object} settings result of `mailSettings`
+ * @returns {import('nodemailer').Transporter}
  */
-async function transporter(db) {
-  const settings = await mailSettings(db);
-  if (!settings.host || settings.adminEmails.length === 0) return null;
+function buildTransport(settings) {
   return nodemailer.createTransport({
     host: settings.host,
     port: settings.port,
@@ -29,6 +31,16 @@ async function transporter(db) {
     greetingTimeout: 5000,
     socketTimeout: 5000,
   });
+}
+
+/**
+ * @param {object} db
+ * @returns {Promise<import('nodemailer').Transporter|null>} null when not configured
+ */
+async function transporter(db) {
+  const settings = await mailSettings(db);
+  if (!settings.host || settings.adminEmails.length === 0) return null;
+  return buildTransport(settings);
 }
 
 /**
@@ -90,4 +102,53 @@ async function notifyAddress(db, to, message) {
   }
 }
 
-module.exports = { notifyAdmins, notifyAddress };
+/**
+ * Send an operator-triggered test message to one address. Unlike the
+ * notification helpers this does not require an admin recipient to be
+ * configured: the whole point is to test SMTP before the first applicant
+ * arrives. A reply of `ok: true` means the SMTP server *accepted* the message;
+ * nodemailer cannot know whether it reached the inbox, so the caller is told
+ * that explicitly.
+ *
+ * @param {object} db
+ * @param {string} to
+ * @returns {Promise<{ok: boolean, reason?: string, accepted?: string[],
+ *                    rejected?: string[], messageId?: string}>}
+ */
+async function testDelivery(db, to) {
+  const recipient = String(to || '').trim();
+  if (!recipient) return { ok: false, reason: '请填写收件邮箱' };
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient)) {
+    return { ok: false, reason: '收件邮箱格式不正确' };
+  }
+  const settings = await mailSettings(db);
+  if (!settings.host) return { ok: false, reason: '尚未设置 SMTP 服务器，请先保存配置' };
+
+  let transport = null;
+  try {
+    transport = buildTransport(settings);
+    const result = await transport.sendMail({
+      from: settings.from || settings.user || 'noreply@localhost',
+      to: recipient,
+      subject: `[${settings.platformName}] SMTP 配置测试`,
+      text: [
+        '这是一封由数字资产管理系统平台控制台发出的测试邮件。',
+        '收到这封邮件说明 SMTP 配置可用，租户注册通知可以正常发送。',
+      ].join('\n'),
+    });
+    return {
+      ok: true,
+      accepted: result.accepted || [],
+      rejected: result.rejected || [],
+      messageId: result.messageId,
+    };
+  } catch (error) {
+    console.warn('[mail] test delivery failed:', error.message);
+    return { ok: false, reason: error.message };
+  } finally {
+    if (transport) transport.close();
+  }
+}
+
+module.exports = { notifyAdmins, notifyAddress, testDelivery };
+

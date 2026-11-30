@@ -5,6 +5,7 @@ import {
   Form,
   Input,
   InputNumber,
+  Modal,
   Popconfirm,
   Select,
   Space,
@@ -81,6 +82,10 @@ export default function Settings(): JSX.Element {
   const [clearPassword, setClearPassword] = useState(false);
   /** 关闭实例的请求进行中，防止重复提交。 */
   const [shuttingDown, setShuttingDown] = useState(false);
+  /** SMTP 试发对话框：先填收件人，再明确告知测试结果只证明“服务器已接收”。 */
+  const [testOpen, setTestOpen] = useState(false);
+  const [testTo, setTestTo] = useState('');
+  const [testing, setTesting] = useState(false);
   const { message } = App.useApp();
 
   const load = useCallback(async (): Promise<void> => {
@@ -113,6 +118,35 @@ export default function Settings(): JSX.Element {
   useEffect(() => {
     void load();
   }, [load]);
+
+  /** Prefill from the form for convenience; the server always uses saved values. */
+  const openTestDialog = (): void => {
+    const emails = form.getFieldValue('admin_emails') as string[] | undefined;
+    setTestTo(emails?.[0] ?? (form.getFieldValue('smtp_user') as string | undefined) ?? '');
+    setTestOpen(true);
+  };
+
+  const onTestEmail = async (): Promise<void> => {
+    setTesting(true);
+    try {
+      const result = await platformApi.testEmail(testTo);
+      if (!result.ok) {
+        message.error(result.reason || '测试邮件发送失败');
+        return;
+      }
+      setTestOpen(false);
+      const rejected = result.rejected ?? [];
+      if (rejected.length > 0) {
+        message.warning(`服务器拒绝了这些收件人：${rejected.join('、')}`);
+        return;
+      }
+      message.success('测试邮件已被 SMTP 服务器接收；请到收件箱确认（可能落在垃圾邮件）');
+    } catch (e: unknown) {
+      message.error(describeError(e, '测试邮件发送失败'));
+    } finally {
+      setTesting(false);
+    }
+  };
 
   const onFinish = async (values: SettingsFormValues): Promise<void> => {
     setSaving(true);
@@ -230,10 +264,16 @@ export default function Settings(): JSX.Element {
 
           <Panel
             title={
-              <Space size="small" align="center">
-                <MailOutlined style={{ color: tokens.color.accent }} />
-                <span style={{ color: tokens.color.text }}>邮件通知</span>
-              </Space>
+              <div style={{ display: 'flex', alignItems: 'center', gap: tokens.space[2] }}>
+                <Space size="small" align="center">
+                  <MailOutlined style={{ color: tokens.color.accent }} />
+                  <span style={{ color: tokens.color.text }}>邮件通知</span>
+                </Space>
+                <div style={{ flex: 1 }} />
+                <Button size="small" icon={<MailOutlined />} onClick={openTestDialog}>
+                  发送测试邮件
+                </Button>
+              </div>
             }
           >
             <Form.Item
@@ -456,6 +496,30 @@ export default function Settings(): JSX.Element {
           </div>
         </div>
       </Panel>
+
+      <Modal
+        open={testOpen}
+        title="发送 SMTP 测试邮件"
+        okText="发送"
+        cancelText="取消"
+        confirmLoading={testing}
+        onCancel={() => setTestOpen(false)}
+        onOk={() => void onTestEmail()}
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: tokens.space[3] }}>
+          <Text style={{ color: tokens.color.textMuted, fontSize: tokens.fontSize.sm }}>
+            使用当前<strong>已保存</strong>的 SMTP 配置发送；若刚改动了表单，请先保存再测试。
+            “已被服务器接收”不代表一定送达收件箱，请检查收件箱与垃圾邮件。
+          </Text>
+          <Input
+            value={testTo}
+            onChange={(e) => setTestTo(e.target.value)}
+            placeholder="admin@example.com"
+            aria-label="测试收件邮箱"
+            type="email"
+          />
+        </div>
+      </Modal>
     </div>
   );
 }

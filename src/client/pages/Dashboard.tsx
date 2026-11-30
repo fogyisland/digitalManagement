@@ -260,7 +260,7 @@ export default function Dashboard(): JSX.Element {
                   {stats.recent.slice(0, 5).map((asset) => (
                     <Link
                       key={asset.id}
-                      to={`/library/${asset.id}`}
+                      to={`/app/library/${asset.id}`}
                       style={{
                         display: 'flex',
                         alignItems: 'center',
@@ -342,11 +342,11 @@ export default function Dashboard(): JSX.Element {
                   role="button"
                   tabIndex={0}
                   aria-label={`打开 ${title}`}
-                  onClick={() => navigate(`/library/${asset.id}`)}
+                  onClick={() => navigate(`/app/library/${asset.id}`)}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' || e.key === ' ') {
                       e.preventDefault();
-                      navigate(`/library/${asset.id}`);
+                      navigate(`/app/library/${asset.id}`);
                     }
                   }}
                   style={{

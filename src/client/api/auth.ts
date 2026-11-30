@@ -4,6 +4,7 @@ import type {
   TenantDirectoryResponse,
   TenantRegisterPayload,
   TenantRegisterResponse,
+  TenantRegistrationStatusView,
   TokenPair,
   User,
 } from '@/types'
@@ -20,6 +21,7 @@ import type {
  *   GET  /auth/me               (Bearer)                      -> User
  *   POST /auth/change-password  {old_password, new_password}  -> 204
  *   POST /auth/tenant-register  (public)                      -> TenantRegisterResponse
+ *   POST /auth/tenant-registration/status (public, token)     -> TenantRegistrationStatusView
  *
  * ## Two doors
  *
@@ -93,4 +95,11 @@ export const authApi = {
    */
   registerTenant: (payload: TenantRegisterPayload) =>
     apiPost<TenantRegisterResponse>('/auth/tenant-register', payload),
+
+  /** Check an application's progress with the private token from submission. */
+  tenantRegistrationStatus: (id: string, statusToken: string) =>
+    apiPost<TenantRegistrationStatusView>('/auth/tenant-registration/status', {
+      id,
+      status_token: statusToken,
+    }),
 }

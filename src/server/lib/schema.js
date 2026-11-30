@@ -16,7 +16,7 @@
  */
 
 const { ensureColumns, existingIndexes } = require('./db');
-const tenantRegistrationTableSql = require('./schema-tenant-registration');
+const { tenantRegistrationTableSql, TENANT_REGISTRATION_COLUMN_DEFS } = require('./schema-tenant-registration');
 const {
   DEFAULT_TENANT_ID,
   TENANT_ID_COLUMN,
@@ -464,17 +464,16 @@ async function initSchema(db) {
   for (const sql of BASE_SCHEMA_SQL) {
     await db.exec(sql);
   }
-  // On a database this module just created, the DDL already carries every
-  // column the ALTER passes would add. Running them anyway costs a table
-  // rebuild per column — measured at ~1 s each on the dev instance, which
-  // is what made a fresh boot take 20 s. The passes are kept (and skipped
-  // here) because a database created by an older release still needs them.
+  // A newly created database already carries every column. Re-running the
+  // ALTERs would rebuild each table (~1 s/column, ~20 s boot), so skip them
+  // here; databases from an older release still need the passes below.
   if (!isFreshDatabase) {
     await ensureColumns(db, 'assets', ASSETS_COLUMN_DEFS);
     await ensureColumns(db, 'users', USERS_COLUMN_DEFS);
     await ensureColumns(db, 'tags', TAGS_COLUMN_DEFS);
     await ensureColumns(db, 'api_keys', API_KEYS_COLUMN_DEFS);
     await ensureColumns(db, 'webhook_endpoints', WEBHOOK_ENDPOINTS_COLUMN_DEFS);
+    await ensureColumns(db, 'tenant_registrations', TENANT_REGISTRATION_COLUMN_DEFS);
   }
   await ensureIndexes(db);
   // The tenant layer comes last: the columns have to exist before the

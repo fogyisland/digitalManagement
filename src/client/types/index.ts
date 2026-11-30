@@ -506,6 +506,15 @@ export interface PlatformSettings {
   updated_at: string | null
 }
 
+/** SMTP 试发结果。`ok` 只表示服务器已接收，不等于已进入收件箱。 */
+export interface SmtpTestResult {
+  ok: boolean
+  reason?: string
+  accepted?: string[]
+  rejected?: string[]
+  messageId?: string
+}
+
 /** 平台设置的写入载荷；不传的字段保持原值。 */
 export interface PlatformSettingsUpdate {
   access_domain?: string
@@ -684,9 +693,23 @@ export interface TenantRegisterResponse {
   ok: boolean
   status: 'pending'
   id: string
+  /** 查询进度的私密凭证，只返回这一次；服务端只存摘要。 */
+  status_token: string
   message: string
   /** 邮件通知是否送出；邮件故障不影响申请的登记。 */
   notification: 'sent' | 'failed'
+}
+
+/** `POST /auth/tenant-registration/status` 的进度结果。 */
+export interface TenantRegistrationStatusView {
+  id: string
+  name: string
+  slug: string
+  status: 'pending' | 'approved' | 'rejected'
+  reject_reason: string | null
+  tenant_id: string | null
+  created_at: string
+  reviewed_at: string | null
 }
 
 /* --------------------------------------------------------------------------

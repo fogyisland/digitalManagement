@@ -558,7 +558,7 @@ export default function AssetDetail(): JSX.Element {
                 </Button>
                 {asset.job_id && (
                   <Link
-                    to={`/jobs?job_id=${encodeURIComponent(asset.job_id)}`}
+                    to={`/app/jobs?job_id=${encodeURIComponent(asset.job_id)}`}
                     style={{ textDecoration: 'none' }}
                   >
                     <Button icon={<LinkOutlined />}>在 Jobs 中反查</Button>

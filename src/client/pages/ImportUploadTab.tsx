@@ -219,7 +219,7 @@ export default function ImportUploadTab(): JSX.Element {
       });
       if (asset) {
         message.success(`已上传「${asset.title || asset.original_name}」`);
-        navigate(`/library/${asset.id}`);
+        navigate(`/app/library/${asset.id}`);
       } else {
         message.success('上传完成');
         navigate('/app/library');

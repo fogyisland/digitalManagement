@@ -14,7 +14,10 @@
  * @param {string} TIMESTAMP the timestamp column type
  * @param {string} CHARSET the table charset clause
  */
-module.exports = function tenantRegistrationTableSql(ID, TIMESTAMP, CHARSET) {
+/** Columns added after the initial release: only the status-token digest. */
+const TENANT_REGISTRATION_COLUMN_DEFS = ['status_token_hash VARCHAR(64)'];
+
+function tenantRegistrationTableSql(ID, TIMESTAMP, CHARSET) {
   return `
 CREATE TABLE IF NOT EXISTS tenant_registrations (
   id ${ID} NOT NULL PRIMARY KEY,
@@ -23,6 +26,7 @@ CREATE TABLE IF NOT EXISTS tenant_registrations (
   admin_username VARCHAR(191) NOT NULL,
   admin_email VARCHAR(191) NOT NULL,
   password_hash VARCHAR(191) NOT NULL,
+  status_token_hash VARCHAR(64),
   status VARCHAR(16) NOT NULL DEFAULT 'pending',
   reject_reason VARCHAR(255),
   tenant_id ${ID},
@@ -30,4 +34,6 @@ CREATE TABLE IF NOT EXISTS tenant_registrations (
   reviewed_at DATETIME,
   KEY idx_tenant_reg_status (status)
 ) ENGINE=InnoDB ${CHARSET}`;
-};
+}
+
+module.exports = { tenantRegistrationTableSql, TENANT_REGISTRATION_COLUMN_DEFS };

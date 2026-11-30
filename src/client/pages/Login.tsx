@@ -401,9 +401,13 @@ export default function Login(): JSX.Element {
                 rules={[{ required: true, message: '请选择要登录的租户' }]}
               >
                 <Select
-                  placeholder="选择要登录的租户"
+                  placeholder="按名称或标识搜索租户"
                   showSearch
-                  optionFilterProp="label"
+                  filterOption={(input, option) => {
+                    const query = input.trim().toLowerCase();
+                    return [option?.label, option?.value].some((text) => text?.toLowerCase().includes(query));
+                  }}
+                  notFoundContent="没有匹配的租户，请更换名称或标识"
                   loading={directoryLoading}
                   options={tenantOptions}
                   suffixIcon={<BankOutlined style={{ color: tokens.color.textMuted }} />}
@@ -416,7 +420,7 @@ export default function Login(): JSX.Element {
                         gap: tokens.space[3],
                       }}
                     >
-                      <span>{option.data.tenant.name}</span>
+                      <span>{option.data.tenant.name}{option.data.disabled ? '（已停用）' : ''}</span>
                       <span
                         style={{
                           fontFamily: tokens.font.mono,

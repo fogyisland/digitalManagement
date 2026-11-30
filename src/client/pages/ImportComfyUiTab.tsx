@@ -70,7 +70,7 @@ export default function ImportComfyUiTab(): JSX.Element {
     try {
       const asset = await registerAssetByComfyJob(jobId);
       message.success(`已登记「${asset.title || asset.original_name}」`);
-      navigate(`/library/${asset.id}`);
+      navigate(`/app/library/${asset.id}`);
     } catch (e: unknown) {
       message.error(describeError(e, '登记 ComfyUI 任务失败'));
       setPhase({ kind: 'idle' });
@@ -181,7 +181,7 @@ export default function ImportComfyUiTab(): JSX.Element {
                     {phase.asset.title || phase.asset.original_name}
                   </Text>
                   <Link
-                    to={`/library/${phase.asset.id}`}
+                    to={`/app/library/${phase.asset.id}`}
                     style={{ color: tokens.color.accent }}
                   >
                     前往 →

@@ -10,6 +10,8 @@
  */
 
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 
 const { createMcpServer } = require('../../src/server/lib/mcp-tools');
 const { updateAsset } = require('../../src/server/lib/asset-writes');
@@ -17,6 +19,7 @@ const { clampScopes } = require('../../src/server/lib/api-key-scopes');
 const { PLACEHOLDER_SECRETS } = require('../../src/server/config');
 const { toolsForScopes } = require('../../src/server/lib/mcp-tool-catalogue');
 const { scopesForRole } = require('../../src/server/lib/mcp-token-core');
+const { statusForApplicant } = require('../../src/server/lib/tenant-registration');
 
 async function main() {
   // A token that carries only `write` used to make `catalogueFor('list_assets')`
@@ -78,6 +81,65 @@ async function main() {
   assert.ok(!adminTools.includes('create_tenant'));
   assert.ok(platformTools.includes('create_tenant') && platformTools.includes('create_user'));
   assert.ok(platformTools.includes('resolve_token_binding'));
+
+  // Every in-app page lives under /app. The router keeps legacy redirects such
+  // as `library/* -> /app/library`, but those redirects DROP the `:id` and any
+  // query string. A link to `/library/<id>` therefore opens the list instead
+  // of the asset, and `/jobs?job_id=x` loses its filter. Scan the client for
+  // bare in-app navigation targets so the next new page cannot repeat it.
+  const bareAppTarget =
+    /(?:\bnavigate\(|\bto=\{?|\bhref=\{?)\s*["'`]\/(library|jobs|import|organize|audit|integrations|comfy-nodes|settings|users|mcp-access|tenants)(?:\/|\?|["'`])/;
+  assert.match(
+    'navigate(`/library/abc`)',
+    bareAppTarget,
+    'the nav-path rule must still catch a bare detail link',
+  );
+  const clientRoot = path.join(__dirname, '..', '..', 'src', 'client');
+  const badTargets = [];
+  const visitDir = (dir) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        visitDir(full);
+      } else if (/\.(ts|tsx)$/.test(entry.name)) {
+        fs.readFileSync(full, 'utf8')
+          .split(/\r?\n/)
+          .forEach((line, index) => {
+            if (bareAppTarget.test(line)) {
+              badTargets.push(`${path.relative(clientRoot, full)}:${index + 1}: ${line.trim()}`);
+            }
+          });
+      }
+    }
+  };
+  visitDir(clientRoot);
+  assert.deepEqual(
+    badTargets,
+    [],
+    `in-app links must keep the /app prefix (legacy redirects drop ids and queries):\n` +
+      badTargets.map((line) => `  - ${line}`).join('\n'),
+  );
+
+  // A tenant application is found only by id AND its private token. An email
+  // alone is not a credential, and a wrong token must read as "not found".
+  const registrationToken = 'applicant-private-token';
+  const tokenDigest = require('node:crypto')
+    .createHash('sha256')
+    .update(registrationToken)
+    .digest('hex');
+  const fakeRegistrationDb = {
+    prepare: () => ({
+      get: (params) => {
+        assert.equal(params[1], tokenDigest, 'only the token digest may be queried');
+        return { id: 'app-1', status: 'pending' };
+      },
+    }),
+  };
+  assert.equal(
+    (await statusForApplicant(fakeRegistrationDb, 'app-1', registrationToken)).status,
+    'pending',
+  );
+  assert.equal(await statusForApplicant(fakeRegistrationDb, 'app-1', ''), null);
 
   console.log('regression fixes OK — every audited guard holds');
 }

@@ -166,6 +166,8 @@ export const OTHERLY_GATED_WRITE_ROUTES = [
   { method: 'DELETE', path: '/tenants/:id', gate: 'superadminRequired' },
   { method: 'PUT', path: '/platform/accounts/:id', gate: 'superadminRequired' },
   { method: 'PUT', path: '/platform/settings', gate: 'superadminRequired' },
+  // Sends a test message; it carries no state change beyond the mail itself.
+  { method: 'POST', path: '/platform/settings/test-email', gate: 'superadminRequired' },
 
   // The credentials door — a viewer may sign in, refresh, sign out and
   // change its own password. It is the account's own business.
@@ -177,6 +179,9 @@ export const OTHERLY_GATED_WRITE_ROUTES = [
 
   // Tenant self-registration is public; the decision belongs to the platform.
   { method: 'POST', path: '/auth/tenant-register', gate: '公开（申请）' },
+  // Progress lookup is public, but keyed by the private token from submission —
+  // it reads no tenant data and changes nothing.
+  { method: 'POST', path: '/auth/tenant-registration/status', gate: '公开（查询凭证）' },
   {
     method: 'POST',
     path: '/platform/tenant-registrations/:id/approve',

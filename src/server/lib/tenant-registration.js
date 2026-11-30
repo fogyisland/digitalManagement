@@ -9,6 +9,7 @@
  * written before approval — a pending application cannot sign in.
  */
 
+const crypto = require('node:crypto');
 const bcrypt = require('bcryptjs');
 const { nanoid } = require('nanoid');
 const { createTenant } = require('./tenant-registry');
@@ -17,6 +18,15 @@ const REGISTRATION_STATUSES = ['pending', 'approved', 'rejected'];
 
 const PUBLIC_COLUMNS =
   'id, name, slug, admin_username, admin_email, status, reject_reason, tenant_id, created_at, reviewed_at';
+
+/** The columns an applicant may see about their own application. */
+const APPLICANT_COLUMNS =
+  'id, name, slug, status, reject_reason, tenant_id, created_at, reviewed_at';
+
+/** The raw token is shown once; only its digest is stored. */
+function hashStatusToken(token) {
+  return crypto.createHash('sha256').update(String(token)).digest('hex');
+}
 
 /**
  * @param {object} input
@@ -82,11 +92,13 @@ async function submitRegistration(db, input) {
   }
 
   const id = nanoid();
+  const statusToken = nanoid(32);
   await db
     .prepare(
       `INSERT INTO tenant_registrations
-         (id, name, slug, admin_username, admin_email, password_hash, status, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, 'pending', NOW())`,
+         (id, name, slug, admin_username, admin_email, password_hash,
+          status_token_hash, status, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', NOW())`,
     )
     .run([
       id,
@@ -95,11 +107,14 @@ async function submitRegistration(db, input) {
       values.admin_username,
       values.admin_email,
       bcrypt.hashSync(values.password, 10),
+      hashStatusToken(statusToken),
     ]);
   const row = await db
     .prepare(`SELECT ${PUBLIC_COLUMNS} FROM tenant_registrations WHERE id = ?`)
     .get(id);
-  return { ...row, status: 'pending' };
+  // The raw token goes back to the applicant exactly once. It is never stored
+  // in clear text and never returned by any list or read route.
+  return { ...row, status: 'pending', status_token: statusToken };
 }
 
 /**
@@ -190,10 +205,36 @@ async function applicantOf(db, id) {
     .get(String(id)) || null;
 }
 
+/**
+ * Look up an application by its id **and** the private token handed to the
+ * applicant at submission. An email address alone is never enough: it is not
+ * a secret and anyone could type one in. A wrong token is indistinguishable
+ * from an unknown id.
+ *
+ * @param {object} db
+ * @param {string} id
+ * @param {string} token
+ * @returns {Promise<object|null>}
+ */
+async function statusForApplicant(db, id, token) {
+  const applicationId = String(id || '').trim();
+  const rawToken = String(token || '').trim();
+  if (!applicationId || !rawToken) return null;
+  const row = await db
+    .prepare(
+      `SELECT ${APPLICANT_COLUMNS} FROM tenant_registrations
+       WHERE id = ? AND status_token_hash = ?`,
+    )
+    .get([applicationId, hashStatusToken(rawToken)]);
+  if (!row) return null;
+  return { ...row, status: row.status || 'pending' };
+}
+
 module.exports = {
   REGISTRATION_STATUSES,
   submitRegistration,
   listRegistrations,
   decideRegistration,
   applicantOf,
+  statusForApplicant,
 };

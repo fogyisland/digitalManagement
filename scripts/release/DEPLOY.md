@@ -264,21 +264,23 @@ sudo nginx -t && sudo systemctl reload nginx
 ## 8. 升级
 
 1. 备份数据库（**这是数据**），代码可以重来
-2. 在服务器上用随包提供的 `deploy.sh` 就地升级。它会先备份 `.env` 与 `storage/`，再只替换 `dist/`、`src/server/` 等应用文件，最后重装生产依赖：
+2. 在服务器上用随包提供的 `deploy.sh` 就地升级。它先备份 `.env` 与 `storage/`，在暂存目录解包并装好依赖，确认无误后才整体切换；切换中任何一步失败都会自动恢复上一版：
 
 ```bash
 # 开发机上：把 up/server 打包后上传
 cd up/server && tar czf /tmp/dam-server.tgz .
 scp /tmp/dam-server.tgz deploy@server:/tmp/
 
-# 服务器上：在应用目录内执行
+# 服务器上：先停服（切换时 dist/ 会短暂消失），再升级，最后启服
 cd /srv/dam/server
+sudo systemctl stop dam
 ./deploy.sh /tmp/dam-server.tgz
-sudo systemctl restart dam          # 或 ./start.sh
+sudo systemctl start dam            # 或 ./start.sh
 ```
 
 脚本默认把备份放到 `/backup/dam-<时间戳>/`，可用 `BACKUP_ROOT` 环境变量改位置。
-它**不会删除整个应用目录**，`.env` 与 `storage/` 原样保留；`dist/` 和 `node_modules/` 会被新包替换/重装。
+它**不会删除整个应用目录**，`.env` 与 `storage/` 原样保留，归档里的空 `storage/` 也会被排除；
+`dist/`、`src/`、`node_modules/` 等应用文件整体换新，失败时从应用目录内的 `.deploy-rollback-<时间戳>/` 还原。
 
 数据库的表和列由应用自己在启动时补齐（缺什么加什么），一般不需要手工迁移。只有从 `users.id` 还是字符串的旧版本升级，才需要备份后重建库。
 

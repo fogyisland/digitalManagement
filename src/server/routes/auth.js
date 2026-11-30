@@ -29,7 +29,7 @@ const { issueTokenPair, revokeToken, revokeUserSessions, isRevoked, bearerToken,
 const { resolveTenantFromUser, loadTenant, SUPERADMIN_ROLE } = require('../lib/tenant');
 const { toUser } = require('../lib/dto');
 const { asyncHandler } = require('../lib/http');
-const { submitRegistration } = require('../lib/tenant-registration');
+const { submitRegistration, statusForApplicant } = require('../lib/tenant-registration');
 const { notifyAdmins } = require('../lib/mailer');
 const {
   createLoginThrottle,
@@ -201,9 +201,26 @@ function createAuthRouter({ db }) {
       ok: true,
       status: 'pending',
       id: application.id,
+      // Shown once. Store it safely — it is the only way to check progress
+      // without waiting for the notification email.
+      status_token: application.status_token,
       message: '申请已提交，等待平台管理员审批',
       notification: mail.ok ? 'sent' : 'failed',
     });
+  }));
+
+  /**
+   * Applicant-facing progress check. The id alone is not enough: the private
+   * token handed out at submission must come with it. Wrong or missing tokens
+   * answer 404 so an id cannot be used to probe other people's applications.
+   */
+  router.post('/auth/tenant-registration/status', asyncHandler(async (req, res) => {
+    const body = req.body || {};
+    const application = await statusForApplicant(db, body.id, body.status_token);
+    if (!application) {
+      return res.status(404).json({ detail: '申请编号或查询凭证不正确' });
+    }
+    return res.json(application);
   }));
 
   // The platform door: one layer above every tenant.

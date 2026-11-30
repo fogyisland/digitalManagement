@@ -21,7 +21,6 @@ import {
   CloudUploadOutlined,
   CodeOutlined,
   DeploymentUnitOutlined,
-  MailOutlined,
   SafetyCertificateOutlined,
   VideoCameraOutlined,
 } from '@ant-design/icons';
@@ -114,7 +113,7 @@ export default function Landing(): JSX.Element {
           flexWrap: 'wrap',
           maxWidth: 1120,
           margin: '0 auto',
-          padding: `${tokens.space[4]} ${tokens.space[5]}`,
+          padding: `${tokens.space[4]}px ${tokens.space[5]}px`,
           borderBottom: `1px solid ${tokens.color.border}`,
         }}
       >
@@ -125,7 +124,7 @@ export default function Landing(): JSX.Element {
           </Text>
         </div>
         <div style={{ flex: 1 }} />
-        <nav style={{ display: 'flex', alignItems: 'center', gap: tokens.space[4], flexWrap: 'wrap' }}>
+        <nav aria-label="首页导航" style={{ display: 'flex', alignItems: 'center', gap: tokens.space[4], flexWrap: 'wrap' }}>
           <ThemeToggle />
           <a href="#features" style={{ color: tokens.color.textMuted, fontSize: tokens.fontSize.sm }}>
             产品能力
@@ -147,14 +146,14 @@ export default function Landing(): JSX.Element {
           position: 'relative',
           maxWidth: 1120,
           margin: '0 auto',
-          padding: `${tokens.space[6]} ${tokens.space[5]}`,
+          padding: `${tokens.space[6]}px ${tokens.space[5]}px`,
         }}
       >
-        <section style={{ textAlign: 'center', padding: `${tokens.space[6]} 0` }}>
+        <section style={{ textAlign: 'center', paddingBlock: tokens.space[6] }}>
           <Text
             style={{
               display: 'inline-block',
-              padding: `${tokens.space[1]} ${tokens.space[3]}`,
+              padding: `${tokens.space[1]}px ${tokens.space[3]}px`,
               borderRadius: tokens.radius.md,
               background: tokens.color.accentSoft,
               color: tokens.color.accent,
@@ -164,8 +163,8 @@ export default function Landing(): JSX.Element {
           >
             数字资产管理 · API 投递 · AI 接入
           </Text>
-          <Title level={1} style={{ margin: `${tokens.space[4]} 0 ${tokens.space[3]}`, fontSize: tokens.fontSize['3xl'] }}>
-            让图片与视频资产，成为可被系统调用的能力
+          <Title level={1} style={{ margin: `${tokens.space[4]}px 0 ${tokens.space[3]}px`, fontSize: tokens.fontSize['3xl'] }}>
+            管理团队的图片、视频与生成素材
           </Title>
           <Paragraph
             style={{
@@ -188,17 +187,10 @@ export default function Landing(): JSX.Element {
               marginTop: tokens.space[5],
             }}
           >
-            <Link to="/login">
-              <Button type="primary" size="large" icon={<ArrowRightOutlined />}>
-                进入系统
-              </Button>
-            </Link>
-            <Link to="/register">
-              <Button size="large">申请创建租户</Button>
-            </Link>
-            <Link to="/about">
-              <Button type="link">了解我们与商务合作</Button>
-            </Link>
+            <Button href="/login" type="primary" size="large" style={{ minHeight: 44 }} icon={<ArrowRightOutlined />}>
+              登录租户工作台
+            </Button>
+            <Button href="/register" size="large" style={{ minHeight: 44 }}>申请创建租户</Button>
           </div>
         </section>
 
@@ -210,7 +202,7 @@ export default function Landing(): JSX.Element {
           <div
             style={{
               display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
+               gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 260px), 1fr))',
               gap: tokens.space[4],
               marginTop: tokens.space[4],
             }}
@@ -220,7 +212,7 @@ export default function Landing(): JSX.Element {
                 <div style={{ color: tokens.color.accent, fontSize: tokens.fontSize.xl, marginBottom: tokens.space[2] }}>
                   {feature.icon}
                 </div>
-                <Title level={5} style={{ margin: `0 0 ${tokens.space[2]}`, color: tokens.color.text }}>
+                <Title level={5} style={{ margin: `0 0 ${tokens.space[2]}px`, color: tokens.color.text }}>
                   {feature.title}
                 </Title>
                 <Text style={muted()}>{feature.detail}</Text>
@@ -237,12 +229,12 @@ export default function Landing(): JSX.Element {
             </Title>
           </div>
           <Paragraph style={muted()}>
-            我们提供数字资产管理平台的部署、集成与定制服务。以下内容为默认模板，联系人与联系方式请替换为你的真实信息。
+            需要部署私有实例或接入现有系统时，可先查看项目介绍与接口文档。
           </Paragraph>
           <div
             style={{
               display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 240px), 1fr))',
               gap: tokens.space[3],
               marginTop: tokens.space[4],
             }}
@@ -276,11 +268,7 @@ export default function Landing(): JSX.Element {
               marginTop: tokens.space[4],
             }}
           >
-            <MailOutlined style={{ color: tokens.color.accent }} />
-            <Text style={muted()}>商务邮箱：【business@example.com】 · 电话：【待填写】 · 公司：【公司名称】</Text>
-            <Link to="/about">
-              <Button type="link">查看完整介绍</Button>
-            </Link>
+            <Link to="/about">查看项目介绍与文档</Link>
           </div>
         </section>
 
@@ -302,7 +290,7 @@ export default function Landing(): JSX.Element {
         style={{
           position: 'relative',
           borderTop: `1px solid ${tokens.color.border}`,
-          padding: `${tokens.space[4]} ${tokens.space[5]}`,
+          padding: `${tokens.space[4]}px ${tokens.space[5]}px`,
           textAlign: 'center',
           color: tokens.color.textMuted,
           fontSize: tokens.fontSize.sm,

@@ -143,6 +143,14 @@ export default function Library(): JSX.Element {
     setKeywordInput(appliedQ);
   }, [appliedQ]);
 
+  // A keyword can arrive from the global header while this page is already
+  // open on page N. The library's own search box resets the page, but a URL
+  // change that bypasses it must do the same — otherwise the new query is
+  // fetched at the old page and silently shows "page N of the new results".
+  useEffect(() => {
+    setPage(1);
+  }, [appliedQ]);
+
   const categoriesState = useApi<Category[] | CategoryNode[]>(
     '/categories',
   );
@@ -184,7 +192,7 @@ export default function Library(): JSX.Element {
   };
 
   const onOpen = (id: string) => {
-    navigate(`/library/${id}`);
+    navigate(`/app/library/${id}`);
   };
 
   const onDownload = async (asset: Asset) => {

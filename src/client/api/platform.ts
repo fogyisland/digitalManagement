@@ -9,6 +9,7 @@ import type {
   PlatformSettings,
   PlatformSettingsUpdate,
   PlatformStats,
+  SmtpTestResult,
   PlatformTrafficReport,
   TenantRegistration,
   TenantRegistrationListResponse,
@@ -147,4 +148,12 @@ export const platformApi = {
    */
   saveSettings: (change: PlatformSettingsUpdate) =>
     apiPut<PlatformSettings>('/platform/settings', change),
+
+  /**
+   * `POST /platform/settings/test-email` — send a message to one address using
+   * the saved SMTP settings, so an operator can verify them before any real
+   * tenant application arrives.
+   */
+  testEmail: (to: string) =>
+    apiPost<SmtpTestResult>('/platform/settings/test-email', { to }),
 }
