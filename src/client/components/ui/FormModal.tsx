@@ -22,6 +22,14 @@ export interface FormModalProps<T extends object> {
   okText?: string;
   cancelText?: string;
   width?: number;
+  /**
+   * Minimum height of the dialog body.
+   *
+   * A form with two or three short fields collapses into a wide, flat strip
+   * once it is given a desktop width. This keeps a multi-column dialog at a
+   * readable shape instead of letting the content decide.
+   */
+  bodyMinHeight?: number;
   children: ReactNode;
   /**
    * Called when the user presses OK but the form does not validate.
@@ -57,6 +65,7 @@ export default function FormModal<T extends object>({
   okText = '保存',
   cancelText = '取消',
   width = 480,
+  bodyMinHeight,
   children,
   onValidationError,
 }: FormModalProps<T>): JSX.Element {
@@ -101,7 +110,7 @@ export default function FormModal<T extends object>({
       cancelButtonProps={{ disabled: submitting }}
       maskClosable={!submitting}
     >
-      {children}
+      <div style={bodyMinHeight ? { minHeight: bodyMinHeight } : undefined}>{children}</div>
     </Modal>
   );
 }

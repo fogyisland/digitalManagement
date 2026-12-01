@@ -486,54 +486,93 @@ export default function Accounts(): JSX.Element {
         form={form}
         onCancel={() => setEditing(null)}
         onSubmit={submitEdit}
+        width={900}
+        bodyMinHeight={390}
       >
         <Form<EditValues> form={form} layout="vertical">
-          <Form.Item
-            name="role"
-            label="角色"
-            rules={[{ required: true, message: '请选择角色' }]}
-            extra="平台管理员属于平台，不属于任何租户；其它角色需要落在某个租户里"
-          >
-            <Select
-              options={Object.entries(ROLE_LABELS).map(([value, label]) => ({ value, label }))}
-            />
-          </Form.Item>
-          <Form.Item noStyle shouldUpdate={(prev, next) => prev.role !== next.role}>
-            {({ getFieldValue }) => {
-              const isPlatform = getFieldValue('role') === 'superadmin';
-              if (isPlatform) return null;
-              return (
-                <Form.Item
-                  name="tenant_id"
-                  label="所属租户"
-                  rules={[{ required: true, message: '请选择这个账号属于哪个租户' }]}
-                >
-                  <Select
-                    options={tenants.map((tenant) => ({
-                      value: tenant.id,
-                      label: tenant.name,
-                      disabled: tenant.status !== 'active',
-                    }))}
-                  />
-                </Form.Item>
-              );
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))',
+              gap: tokens.space[5],
+              alignItems: 'start',
             }}
-          </Form.Item>
-          <Form.Item name="status" label="状态" rules={[{ required: true }]}>
-            <Select
-              options={[
-                { value: 'active', label: '启用' },
-                { value: 'disabled', label: '停用' },
-              ]}
-            />
-          </Form.Item>
-          <Form.Item
-            name="expires_at"
-            label="账号过期时间"
-            extra="留空表示不过期；到期后该账号无法登录。"
           >
-            <DatePicker showTime style={{ width: '100%' }} placeholder="不过期" />
-          </Form.Item>
+          <section>
+            <Text style={{ fontWeight: tokens.fontWeight.semibold, color: tokens.color.text }}>
+              角色与归属
+            </Text>
+            <div style={{ height: tokens.space[3] }} />
+            <Form.Item
+              name="role"
+              label="角色"
+              rules={[{ required: true, message: '请选择角色' }]}
+              extra="平台管理员属于平台，不属于任何租户；其它角色需要落在某个租户里"
+            >
+              <Select
+                options={Object.entries(ROLE_LABELS).map(([value, label]) => ({ value, label }))}
+              />
+            </Form.Item>
+            <Form.Item noStyle shouldUpdate={(prev, next) => prev.role !== next.role}>
+              {({ getFieldValue }) => {
+                const isPlatform = getFieldValue('role') === 'superadmin';
+                if (isPlatform) return null;
+                return (
+                  <Form.Item
+                    name="tenant_id"
+                    label="所属租户"
+                    rules={[{ required: true, message: '请选择这个账号属于哪个租户' }]}
+                  >
+                    <Select
+                      options={tenants.map((tenant) => ({
+                        value: tenant.id,
+                        label: tenant.name,
+                        disabled: tenant.status !== 'active',
+                      }))}
+                    />
+                  </Form.Item>
+                );
+              }}
+            </Form.Item>
+          </section>
+          <section>
+            <Text style={{ fontWeight: tokens.fontWeight.semibold, color: tokens.color.text }}>
+              状态与限制
+            </Text>
+            <div style={{ height: tokens.space[3] }} />
+            <Form.Item name="status" label="状态" rules={[{ required: true }]}>
+              <Select
+                options={[
+                  { value: 'active', label: '启用' },
+                  { value: 'disabled', label: '停用' },
+                ]}
+              />
+            </Form.Item>
+            <Form.Item
+              name="expires_at"
+              label="账号过期时间"
+              extra="留空表示不过期；到期后该账号无法登录。"
+            >
+              <DatePicker showTime style={{ width: '100%' }} placeholder="不过期" />
+            </Form.Item>
+            {editing ? (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: tokens.space[2] }}>
+                <Text style={{ color: tokens.color.textMuted, fontSize: tokens.fontSize.sm }}>
+                  用户名：{editing.username}
+                </Text>
+                <Text style={{ color: tokens.color.textMuted, fontSize: tokens.fontSize.sm }}>
+                  邮箱：{editing.email || '未填写'}
+                </Text>
+                <Text style={{ color: tokens.color.textMuted, fontSize: tokens.fontSize.sm }}>
+                  创建时间：{formatDate(editing.created_at)}
+                </Text>
+                <Text style={{ color: tokens.color.textMuted, fontSize: tokens.fontSize.sm }}>
+                  最近登录：{editing.last_login_at ? formatDate(editing.last_login_at) : '从未'}
+                </Text>
+              </div>
+            ) : null}
+          </section>
+          </div>
           <Space>
             <Text style={{ color: tokens.color.textMuted, fontSize: tokens.fontSize.sm }}>
               改角色或改归属租户会结束这个账号当前的会话——令牌里带着它被签发时的角色。
@@ -549,52 +588,88 @@ export default function Accounts(): JSX.Element {
         onCancel={() => setCreating(false)}
         onSubmit={submitCreate}
         okText="创建"
-        width={520}
+        width={900}
+        bodyMinHeight={390}
       >
+        {/* Three columns, roughly 16:9: who the account is, what it may do,
+            and the two optional limits. */}
         <Form<CreateValues> form={createForm} layout="vertical">
-          <Form.Item name="username" label="用户名" rules={[{ required: true, max: 191 }]}>
-            <Input autoComplete="off" />
-          </Form.Item>
-          <Form.Item name="email" label="邮箱" rules={[{ type: 'email' }]}>
-            <Input autoComplete="off" />
-          </Form.Item>
-          <Form.Item name="display_name" label="显示名">
-            <Input autoComplete="off" />
-          </Form.Item>
-          <Form.Item name="role" label="角色" rules={[{ required: true }]}>
-            <Select
-              options={Object.entries(ROLE_LABELS).map(([value, label]) => ({ value, label }))}
-            />
-          </Form.Item>
-          <Form.Item noStyle shouldUpdate={(prev, next) => prev.role !== next.role}>
-            {({ getFieldValue }) => {
-              if (getFieldValue('role') === 'superadmin') return null;
-              return (
-                <Form.Item
-                  name="tenant_id"
-                  label="所属租户"
-                  rules={[{ required: true, message: '请选择这个账号属于哪个租户' }]}
-                >
-                  <Select
-                    options={tenants.map((tenant) => ({
-                      value: tenant.id,
-                      label: tenant.name,
-                      disabled: tenant.status !== 'active',
-                    }))}
-                  />
-                </Form.Item>
-              );
+          <Text style={{ color: tokens.color.textMuted, fontSize: tokens.fontSize.sm }}>
+            平台可以创建任意租户的账号，也可以创建不属于任何租户的平台管理员。
+          </Text>
+          <div style={{ height: tokens.space[4] }} />
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))',
+              gap: tokens.space[5],
+              alignItems: 'start',
             }}
-          </Form.Item>
-          <Form.Item name="password" label="初始密码" rules={[{ required: true, min: 8 }]}>
-            <Input.Password autoComplete="new-password" />
-          </Form.Item>
-          <Form.Item name="quota_gb" label="个人空间（GB）" extra="留空沿用租户默认。">
-            <Input type="number" min={0} step={0.5} />
-          </Form.Item>
-          <Form.Item name="expires_at" label="账号过期时间" extra="留空表示不过期。">
-            <DatePicker showTime style={{ width: '100%' }} placeholder="不过期" />
-          </Form.Item>
+          >
+            <section>
+              <Text style={{ fontWeight: tokens.fontWeight.semibold, color: tokens.color.text }}>
+                身份
+              </Text>
+              <div style={{ height: tokens.space[3] }} />
+              <Form.Item name="username" label="用户名" rules={[{ required: true, max: 191 }]}>
+                <Input autoComplete="off" placeholder="例如：acme-admin" />
+              </Form.Item>
+              <Form.Item name="email" label="邮箱" rules={[{ type: 'email' }]}>
+                <Input autoComplete="off" placeholder="name@example.com" />
+              </Form.Item>
+              <Form.Item name="display_name" label="显示名">
+                <Input autoComplete="off" />
+              </Form.Item>
+            </section>
+
+            <section>
+              <Text style={{ fontWeight: tokens.fontWeight.semibold, color: tokens.color.text }}>
+                角色与归属
+              </Text>
+              <div style={{ height: tokens.space[3] }} />
+              <Form.Item name="role" label="角色" rules={[{ required: true }]}>
+                <Select
+                  options={Object.entries(ROLE_LABELS).map(([value, label]) => ({ value, label }))}
+                />
+              </Form.Item>
+              <Form.Item noStyle shouldUpdate={(prev, next) => prev.role !== next.role}>
+                {({ getFieldValue }) => {
+                  if (getFieldValue('role') === 'superadmin') return null;
+                  return (
+                    <Form.Item
+                      name="tenant_id"
+                      label="所属租户"
+                      rules={[{ required: true, message: '请选择这个账号属于哪个租户' }]}
+                    >
+                      <Select
+                        options={tenants.map((tenant) => ({
+                          value: tenant.id,
+                          label: tenant.name,
+                          disabled: tenant.status !== 'active',
+                        }))}
+                      />
+                    </Form.Item>
+                  );
+                }}
+              </Form.Item>
+              <Form.Item name="password" label="初始密码" rules={[{ required: true, min: 8 }]}>
+                <Input.Password autoComplete="new-password" />
+              </Form.Item>
+            </section>
+
+            <section>
+              <Text style={{ fontWeight: tokens.fontWeight.semibold, color: tokens.color.text }}>
+                限制
+              </Text>
+              <div style={{ height: tokens.space[3] }} />
+              <Form.Item name="quota_gb" label="个人空间（GB）" extra="留空沿用租户默认。">
+                <Input type="number" min={0} step={0.5} />
+              </Form.Item>
+              <Form.Item name="expires_at" label="账号过期时间" extra="留空表示不过期。">
+                <DatePicker showTime style={{ width: '100%' }} placeholder="不过期" />
+              </Form.Item>
+            </section>
+          </div>
         </Form>
       </FormModal>
 
