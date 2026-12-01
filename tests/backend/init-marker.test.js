@@ -46,14 +46,23 @@ async function main() {
   const lostAdmin = await initStatus({ envFile: marked, db: emptyDb });
   assert.equal(lostAdmin.initialized, true);
 
-  // And the derived check still works for installations from before the
-  // marker existed: key + administrator row.
-  const legacy = envFileWith('JWT_SECRET=0123456789abcdef0123456789abcdef\n');
+  // A key and an administrator are *not* the answer. They both exist while
+  // the wizard is still running, which is exactly when the seed step must
+  // stay reachable.
+  const midSetup = envFileWith('JWT_SECRET=0123456789abcdef0123456789abcdef\n');
   const adminDb = {
     prepare: () => ({ get: async () => ({ c: 1 }) }),
   };
-  assert.equal(await isInitialized({ envFile: legacy, db: adminDb }), true);
-  assert.equal(await isInitialized({ envFile: legacy, db: emptyDb }), false);
+  assert.equal(await isInitialized({ envFile: midSetup, db: adminDb }), false);
+  assert.equal(await isInitialized({ envFile: midSetup, db: emptyDb }), false);
+  assert.equal(
+    (await initStatus({ envFile: midSetup, db: adminDb })).initialized,
+    false,
+    'an administrator created mid-wizard must not close the wizard',
+  );
+  // Finishing writes the marker; from then on it is done.
+  const finished = envFileWith('JWT_SECRET=0123456789abcdef0123456789abcdef\nINITIALIZED=true\n');
+  assert.equal(await isInitialized({ envFile: finished, db: adminDb }), true);
 
   console.log('init marker OK — INITIALIZED=true is the lock, and it outranks every derived check');
 }

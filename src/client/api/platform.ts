@@ -1,4 +1,4 @@
-import { apiGet, apiPost, apiPut } from './client'
+import { apiDelete, apiGet, apiPost, apiPut } from './client'
 import type {
   PlatformAccount,
   PlatformAccountListResponse,
@@ -62,8 +62,29 @@ export const platformApi = {
    * role needs a tenant to sit in. Changing either ends the account's
    * sessions: a token carries the role it was signed with.
    */
-  updateAccount: (id: string, change: { role?: string; tenant_id?: string; status?: string }) =>
-    apiPut<PlatformAccount>(`/platform/accounts/${id}`, change),
+  updateAccount: (
+    id: string,
+    change: { role?: string; tenant_id?: string; status?: string; expires_at?: string | null },
+  ) => apiPut<PlatformAccount>(`/platform/accounts/${id}`, change),
+
+  /** `POST /platform/accounts` — create an account, in any tenant or none. */
+  createAccount: (input: {
+    username: string
+    password: string
+    email?: string | null
+    display_name?: string | null
+    role?: string
+    tenant_id?: string
+    quota_bytes?: number | null
+    expires_at?: string | null
+  }) => apiPost<PlatformAccount>('/platform/accounts', input),
+
+  /** `POST /platform/accounts/:id/password` — reset a password (204). */
+  resetAccountPassword: (id: string, password: string) =>
+    apiPost<void>(`/platform/accounts/${id}/password`, { password }),
+
+  /** `DELETE /platform/accounts/:id` — erase an account and its credentials. */
+  deleteAccount: (id: string) => apiDelete<void>(`/platform/accounts/${id}`),
 
   /**
    * `GET /platform/audit` — what the platform layer did.

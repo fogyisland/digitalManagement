@@ -253,11 +253,16 @@ function authRequired(db) {
       // token that outlived a move to another tenant stops working.
       const user = await db
         .prepare(
-          'SELECT id, username, role, is_active, tenant_id FROM users WHERE id = ? AND tenant_id = ?',
+          'SELECT id, username, role, is_active, tenant_id, expires_at FROM users WHERE id = ? AND tenant_id = ?',
         )
         .get(payload.sub, payload.tid);
       if (!user) return res.status(401).json({ detail: 'User not found' });
       if (!user.is_active) return res.status(403).json({ detail: 'User is disabled' });
+      // An account past its expiry stops at every door, not only at sign-in:
+      // a token issued before the expiry would otherwise outlive it.
+      if (user.expires_at && new Date(user.expires_at) <= new Date()) {
+        return res.status(403).json({ detail: 'User has expired' });
+      }
       if (await isRevoked(db, payload.jti)) {
         return res.status(401).json({ detail: 'Token revoked' });
       }
@@ -397,10 +402,13 @@ function apiKeyRequired(db, requiredScope) {
       if (key.user_id) {
         // tenant-lint: allow the key's owner is checked inside the key's tenant
         const owner = await db
-          .prepare('SELECT id, is_active FROM users WHERE id = ? AND tenant_id = ?')
+          .prepare('SELECT id, is_active, expires_at FROM users WHERE id = ? AND tenant_id = ?')
           .get(key.user_id, key.tenant_id);
         if (!owner || !owner.is_active) {
           return res.status(401).json({ detail: 'The account behind this API key is no longer active' });
+        }
+        if (owner.expires_at && new Date(owner.expires_at) <= new Date()) {
+          return res.status(401).json({ detail: 'The account behind this API key has expired' });
         }
       }
       const expiresAt = parseDateTime(key.expires_at);

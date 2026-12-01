@@ -167,7 +167,10 @@ export const OTHERLY_GATED_WRITE_ROUTES = [
   { method: 'POST', path: '/tenants', gate: 'superadminRequired' },
   { method: 'PUT', path: '/tenants/:id', gate: 'superadminRequired' },
   { method: 'DELETE', path: '/tenants/:id', gate: 'superadminRequired' },
+  { method: 'POST', path: '/platform/accounts', gate: 'superadminRequired' },
   { method: 'PUT', path: '/platform/accounts/:id', gate: 'superadminRequired' },
+  { method: 'DELETE', path: '/platform/accounts/:id', gate: 'superadminRequired' },
+  { method: 'POST', path: '/platform/accounts/:id/password', gate: 'superadminRequired' },
   { method: 'PUT', path: '/platform/settings', gate: 'superadminRequired' },
   // Sends a test message; it carries no state change beyond the mail itself.
   { method: 'POST', path: '/platform/settings/test-email', gate: 'superadminRequired' },

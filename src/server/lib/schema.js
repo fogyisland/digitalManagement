@@ -130,6 +130,7 @@ const BASE_SCHEMA_SQL = [
   display_name VARCHAR(191),
   last_login_at DATETIME,
   quota_bytes BIGINT,
+  expires_at DATETIME,
   created_at ${TIMESTAMP},
   UNIQUE KEY ${tenantUniqueKeyName('users', 'username')} (tenant_id, username)
 ) ENGINE=InnoDB ${CHARSET}`,

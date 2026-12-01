@@ -46,6 +46,11 @@ const {
   writeAudit,
   listAudit,
 } = require('../lib/platform');
+const {
+  createPlatformAccount,
+  resetPlatformPassword,
+  deletePlatformAccount,
+} = require('../lib/platform-accounts');
 
 /**
  * @param {{db: object}} deps
@@ -76,6 +81,72 @@ function createPlatformRouter({ db }) {
         offset: req.query.offset,
       });
       return res.json(result);
+    }),
+  );
+
+  // Create an account from the platform layer. It can belong to any tenant, or
+  // to none (`superadmin`); the tenant administrator's own page cannot make a
+  // platform administrator, so this is the only door that can.
+  router.post(
+    '/platform/accounts',
+    superadminRequired(db),
+    asyncHandler(async (req, res) => {
+      const created = await createPlatformAccount(db, req.body || {});
+      await writeAudit(db, {
+        action: 'platform.account.created',
+        resourceType: 'user',
+        resourceId: created.id,
+        details: { username: created.username, role: created.role, tenant_id: created.tenant_id },
+        userId: req.user.id,
+        ip: req.ip,
+      });
+      return res.status(201).json(created);
+    }),
+  );
+
+  // Reset an account's password. Every session it had ends here: a password
+  // reset the account does not notice is a password reset that did nothing.
+  router.post(
+    '/platform/accounts/:id/password',
+    superadminRequired(db),
+    asyncHandler(async (req, res) => {
+      const password = (req.body || {}).password;
+      await resetPlatformPassword(db, req.params.id, password);
+      await revokeUserSessions(db, req.params.id);
+      await writeAudit(db, {
+        action: 'platform.account.password_reset',
+        resourceType: 'user',
+        resourceId: String(req.params.id),
+        details: {},
+        userId: req.user.id,
+        ip: req.ip,
+      });
+      return res.status(204).end();
+    }),
+  );
+
+  // Erase an account. The last platform administrator is refused by the lib.
+  router.delete(
+    '/platform/accounts/:id',
+    superadminRequired(db),
+    asyncHandler(async (req, res) => {
+      // tenant-lint: allow the platform layer reaches accounts of every tenant
+      const row = await db
+        .prepare('SELECT id, tenant_id, username FROM users WHERE id = ?')
+        .get(String(req.params.id));
+      if (!row) return res.status(404).json({ detail: 'Not found' });
+      await deletePlatformAccount(db, req.params.id);
+      await revokePersonalCredentials(db, row.tenant_id, row.id);
+      await revokeUserSessions(db, row.id);
+      await writeAudit(db, {
+        action: 'platform.account.deleted',
+        resourceType: 'user',
+        resourceId: String(row.id),
+        details: { username: row.username, tenant_id: row.tenant_id },
+        userId: req.user.id,
+        ip: req.ip,
+      });
+      return res.status(204).end();
     }),
   );
 

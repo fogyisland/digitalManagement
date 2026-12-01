@@ -96,7 +96,7 @@ async function listAccounts(db, options = {}) {
   const rows = await db
     .prepare(
       `SELECT id, username, email, display_name, role, is_active, tenant_id,
-              last_login_at, created_at
+              quota_bytes, expires_at, last_login_at, created_at
          FROM users
         WHERE (? = '' OR username LIKE ? OR email LIKE ? OR display_name LIKE ?)
           AND (? = '' OR role = ?)
@@ -146,6 +146,10 @@ async function listAccounts(db, options = {}) {
       role: row.role,
       status: row.is_active ? 'active' : 'disabled',
       tenant_id: row.tenant_id,
+      // The person's own storage allowance and the optional expiry of the
+      // account itself; both are visible to the platform administrator.
+      quota_bytes: row.quota_bytes ?? null,
+      expires_at: row.expires_at ?? null,
       last_login_at: row.last_login_at,
       created_at: row.created_at,
     })),
@@ -238,9 +242,27 @@ async function updateAccount(db, userId, change = {}) {
     }
   }
 
+  // An optional account expiry. An empty value clears it; a value in the past
+  // is refused, because an account that is born expired is a typo.
+  let expiresAt = row.expires_at ?? null;
+  if (change.expires_at !== undefined) {
+    if (change.expires_at === null || change.expires_at === '') {
+      expiresAt = null;
+    } else {
+      const parsed = new Date(String(change.expires_at));
+      if (Number.isNaN(parsed.getTime())) {
+        throw Object.assign(new Error('expires_at must be a valid date'), {
+          status: 400,
+          code: 'BAD_EXPIRY',
+        });
+      }
+      expiresAt = parsed.toISOString().slice(0, 19).replace('T', ' ');
+    }
+  }
+
   await db
-    .prepare('UPDATE users SET role = ?, tenant_id = ?, is_active = ? WHERE id = ?')
-    .run(role, tenantId, isActive, row.id);
+    .prepare('UPDATE users SET role = ?, tenant_id = ?, is_active = ?, expires_at = ? WHERE id = ?')
+    .run(role, tenantId, isActive, expiresAt, row.id);
 
   return {
     id: row.id,
@@ -251,6 +273,8 @@ async function updateAccount(db, userId, change = {}) {
     status: isActive ? 'active' : 'disabled',
     tenant_id: tenantId,
     tenant_name: tenantName,
+    quota_bytes: row.quota_bytes ?? null,
+    expires_at: expiresAt,
     last_login_at: row.last_login_at,
     created_at: row.created_at,
   };

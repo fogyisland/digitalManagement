@@ -31,6 +31,7 @@ const USERS_COLUMN_DEFS = [
   'display_name VARCHAR(191)',
   'last_login_at DATETIME',
   'quota_bytes BIGINT',
+  'expires_at DATETIME',
 ];
 
 const TAGS_COLUMN_DEFS = ['description TEXT'];

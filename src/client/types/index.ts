@@ -378,6 +378,10 @@ export interface PlatformAccount {
   tenant_id: string
   /** 租户的名字；平台超管是 `null`。改动账号时后端才会带上。 */
   tenant_name?: string | null
+  /** 个人空间配额（字节）；null 表示沿用租户默认。 */
+  quota_bytes?: number | null
+  /** 账号过期时间；null 表示不过期。 */
+  expires_at?: string | null
   last_login_at: string | null
   created_at: string
 }

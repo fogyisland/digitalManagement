@@ -1,6 +1,26 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { App, Button, Form, Input, Select, Space, Table, Typography } from 'antd';
-import { EditOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons';
+import {
+  App,
+  Button,
+  DatePicker,
+  Form,
+  Input,
+  Modal,
+  Popconfirm,
+  Select,
+  Space,
+  Table,
+  Typography,
+} from 'antd';
+import {
+  DeleteOutlined,
+  EditOutlined,
+  KeyOutlined,
+  PlusOutlined,
+  ReloadOutlined,
+  SearchOutlined,
+} from '@ant-design/icons';
+import dayjs from 'dayjs';
 import { platformApi } from '@/api/platform';
 import { tenantsApi } from '@/api/tenants';
 import { FormModal, PageHeader, Panel, Pill, StateBlock } from '@/components/ui';
@@ -24,7 +44,26 @@ interface EditValues {
   role: string;
   tenant_id: string;
   status: 'active' | 'disabled';
+  expires_at?: dayjs.Dayjs | null;
 }
+
+interface CreateValues {
+  username: string;
+  password: string;
+  email?: string;
+  display_name?: string;
+  role: string;
+  tenant_id?: string;
+  quota_gb?: number | null;
+  expires_at?: dayjs.Dayjs | null;
+}
+
+interface PasswordValues {
+  password: string;
+  confirm: string;
+}
+
+const GB = 1024 * 1024 * 1024;
 
 /**
  * The platform's account directory.
@@ -61,6 +100,11 @@ export default function Accounts(): JSX.Element {
 
   const [editing, setEditing] = useState<PlatformAccount | null>(null);
   const [form] = Form.useForm<EditValues>();
+  const [creating, setCreating] = useState(false);
+  const [createForm] = Form.useForm<CreateValues>();
+  const [resetting, setResetting] = useState<PlatformAccount | null>(null);
+  const [passwordForm] = Form.useForm<PasswordValues>();
+  const [busy, setBusy] = useState(false);
 
   const load = useCallback(async (): Promise<void> => {
     setLoading(true);
@@ -129,12 +173,23 @@ export default function Accounts(): JSX.Element {
       role: account.role,
       tenant_id: account.tenant_id === '*' ? undefined : account.tenant_id,
       status: account.status,
+      expires_at: account.expires_at ? dayjs(account.expires_at) : null,
     });
   };
 
   const submitEdit = async (values: EditValues): Promise<void> => {
     if (!editing) return;
-    const changed: { role?: string; tenant_id?: string; status?: string } = { status: values.status };
+    const changed: {
+      role?: string;
+      tenant_id?: string;
+      status?: string;
+      expires_at?: string | null;
+    } = {
+      status: values.status,
+      // Always sent: `null` clears the expiry, which is how an operator
+      // removes one. Omitting it would make "no expiry" impossible to set.
+      expires_at: values.expires_at ? values.expires_at.toISOString() : null,
+    };
     if (values.role !== editing.role) changed.role = values.role;
     if (values.role !== 'superadmin' && values.tenant_id !== editing.tenant_id) {
       changed.tenant_id = values.tenant_id;
@@ -150,15 +205,86 @@ export default function Accounts(): JSX.Element {
     await load();
   };
 
+  const submitCreate = async (values: CreateValues): Promise<void> => {
+    setBusy(true);
+    try {
+      await platformApi.createAccount({
+        username: values.username.trim(),
+        password: values.password,
+        email: values.email?.trim() || null,
+        display_name: values.display_name?.trim() || null,
+        role: values.role,
+        tenant_id: values.role === 'superadmin' ? undefined : values.tenant_id,
+        quota_bytes:
+          values.quota_gb === null || values.quota_gb === undefined
+            ? null
+            : Math.round(values.quota_gb * GB),
+        expires_at: values.expires_at ? values.expires_at.toISOString() : null,
+      });
+    } catch (e: unknown) {
+      message.error(describeError(e, '创建账号失败'));
+      return;
+    } finally {
+      setBusy(false);
+    }
+    message.success(`已创建 ${values.username}`);
+    setCreating(false);
+    createForm.resetFields();
+    await load();
+  };
+
+  const submitPassword = async (values: PasswordValues): Promise<void> => {
+    if (!resetting) return;
+    setBusy(true);
+    try {
+      await platformApi.resetAccountPassword(resetting.id, values.password);
+    } catch (e: unknown) {
+      message.error(describeError(e, '重置密码失败'));
+      return;
+    } finally {
+      setBusy(false);
+    }
+    message.success(`已重置 ${resetting.username} 的密码`);
+    setResetting(null);
+    passwordForm.resetFields();
+  };
+
+  const removeAccount = async (account: PlatformAccount): Promise<void> => {
+    setBusy(true);
+    try {
+      await platformApi.deleteAccount(account.id);
+    } catch (e: unknown) {
+      message.error(describeError(e, '删除账号失败'));
+      return;
+    } finally {
+      setBusy(false);
+    }
+    message.success(`已删除 ${account.username}`);
+    await load();
+  };
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: tokens.space[5] }}>
       <PageHeader
         title="账号"
         subtitle={`全平台 ${total} 个账号 · 平台管理员在这一层授予，它属于平台，不属于某个租户`}
         extra={
-          <Button icon={<ReloadOutlined />} onClick={() => void load()} loading={loading}>
-            刷新
-          </Button>
+          <Space>
+            <Button icon={<ReloadOutlined />} onClick={() => void load()} loading={loading}>
+              刷新
+            </Button>
+            <Button
+              type="primary"
+              icon={<PlusOutlined />}
+              onClick={() => {
+                createForm.resetFields();
+                createForm.setFieldsValue({ role: 'viewer' });
+                setCreating(true);
+              }}
+            >
+              新建账号
+            </Button>
+          </Space>
         }
       />
 
@@ -306,13 +432,47 @@ export default function Accounts(): JSX.Element {
                 ),
               },
               {
+                title: '过期',
+                dataIndex: 'expires_at',
+                width: 140,
+                render: (value: string | null) => (
+                  <Text style={{ color: tokens.color.textMuted, fontSize: tokens.fontSize.sm }}>
+                    {value ? formatDate(value) : '不过期'}
+                  </Text>
+                ),
+              },
+              {
                 title: '操作',
                 key: 'actions',
-                width: 90,
+                width: 260,
                 render: (_value, row) => (
-                  <Button size="small" icon={<EditOutlined />} onClick={() => openEdit(row)}>
-                    编辑
-                  </Button>
+                  <Space size={4} wrap>
+                    <Button size="small" icon={<EditOutlined />} onClick={() => openEdit(row)}>
+                      编辑
+                    </Button>
+                    <Button
+                      size="small"
+                      icon={<KeyOutlined />}
+                      onClick={() => {
+                        passwordForm.resetFields();
+                        setResetting(row);
+                      }}
+                    >
+                      改密
+                    </Button>
+                    <Popconfirm
+                      title={`删除账号 ${row.username}？`}
+                      description="账号、会话和个人凭证都会被移除，不能恢复。"
+                      okText="删除"
+                      cancelText="取消"
+                      okButtonProps={{ danger: true }}
+                      onConfirm={() => void removeAccount(row)}
+                    >
+                      <Button size="small" danger icon={<DeleteOutlined />} loading={busy}>
+                        删除
+                      </Button>
+                    </Popconfirm>
+                  </Space>
                 ),
               },
             ]}
@@ -367,6 +527,13 @@ export default function Accounts(): JSX.Element {
               ]}
             />
           </Form.Item>
+          <Form.Item
+            name="expires_at"
+            label="账号过期时间"
+            extra="留空表示不过期；到期后该账号无法登录。"
+          >
+            <DatePicker showTime style={{ width: '100%' }} placeholder="不过期" />
+          </Form.Item>
           <Space>
             <Text style={{ color: tokens.color.textMuted, fontSize: tokens.fontSize.sm }}>
               改角色或改归属租户会结束这个账号当前的会话——令牌里带着它被签发时的角色。
@@ -374,6 +541,98 @@ export default function Accounts(): JSX.Element {
           </Space>
         </Form>
       </FormModal>
+
+      <FormModal<CreateValues>
+        open={creating}
+        title="新建账号"
+        form={createForm}
+        onCancel={() => setCreating(false)}
+        onSubmit={submitCreate}
+        okText="创建"
+        width={520}
+      >
+        <Form<CreateValues> form={createForm} layout="vertical">
+          <Form.Item name="username" label="用户名" rules={[{ required: true, max: 191 }]}>
+            <Input autoComplete="off" />
+          </Form.Item>
+          <Form.Item name="email" label="邮箱" rules={[{ type: 'email' }]}>
+            <Input autoComplete="off" />
+          </Form.Item>
+          <Form.Item name="display_name" label="显示名">
+            <Input autoComplete="off" />
+          </Form.Item>
+          <Form.Item name="role" label="角色" rules={[{ required: true }]}>
+            <Select
+              options={Object.entries(ROLE_LABELS).map(([value, label]) => ({ value, label }))}
+            />
+          </Form.Item>
+          <Form.Item noStyle shouldUpdate={(prev, next) => prev.role !== next.role}>
+            {({ getFieldValue }) => {
+              if (getFieldValue('role') === 'superadmin') return null;
+              return (
+                <Form.Item
+                  name="tenant_id"
+                  label="所属租户"
+                  rules={[{ required: true, message: '请选择这个账号属于哪个租户' }]}
+                >
+                  <Select
+                    options={tenants.map((tenant) => ({
+                      value: tenant.id,
+                      label: tenant.name,
+                      disabled: tenant.status !== 'active',
+                    }))}
+                  />
+                </Form.Item>
+              );
+            }}
+          </Form.Item>
+          <Form.Item name="password" label="初始密码" rules={[{ required: true, min: 8 }]}>
+            <Input.Password autoComplete="new-password" />
+          </Form.Item>
+          <Form.Item name="quota_gb" label="个人空间（GB）" extra="留空沿用租户默认。">
+            <Input type="number" min={0} step={0.5} />
+          </Form.Item>
+          <Form.Item name="expires_at" label="账号过期时间" extra="留空表示不过期。">
+            <DatePicker showTime style={{ width: '100%' }} placeholder="不过期" />
+          </Form.Item>
+        </Form>
+      </FormModal>
+
+      <Modal
+        open={resetting !== null}
+        title={resetting ? `重置密码 · ${resetting.username}` : '重置密码'}
+        confirmLoading={busy}
+        okText="重置"
+        cancelText="取消"
+        onCancel={() => setResetting(null)}
+        onOk={() => passwordForm.submit()}
+      >
+        <Form<PasswordValues>
+          form={passwordForm}
+          layout="vertical"
+          onFinish={(values) => void submitPassword(values)}
+        >
+          <Form.Item name="password" label="新密码" rules={[{ required: true, min: 8 }]}>
+            <Input.Password autoComplete="new-password" />
+          </Form.Item>
+          <Form.Item
+            name="confirm"
+            label="确认新密码"
+            dependencies={['password']}
+            rules={[
+              { required: true },
+              ({ getFieldValue }) => ({
+                validator(_, value: string | undefined) {
+                  if (!value || getFieldValue('password') === value) return Promise.resolve();
+                  return Promise.reject(new Error('两次密码不一致'));
+                },
+              }),
+            ]}
+          >
+            <Input.Password autoComplete="new-password" />
+          </Form.Item>
+        </Form>
+      </Modal>
     </div>
   );
 }

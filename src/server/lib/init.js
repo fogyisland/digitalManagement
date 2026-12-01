@@ -188,29 +188,20 @@ function effectiveSecret(envFile) {
 /**
  * Is this installation set up?
  *
- * The spec's two conditions, both required: the instance carries a non-empty
- * signing key, **and** the database already has a tenant. Either one alone is
- * a half-finished wizard, and the wizard has to be resumable from that state.
+ * Only the marker the wizard writes counts. "A signing key exists" and "an
+ * administrator exists" are both true *during* setup, so using them as the
+ * answer closed the door on the operator's own third step.
  *
- * The database is allowed to be unreachable here: an installation whose
- * database is not set up yet is by definition not initialized, and this is
- * called on the wizard's first page.
+ * An installation created by an older release has no marker, so this returns
+ * false for it and the wizard opens once more: its steps are idempotent, and
+ * finishing it writes the marker. That is the safe direction — reopening a
+ * setup the operator can finish beats closing a setup somebody still needs.
  *
  * @param {{envFile: string, db?: object}} input
  * @returns {Promise<boolean>}
  */
-async function isInitialized({ envFile, db }) {
-  if (initializedMarker(envFile)) return true;
-  if (effectiveSecret(envFile).length === 0) return false;
-  if (!db) return false;
-  try {
-    const row = await db.prepare('SELECT COUNT(*) AS c FROM tenants').get();
-    return Number(row.c) > 0;
-  } catch (error) {
-    // No `tenants` table yet — the schema has not been created. That is a
-    // "no", not a failure of the check.
-    return false;
-  }
+async function isInitialized({ envFile }) {
+  return initializedMarker(envFile);
 }
 
 /**
@@ -336,24 +327,17 @@ async function initStatus({ envFile, db }) {
   }
 
   return {
-    // An instance is finished when it has a signing key **and a platform
-    // administrator**. The administrator used to be the last thing missing:
-    // the seed created one whenever the tenant had no users, so a tenant
-    // implied an administrator.
+    // **Only the marker finishes setup.** A signing key and an administrator
+    // are created *by* the wizard's earlier steps; treating either as "done"
+    // closed the door on the operator's own third step — the administrator was
+    // created, the status flipped to initialized, and the seed step answered
+    // 404 before it could write the configuration. The marker is written by
+    // that last step, so "finished" means the wizard said so.
     //
-    // The seed does not create accounts any more — the wizard does, with the
-    // password the operator chooses. So an instance can have a database and
-    // a signing key and no way in. That is a locked door: the wizard's
-    // administrator step is the only way out of it, so the wizard has to
-    // stay open until it has been used.
-    //
-    // A **tenant** is not part of the gate. The wizard's administrator is a
-    // platform administrator — a superadmin on the wildcard tenant — and it
-    // needs no tenant to exist. The first tenant is created from the
-    // platform console afterwards.
-    // The explicit marker wins; without it, the two conditions still have to
-    // hold, so an installation set up by an older release stays locked.
-    initialized: initializedMarker(envFile) || (hasSecret && hasPlatformAdmin),
+    // `steps` stays as it is: it is how the wizard resumes in the middle, and
+    // a tenant is deliberately not part of it (the platform administrator
+    // needs none, and the first tenant is created afterwards).
+    initialized: initializedMarker(envFile),
     steps: {
       database: hasDatabase,
       admin: hasPlatformAdmin,

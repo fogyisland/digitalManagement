@@ -86,9 +86,13 @@ async function matchCredential(db, username, password) {
   // tenant-lint: allow the tenant is what this query establishes
   const candidates = await db
     .prepare(
-      'SELECT id, tenant_id, username, password_hash, role, is_active, display_name, ' +
+      'SELECT id, tenant_id, username, password_hash, role, is_active, expires_at, display_name, ' +
         'email, last_login_at, created_at ' +
-        'FROM users WHERE username = ? AND is_active = 1 ORDER BY created_at ASC',
+        // An expired account is not a candidate: it must not even be offered
+        // as a match, so the answer is the same "invalid credentials" a wrong
+        // password gets.
+        'FROM users WHERE username = ? AND is_active = 1 ' +
+        'AND (expires_at IS NULL OR expires_at > NOW()) ORDER BY created_at ASC',
     )
     .all(String(username));
 

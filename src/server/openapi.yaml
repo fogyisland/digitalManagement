@@ -1761,6 +1761,31 @@ paths:
                   ok: { type: boolean }
                   reason: { type: string }
 
+  /api/v1/platform/accounts/{id}/password:
+    post:
+      tags: [平台层]
+      summary: 重置账号密码
+      description: 平台层替账号重设密码；该账号现有会话随之结束。
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password]
+              properties:
+                password: { type: string, format: password, minLength: 8 }
+      responses:
+        '204':
+          description: 已重置
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
   /api/v1/workflows:
     get:
       tags: [集成]
@@ -2167,8 +2192,53 @@ paths:
                   total: { type: integer }
         '403':
           $ref: '#/components/responses/Forbidden'
+    post:
+      tags: [平台层]
+      summary: 在平台层新建账号
+      description: |
+        平台层可以创建属于任意租户的账号，也可以创建不属于任何租户的平台管理员。
+        租户管理员的用户页创建不出平台管理员，这里是唯一的入口。
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username: { type: string, maxLength: 191 }
+                password: { type: string, format: password, minLength: 8 }
+                email: { type: string, format: email, nullable: true }
+                display_name: { type: string, nullable: true }
+                role: { type: string, enum: [superadmin, admin, editor, viewer] }
+                tenant_id: { type: string, description: 非平台管理员必填 }
+                quota_bytes: { type: integer, nullable: true }
+                expires_at: { type: string, nullable: true, description: 账号过期时间 }
+      responses:
+        '201':
+          description: 已创建
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PlatformAccount' }
+        '400':
+          $ref: '#/components/responses/BadRequest'
 
   /api/v1/platform/accounts/{id}:
+    delete:
+      tags: [平台层]
+      summary: 删除账号
+      description: 最后一个平台管理员不能被删除；删除会撤销该账号的凭证并结束会话。
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '204':
+          description: 已删除
+        '400':
+          description: 这是最后一个平台管理员
+        '404':
+          $ref: '#/components/responses/NotFound'
     put:
       tags: [平台层]
       summary: 改账号的角色或归属
@@ -2190,6 +2260,7 @@ paths:
                 role: { type: string, enum: [superadmin, admin, editor, viewer] }
                 tenant_id: { type: string }
                 status: { type: string, enum: [active, disabled] }
+                expires_at: { type: string, nullable: true, description: 账号过期时间；传空清除 }
       responses:
         '200':
           description: 改好了
