@@ -621,68 +621,95 @@ export default function Tenants(): JSX.Element {
         onCancel={() => setCreateOpen(false)}
         onSubmit={onCreate}
         okText="创建"
-        width={480}
+        width={920}
       >
+        {/*
+          A wide two-column dialog: the tenant on the left, the administrator
+          it is opened for on the right. Nine stacked fields in a 480px column
+          made every field look equally important; the split shows the two
+          things being created in one action.
+        */}
         <Form<CreateTenantValues> form={createForm} layout="vertical">
-          <Form.Item name="name" label="名称" rules={[{ required: true, max: 191 }]}>
-            <Input placeholder="例如：Acme Corp" />
-          </Form.Item>
-          <Form.Item
-            name="slug"
-            label="slug"
-            extra="请求头 X-Tenant 可以用 id、slug 或名称来指认租户；slug 只能是字母、数字、点和横线。"
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))',
+              gap: tokens.space[4],
+              alignItems: 'start',
+            }}
           >
-            <Input placeholder="留空则由名称生成" />
-          </Form.Item>
-          <Form.Item
-            name="id"
-            label="id"
-            extra="留空则跟随 slug。id 必须能在 HTTP 头里传输，所以只能用 ASCII 字母、数字、点、横线和下划线。"
-          >
-            <Input placeholder="留空则自动生成" />
-          </Form.Item>
-          <Form.Item
-            name="quota_gb"
-            label="租户总空间（GB）"
-            extra="留空由服务端使用默认值；填 0 表示不限。"
-          >
-            <InputNumber min={0} step={1} style={{ width: '100%' }} placeholder="默认 1 GB" />
-          </Form.Item>
-          <Form.Item
-            name="default_user_quota_gb"
-            label="成员默认空间（GB）"
-            extra="租户管理员可再为单个成员调整。"
-          >
-            <InputNumber min={0} step={0.5} style={{ width: '100%' }} placeholder="默认 0.25 GB" />
-          </Form.Item>
-
-          <Form.Item
-            name="admin_username"
-            label="租户管理员用户名"
-            rules={[{ required: true, message: '请填写租户管理员用户名' }]}
-            extra="这个账号就是租户的超级管理员；留空则不创建管理员。"
-          >
-            <Input placeholder="例如：acme-admin" autoComplete="off" />
-          </Form.Item>
-          <Form.Item
-            name="admin_email"
-            label="租户管理员邮箱"
-            rules={[{ type: 'email', message: '邮箱格式不正确' }]}
-            extra="填写后，账号与初始密码会通过邮件发送给该管理员。"
-          >
-            <Input placeholder="admin@acme.com" autoComplete="off" />
-          </Form.Item>
-          <Form.Item
-            label="初始密码"
-            extra="留空则由服务端随机生成，并随邮件发送；密码只显示一次。"
-          >
-            <Space.Compact style={{ width: '100%' }}>
-              <Form.Item name="admin_password" noStyle>
-                <Input placeholder="留空则自动生成" autoComplete="new-password" />
+            <section>
+              <Text style={{ fontWeight: tokens.fontWeight.semibold, color: tokens.color.text }}>
+                租户
+              </Text>
+              <div style={{ height: tokens.space[3] }} />
+              <Form.Item name="name" label="名称" rules={[{ required: true, max: 191 }]}>
+                <Input placeholder="例如：Acme Corp" />
               </Form.Item>
-              <Button onClick={generatePassword}>随机生成</Button>
-            </Space.Compact>
-          </Form.Item>
+              <Form.Item
+                name="slug"
+                label="slug"
+                extra="请求头 X-Tenant 可以用 id、slug 或名称来指认租户；slug 只能是字母、数字、点和横线。"
+              >
+                <Input placeholder="留空则由名称生成" />
+              </Form.Item>
+              <Form.Item
+                name="id"
+                label="id"
+                extra="留空则跟随 slug。id 必须能在 HTTP 头里传输，只能用 ASCII 字母、数字、点、横线和下划线。"
+              >
+                <Input placeholder="留空则自动生成" />
+              </Form.Item>
+              <Form.Item
+                name="quota_gb"
+                label="租户总空间（GB）"
+                extra="留空由服务端使用默认值；填 0 表示不限。"
+              >
+                <InputNumber min={0} step={1} style={{ width: '100%' }} placeholder="默认 1 GB" />
+              </Form.Item>
+              <Form.Item
+                name="default_user_quota_gb"
+                label="成员默认空间（GB）"
+                extra="租户管理员可再为单个成员调整。"
+              >
+                <InputNumber min={0} step={0.5} style={{ width: '100%' }} placeholder="默认 0.25 GB" />
+              </Form.Item>
+            </section>
+
+            <section>
+              <Text style={{ fontWeight: tokens.fontWeight.semibold, color: tokens.color.text }}>
+                租户管理员
+              </Text>
+              <div style={{ height: tokens.space[3] }} />
+              <Form.Item
+                name="admin_username"
+                label="用户名"
+                rules={[{ required: true, message: '请填写租户管理员用户名' }]}
+                extra="这个账号就是该租户的管理员。"
+              >
+                <Input placeholder="例如：acme-admin" autoComplete="off" />
+              </Form.Item>
+              <Form.Item
+                name="admin_email"
+                label="邮箱"
+                rules={[{ type: 'email', message: '邮箱格式不正确' }]}
+                extra="填写后，账号与初始密码会通过邮件发送给该管理员。"
+              >
+                <Input placeholder="admin@acme.com" autoComplete="off" />
+              </Form.Item>
+              <Form.Item
+                label="初始密码"
+                extra="留空则由服务端随机生成，并随邮件发送；密码只显示一次。"
+              >
+                <Space.Compact style={{ width: '100%' }}>
+                  <Form.Item name="admin_password" noStyle>
+                    <Input placeholder="留空则自动生成" autoComplete="new-password" />
+                  </Form.Item>
+                  <Button onClick={generatePassword}>随机生成</Button>
+                </Space.Compact>
+              </Form.Item>
+            </section>
+          </div>
         </Form>
       </FormModal>
 
