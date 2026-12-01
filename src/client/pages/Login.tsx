@@ -91,6 +91,29 @@ export default function Login(): JSX.Element {
     [directory],
   );
 
+  /**
+   * The tenant directory is not a menu.
+   *
+   * Listing every tenant on the login page shows the platform's customer
+   * list to anyone who opens it. The list therefore stays closed until the
+   * reader types at least two characters of a tenant's id or name, and the
+   * options are filtered here rather than by AntD: AntD only calls
+   * `filterOption` once there is a query, so "no query" would still render
+   * every option.
+   */
+  const MIN_TENANT_QUERY = 2;
+  const [tenantSearch, setTenantSearch] = useState('');
+  const tenantQuery = tenantSearch.trim().toLowerCase();
+  const tenantQueryLongEnough = tenantQuery.length >= MIN_TENANT_QUERY;
+  const visibleTenantOptions = useMemo(() => {
+    if (!tenantQueryLongEnough) return [];
+    return tenantOptions.filter(
+      (option) =>
+        option.label.toLowerCase().includes(tenantQuery) ||
+        option.value.toLowerCase().includes(tenantQuery),
+    );
+  }, [tenantOptions, tenantQuery, tenantQueryLongEnough]);
+
   /** A fresh instance: the directory was read successfully and is empty. */
   const directoryIsEmpty =
     !directoryLoading && directoryError === null && directory.length === 0;
@@ -395,21 +418,33 @@ export default function Login(): JSX.Element {
                 label={<span style={subtleLabel}>租户</span>}
                 extra={
                   <span style={{ color: tokens.color.textMuted, fontSize: tokens.fontSize.xs }}>
-                    你要进入哪个租户 · 平台管理员请用页面底部的「平台管理登录」
+                    输入租户标识或名称的前两个字符即可检索 · 默认不显示租户清单 ·
+                    平台管理员请用页面底部的「平台管理登录」
                   </span>
                 }
                 rules={[{ required: true, message: '请选择要登录的租户' }]}
               >
                 <Select
-                  placeholder="按名称或标识搜索租户"
+                  // The tenant list is **hidden until the reader types**: a
+                  // login page that lists every tenant on the platform hands
+                  // the tenant directory to anybody who opens it. Two
+                  // characters are enough to narrow it down.
+                  placeholder="输入租户标识或名称的前两个字符开始检索"
                   showSearch
-                  filterOption={(input, option) => {
-                    const query = input.trim().toLowerCase();
-                    return [option?.label, option?.value].some((text) => text?.toLowerCase().includes(query));
-                  }}
-                  notFoundContent="没有匹配的租户，请更换名称或标识"
+                  // The options are filtered in the component (see
+                  // `visibleTenantOptions`); AntD must not filter again.
+                  filterOption={false}
+                  searchValue={tenantSearch}
+                  onSearch={setTenantSearch}
+                  onClear={() => setTenantSearch('')}
+                  autoClearSearchValue={false}
+                  notFoundContent={
+                    tenantQueryLongEnough
+                      ? '没有匹配的租户，请更换名称或标识'
+                      : `输入至少 ${MIN_TENANT_QUERY} 个字符以检索租户`
+                  }
                   loading={directoryLoading}
-                  options={tenantOptions}
+                  options={visibleTenantOptions}
                   suffixIcon={<BankOutlined style={{ color: tokens.color.textMuted }} />}
                   optionRender={(option) => (
                     <div
