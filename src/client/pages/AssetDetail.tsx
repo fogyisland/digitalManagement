@@ -150,6 +150,7 @@ export default function AssetDetail(): JSX.Element {
 
   const asset: Asset | null = detailState.data ?? null;
   const isVideo: boolean = asset?.asset_type === 'video';
+  const isAudio: boolean = asset?.asset_type === 'audio';
   const heroUrl: string | null = useMemo(
     () => (asset ? assetPreviewUrl(asset) : null),
     [asset],
@@ -491,6 +492,20 @@ export default function AssetDetail(): JSX.Element {
                       background: tokens.color.bg,
                     }}
                   />
+                ) : isAudio ? (
+                  // An audio file has no picture: the player is the preview,
+                  // and the waveform area stays a calm block behind it.
+                  <div
+                    style={{
+                      width: '100%',
+                      padding: `${tokens.space[6]} ${tokens.space[5]}`,
+                      background: tokens.color.bg,
+                      display: 'flex',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    <audio src={heroUrl} controls style={{ width: '100%', maxWidth: 640 }} />
+                  </div>
                 ) : (
                   <img
                     src={heroUrl}

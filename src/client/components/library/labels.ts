@@ -11,7 +11,8 @@ import { tokens } from '@/theme/tokens';
 
 const ASSET_TYPE_LABELS: Record<AssetType, string> = {
   image: '图片',
-  video: '视频',
+  video: '影片',
+  audio: '音频',
   other: '其他',
 };
 

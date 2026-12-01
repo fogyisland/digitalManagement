@@ -63,12 +63,15 @@ const ASSET_STATUSES = ['ready', 'processing', 'failed', 'deleted'];
 
 /**
  * @param {string|null|undefined} mime
- * @returns {'image'|'video'|'other'}
+ * @returns {'image'|'video'|'audio'|'other'}
  */
 function detectAssetType(mime) {
   if (!mime) return 'other';
   if (mime.startsWith('image/')) return 'image';
   if (mime.startsWith('video/')) return 'video';
+  // Audio is a type of its own: it is neither a picture nor a clip, and
+  // folding it into `other` hides every mp3 behind a category nobody opens.
+  if (mime.startsWith('audio/')) return 'audio';
   return 'other';
 }
 
@@ -77,7 +80,7 @@ function detectAssetType(mime) {
  *
  * Parameters (the asset list contract):
  *   q               — free-text search over title / description / original_name
- *   asset_type      — image | video | other
+ *   asset_type      — image | video | audio | other
  *   category_id     — exact category
  *   tag_names       — comma separated tag names; every listed tag must match
  *   uploader_id     — exact uploader

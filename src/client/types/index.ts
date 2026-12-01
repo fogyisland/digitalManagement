@@ -20,7 +20,7 @@
    -------------------------------------------------------------------------- */
 
 /** `detectAssetType()` 依据 MIME 推导：image | video | other。 */
-export type AssetType = 'image' | 'video' | 'other'
+export type AssetType = 'image' | 'video' | 'audio' | 'other'
 
 /** `ASSET_STATUSES` 白名单。`deleted` 表示已软删除（进回收站）。 */
 export type AssetStatus = 'ready' | 'processing' | 'failed' | 'deleted'
@@ -202,6 +202,8 @@ export interface AssetListParams {
   category_id?: string
   tag_names?: string
   uploader_id?: string
+  /** 来源工具（comfyui / manual / admin / mcp …），对应后端的 `source_tool`。 */
+  source_tool?: string
   /** 只看某个人的个人库内容。 */
   owner_user_id?: number
   /** personal = 个人库，company = 公司资产库。 */

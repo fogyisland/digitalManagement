@@ -252,6 +252,18 @@ function createDb(pool) {
         async exec(sql) {
           await connection.query(sql);
         },
+        /**
+         * Run more work inside the *same* transaction.
+         *
+         * A helper called from inside a transaction may open one of its own —
+         * `createTenant` seeds a catalogue that way. On a fresh connection
+         * that inner transaction would commit on its own, which is the exact
+         * opposite of what the caller asked for. Nested calls share the outer
+         * transaction instead, so "all or nothing" holds all the way down.
+         */
+        async transaction(inner) {
+          return inner(scoped);
+        },
       };
       try {
         await connection.beginTransaction();

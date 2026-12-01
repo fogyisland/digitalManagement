@@ -120,45 +120,6 @@ async function resolveSeedTenant(db) {
  * @param {string} tenantId
  * @returns {Promise<void>}
  */
-async function seedCatalogue(db, tenantId) {
-  const categories = [
-    { name: '产品图', slug: 'product' },
-    { name: '营销素材', slug: 'marketing' },
-    { name: 'AI 生成', slug: 'ai-generated' },
-    { name: '视频', slug: 'video' },
-  ];
-
-  const categoryCount = await db
-    .prepare('SELECT COUNT(*) AS c FROM categories WHERE tenant_id = ?')
-    .get([tenantId]);
-  if (categoryCount.c === 0) {
-    await db.transaction(async (tx) => {
-      for (const category of categories) {
-        await tx
-          .prepare('INSERT INTO categories (id, tenant_id, name, slug) VALUES (?, ?, ?, ?)')
-          .run([nanoid(), tenantId, category.name, category.slug]);
-      }
-    });
-    console.log('[seed] default categories created');
-  }
-
-  const tags = ['封面', '海报', '人物', '风景', '抽象', '品牌', 'SVG', '动效'];
-
-  const tagCount = await db
-    .prepare('SELECT COUNT(*) AS c FROM tags WHERE tenant_id = ?')
-    .get([tenantId]);
-  if (tagCount.c === 0) {
-    await db.transaction(async (tx) => {
-      for (const tag of tags) {
-        await tx
-          .prepare('INSERT INTO tags (id, tenant_id, name, slug) VALUES (?, ?, ?, ?)')
-          .run([nanoid(), tenantId, tag, tag.toLowerCase()]);
-      }
-    });
-    console.log('[seed] default tags created');
-  }
-}
-
 /** The gradient cards a fresh installation gets. */
 const SAMPLE_DEFS = [
   { title: '梦幻渐变封面', color1: '#5b8cff', color2: '#a78bfa', label: 'Cover' },
@@ -266,4 +227,5 @@ async function seedSampleAssets(db, storageDir, tenantId) {
   }
 }
 
+const { seedCatalogue } = require('./seed-catalogue');
 module.exports = { seedDatabase, seedCatalogue, seedSampleAssets, SAMPLE_DEFS };

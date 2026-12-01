@@ -1,5 +1,6 @@
 import { Button, Checkbox, Tooltip, Typography } from 'antd';
 import {
+  AudioOutlined,
   DeleteOutlined,
   DownloadOutlined,
   FileImageOutlined,
@@ -171,7 +172,13 @@ export default function LibraryCard({
               fontSize: 36,
             }}
           >
-            {isVideo ? <PlayCircleOutlined /> : <FileImageOutlined />}
+            {isVideo ? (
+              <PlayCircleOutlined />
+            ) : asset.asset_type === 'audio' ? (
+              <AudioOutlined />
+            ) : (
+              <FileImageOutlined />
+            )}
           </div>
         )}
         {isVideo && (

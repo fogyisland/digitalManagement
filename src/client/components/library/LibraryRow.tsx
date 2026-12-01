@@ -1,5 +1,6 @@
 import { Button, Checkbox, Space, Typography } from 'antd';
 import {
+  AudioOutlined,
   DeleteOutlined,
   DownloadOutlined,
   FileImageOutlined,
@@ -122,6 +123,8 @@ export default function LibraryRow({
           />
         ) : isVideo ? (
           <PlayCircleOutlined />
+        ) : asset.asset_type === 'audio' ? (
+          <AudioOutlined />
         ) : (
           <FileImageOutlined />
         )}

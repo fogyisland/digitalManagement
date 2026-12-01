@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   App,
   Button,
@@ -8,6 +8,7 @@ import {
   Typography,
 } from 'antd';
 import {
+  ApartmentOutlined,
   AppstoreOutlined,
   BarsOutlined,
   DeleteOutlined,
@@ -23,6 +24,7 @@ import LibraryFilters, {
   type LibraryFiltersState,
 } from '@/components/library/LibraryFilters';
 import LibraryRow from '@/components/library/LibraryRow';
+import LibraryTree from '@/components/library/LibraryTree';
 import { Hint, PageHeader, Panel, StateBlock } from '@/components/ui';
 import { useRoleWrite } from '@/hooks/useRoleWrite';
 import type {
@@ -32,13 +34,13 @@ import type {
   PageResponse,
 } from '@/types';
 import { assetPreviewUrl } from '@/utils/assetUrls';
-import { describeError } from '@/utils/errors';
+import { describeError, toError } from '@/utils/errors';
 import { clampPage } from '@/utils/pagination';
 import { tokens } from '@/theme/tokens';
 
 const { Text } = Typography;
 
-type ViewMode = 'grid' | 'list';
+type ViewMode = 'grid' | 'list' | 'tree';
 
 interface CategoryNode extends Category {
   children?: CategoryNode[];
@@ -139,6 +141,16 @@ export default function Library(): JSX.Element {
   const [categoryId, setCategoryId] = useState<string | undefined>(undefined);
   const [sourceTool, setSourceTool] = useState<string | undefined>(undefined);
   const [view, setView] = useState<ViewMode>('grid');
+  /**
+   * The full result set, fetched on demand for the tree view.
+   *
+   * A tree groups the *whole* library; grouping one page of 24 would show a
+   * different shape on every page. The page therefore loads every matching
+   * asset (in windows of 200) before it can draw the tree.
+   */
+  const [treeAssets, setTreeAssets] = useState<Asset[] | null>(null);
+  const [treeLoading, setTreeLoading] = useState(false);
+  const [treeError, setTreeError] = useState<Error | undefined>();
   const [trash, setTrash] = useState<boolean>(false);
   const [page, setPage] = useState<number>(1);
   const [pageSize, setPageSize] = useState<number>(24);
@@ -183,6 +195,51 @@ export default function Library(): JSX.Element {
   useEffect(() => {
     setSelected(new Set());
   }, [assetsState.data]);
+
+  /**
+   * Fetch every asset matching the current filters, 200 at a time, and merge
+   * the windows into one list. Only the tree view needs this.
+   */
+  const loadAllForTree = useCallback(async (): Promise<void> => {
+    setTreeLoading(true);
+    setTreeError(undefined);
+    try {
+      const collected: Asset[] = [];
+      let nextPage = 1;
+      // A hard ceiling: a library with tens of thousands of rows would make
+      // the tree unreadable anyway, and the paginated views still reach them.
+      const MAX_PAGES = 25;
+      for (; nextPage <= MAX_PAGES; nextPage += 1) {
+        const response = await assetsApi.list({
+          keyword: appliedQ || undefined,
+          asset_type: assetType,
+          category_id: categoryId,
+          source_tool: sourceTool,
+          library_kind: appliedLibraryKind,
+          status: trash ? 'deleted' : undefined,
+          page: nextPage,
+          page_size: 200,
+        });
+        collected.push(...response.items);
+        if (collected.length >= response.total) break;
+      }
+      setTreeAssets(collected);
+    } catch (e: unknown) {
+      setTreeError(toError(e, '加载树状目录失败'));
+      setTreeAssets(null);
+    } finally {
+      setTreeLoading(false);
+    }
+  }, [appliedQ, assetType, categoryId, sourceTool, appliedLibraryKind, trash]);
+
+  // Entering the tree view loads the full set; changing a filter starts over.
+  useEffect(() => {
+    if (view !== 'tree') {
+      setTreeAssets(null);
+      return;
+    }
+    void loadAllForTree();
+  }, [view, loadAllForTree]);
 
   const onSearch = (value: string) => {
     const trimmed = value.trim();
@@ -549,6 +606,7 @@ export default function Library(): JSX.Element {
               options={[
                 { value: 'grid', label: '网格', icon: <AppstoreOutlined /> },
                 { value: 'list', label: '列表', icon: <BarsOutlined /> },
+                { value: 'tree', label: '树状', icon: <ApartmentOutlined /> },
               ]}
             />
           </Space>
@@ -608,8 +666,29 @@ export default function Library(): JSX.Element {
             />
           </Panel>
         )}
-        {resultStatus === 'ready' && (
-          view === 'grid' ? (
+        {resultStatus === 'ready' && view === 'tree' && (
+          <>
+            {treeError ? (
+              <StateBlock
+                status="error"
+                title="树状目录加载失败"
+                error={treeError}
+                errorFallback="无法加载完整列表"
+                onRetry={() => void loadAllForTree()}
+              />
+            ) : (
+              <LibraryTree
+                categories={categories}
+                assets={treeAssets ?? []}
+                onOpen={onOpen}
+                onLoadAll={() => void loadAllForTree()}
+                loadingAll={treeLoading}
+              />
+            )}
+          </>
+        )}
+
+        {resultStatus === 'ready' && view === 'grid' ? (
             <div style={gridStyle}>
               {items.map((asset) => (
                 <LibraryCard
@@ -627,28 +706,30 @@ export default function Library(): JSX.Element {
                 />
               ))}
             </div>
-          ) : (
-            <Space direction="vertical" size="small" style={{ width: '100%' }}>
-              {items.map((asset) => (
-                <LibraryRow
-                  key={asset.id}
-                  asset={asset}
-                  isSelected={selected.has(asset.id)}
-                  canWrite={canWrite}
-                  canDelete={canDelete}
-                  onToggle={onToggle}
-                  onOpen={onOpen}
-                  onDownload={onDownload}
-                  onDelete={onDeleteOne}
-                  onRestore={trash ? onRestoreOne : undefined}
-                  onPurge={trash ? onPurgeOne : undefined}
-                />
-              ))}
-            </Space>
-          )
+          ) : null}
+
+        {resultStatus === 'ready' && view === 'list' && (
+          <Space direction="vertical" size="small" style={{ width: '100%' }}>
+            {items.map((asset) => (
+              <LibraryRow
+                key={asset.id}
+                asset={asset}
+                isSelected={selected.has(asset.id)}
+                canWrite={canWrite}
+                canDelete={canDelete}
+                onToggle={onToggle}
+                onOpen={onOpen}
+                onDownload={onDownload}
+                onDelete={onDeleteOne}
+                onRestore={trash ? onRestoreOne : undefined}
+                onPurge={trash ? onPurgeOne : undefined}
+              />
+            ))}
+          </Space>
         )}
 
-        {total > 0 && resultStatus !== 'error' && (
+        {/* The tree shows the whole set, so paging it would be misleading. */}
+        {view !== 'tree' && total > 0 && resultStatus !== 'error' && (
           <div
             style={{
               marginTop: tokens.space[5],

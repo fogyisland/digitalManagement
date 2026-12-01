@@ -6,7 +6,8 @@ import { tokens } from '@/theme/tokens';
 
 const ASSET_TYPE_FILTERS: { value: AssetType; label: string }[] = [
   { value: 'image', label: '图片' },
-  { value: 'video', label: '视频' },
+  { value: 'video', label: '影片' },
+  { value: 'audio', label: '音频' },
   { value: 'other', label: '其他' },
 ];
 
