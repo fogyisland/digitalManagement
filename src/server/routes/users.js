@@ -196,18 +196,24 @@ function createUsersRouter({ db }) {
         : status === 'active'
           ? 1
           : 0;
-    await db
-      .prepare(
-        'UPDATE users SET email = ?, display_name = ?, role = ?, is_active = ? WHERE id = ? AND tenant_id = ?',
-      )
-      .run(
-        email !== undefined ? email : target.email,
-        display_name !== undefined ? display_name : target.display_name,
-        nextRole,
-        nextIsActive,
-        target.id,
-        tenantId,
-      );
+    try {
+      await db
+        .prepare(
+          'UPDATE users SET email = ?, display_name = ?, role = ?, is_active = ? WHERE id = ? AND tenant_id = ?',
+        )
+        .run(
+          email !== undefined ? email : target.email,
+          display_name !== undefined ? display_name : target.display_name,
+          nextRole,
+          nextIsActive,
+          target.id,
+          tenantId,
+        );
+    } catch (e) {
+      // A changed address may already belong to another account — an address
+      // identifies one person on the platform, not one per tenant.
+      return res.status(400).json(databaseErrorBody(e));
+    }
     const row = await db
       .prepare('SELECT * FROM users WHERE id = ? AND tenant_id = ?')
       .get(target.id, tenantId);

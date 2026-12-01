@@ -132,7 +132,12 @@ const BASE_SCHEMA_SQL = [
   quota_bytes BIGINT,
   expires_at DATETIME,
   created_at ${TIMESTAMP},
-  UNIQUE KEY ${tenantUniqueKeyName('users', 'username')} (tenant_id, username)
+  UNIQUE KEY ${tenantUniqueKeyName('users', 'username')} (tenant_id, username),
+  -- An address identifies one person on the platform: two accounts that share
+  -- one are one person signing in twice, and a password reset would be sent
+  -- to whichever row the query happened to return. NULL is not compared by
+  -- MySQL, so accounts without an address are unaffected.
+  UNIQUE KEY uq_users_email (email)
 ) ENGINE=InnoDB ${CHARSET}`,
 
   `CREATE TABLE IF NOT EXISTS categories (
@@ -398,16 +403,7 @@ const BASE_SCHEMA_SQL = [
 ) ENGINE=InnoDB ${CHARSET}`,
 ];
 
-/** Indexes, created only when missing. `source_tool` needs a prefix length. */
-const INDEX_DEFS = [
-  ['idx_assets_hash', 'assets (file_hash)'],
-  ['idx_assets_type', 'assets (asset_type)'],
-  ['idx_assets_created', 'assets (created_at)'],
-  ['idx_assets_job_id', 'assets (job_id)'],
-  ['idx_assets_source_tool', 'assets (source_tool(191))'],
-  ['idx_assets_status', 'assets (status)'],
-  ['idx_asset_tags_tag', 'asset_tags (tag_id)'],
-];
+const { INDEX_DEFS, ensureIndexes, ensureUniqueEmailIndex } = require('./schema-indexes');
 
 /**
  * Is this database empty — no `tenants` table yet?
@@ -433,21 +429,7 @@ async function isSchemaAbsent(db) {
  * @param {object} db
  * @returns {Promise<void>}
  */
-async function ensureIndexes(db) {
-  // The index set of a table does not change while its indexes are being
-  // created, so each table is read once instead of once per index —
-  // `information_schema.STATISTICS` is the expensive read here.
-  const indexesByTable = new Map();
-  for (const [name, target] of INDEX_DEFS) {
-    const table = target.split(' ')[0];
-    if (!indexesByTable.has(table)) {
-      indexesByTable.set(table, await existingIndexes(db, table));
-    }
-    if (indexesByTable.get(table).has(name)) continue;
-    await db.exec(`CREATE INDEX ${name} ON ${target}`);
-    indexesByTable.get(table).add(name);
-  }
-}
+const ensureIndexesFor = (db) => ensureIndexes(db, existingIndexes);
 
 /**
  * Create the schema and bring an existing database up to date.
@@ -473,8 +455,11 @@ async function initSchema(db) {
     await ensureColumns(db, 'tenants', TENANTS_COLUMN_DEFS);
     await ensureColumns(db, 'comfy_nodes', COMFY_NODES_COLUMN_DEFS);
     await ensureColumns(db, 'personal_workflows', PERSONAL_WORKFLOW_COLUMN_DEFS);
+    // An address identifies one person; an existing database may already
+    // contain duplicates, so this cannot live in the table DDL.
+    await ensureUniqueEmailIndex(db, existingIndexes);
   }
-  await ensureIndexes(db);
+  await ensureIndexesFor(db);
   // The tenant layer comes last: the columns have to exist before the
   // composite unique keys and the composite primary key can reference them.
   // On a fresh database both are already part of the DDL, and the function

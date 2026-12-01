@@ -35,6 +35,7 @@ const bcrypt = require('bcryptjs');
 const { getConfig } = require('../config');
 const { superadminRequired } = require('../lib/auth');
 const { notifyAddress } = require('../lib/mailer');
+const { duplicateDetail } = require('../lib/error-response');
 const { toTenant } = require('../lib/dto');
 const { asyncHandler } = require('../lib/http');
 const { writeAudit } = require('../lib/platform');
@@ -130,7 +131,11 @@ function createTenantsRouter({ db }) {
           // The tenant itself is already created. Say which half failed
           // rather than leaving the operator to guess.
           return res.status(409).json({
-            detail: `租户已创建，但管理员账号创建失败：${error.code === 'ER_DUP_ENTRY' ? '用户名已被占用' : error.message}`,
+            detail: `租户已创建，但管理员账号创建失败：${
+              error.code === 'ER_DUP_ENTRY'
+                ? duplicateDetail(error)
+                : '该账号无法创建'
+            }`,
             tenant_id: created.id,
           });
         }

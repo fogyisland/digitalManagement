@@ -108,6 +108,13 @@ function isCallerFault(error) {
  */
 function databaseErrorBody(error, fallback = 'The value could not be saved') {
   if (isCallerFault(error)) {
+    // A duplicate is the caller's mistake, but the driver's sentence is not
+    // an answer a person can act on: it names the index, not the field. The
+    // unique key in the message is what says which value was repeated.
+    if (String(error.code) === 'ER_DUP_ENTRY') {
+      const body = { detail: duplicateDetail(error), code: 'DUPLICATE' };
+      return body;
+    }
     const body = { detail: error.message || fallback };
     if (error.code) body.code = error.code;
     return body;
@@ -115,10 +122,31 @@ function databaseErrorBody(error, fallback = 'The value could not be saved') {
   return { detail: 'Internal error' };
 }
 
+/**
+ * Turn a duplicate-key error into a sentence about the field.
+ *
+ * The driver says `Duplicate entry 'a@b.c' for key 'uq_users_email'`. Which
+ * part of that the reader needs is the field, so the known keys are mapped to
+ * their meaning; an unknown key falls back to the driver's own text.
+ *
+ * @param {any} error
+ * @returns {string}
+ */
+function duplicateDetail(error) {
+  const message = String(error && error.message ? error.message : '');
+  if (message.includes('uq_users_email')) return '这个邮箱已经被其他账号使用';
+  if (message.includes('uq_users_tenant_username') || message.includes('uq_users_username')) {
+    return '这个租户里已经有同名账号';
+  }
+  if (message.includes('uq_tenants_slug')) return '这个租户标识已经被占用';
+  return '这个值已经被占用';
+}
+
 module.exports = {
   isPublishableError,
   errorBody,
   isCallerFault,
   databaseErrorBody,
+  duplicateDetail,
   CALLER_FAULT_CODES,
 };

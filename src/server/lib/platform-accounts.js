@@ -15,6 +15,7 @@
 const bcrypt = require('bcryptjs');
 const { ALL_TENANTS, SUPERADMIN_ROLE, loadTenant } = require('./tenant');
 const { PLATFORM_ROLES } = require('./platform');
+const { duplicateDetail } = require('./error-response');
 
 const MIN_PASSWORD_LENGTH = 8;
 
@@ -66,25 +67,34 @@ async function createPlatformAccount(db, input) {
     throw fail(400, 'BAD_EXPIRY', '过期时间格式不正确');
   }
 
-  const id = await db.transaction(async (tx) => {
-    const inserted = await tx
-      .prepare(
-        `INSERT INTO users (tenant_id, username, email, display_name, password_hash,
-            role, is_active, quota_bytes, expires_at)
-         VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)`,
-      )
-      .run(
-        tenantId,
-        username,
-        email,
-        String(input.display_name || '').trim() || null,
-        bcrypt.hashSync(password, 10),
-        role,
-        input.quota_bytes === undefined ? null : input.quota_bytes,
-        expiresAt ? expiresAt.toISOString().slice(0, 19).replace('T', ' ') : null,
-      );
-    return Number(inserted.insertId ?? inserted.lastInsertRowid);
-  });
+  let id;
+  try {
+    id = await db.transaction(async (tx) => {
+      const inserted = await tx
+        .prepare(
+          `INSERT INTO users (tenant_id, username, email, display_name, password_hash,
+              role, is_active, quota_bytes, expires_at)
+           VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)`,
+        )
+        .run(
+          tenantId,
+          username,
+          email,
+          String(input.display_name || '').trim() || null,
+          bcrypt.hashSync(password, 10),
+          role,
+          input.quota_bytes === undefined ? null : input.quota_bytes,
+          expiresAt ? expiresAt.toISOString().slice(0, 19).replace('T', ' ') : null,
+        );
+      return Number(inserted.insertId ?? inserted.lastInsertRowid);
+    });
+  } catch (error) {
+    // Turn the driver's duplicate-key sentence into one about the field.
+    if (String(error && error.code) === 'ER_DUP_ENTRY') {
+      throw fail(409, 'DUPLICATE', duplicateDetail(error));
+    }
+    throw error;
+  }
 
   // tenant-lint: allow the platform layer reaches accounts of every tenant
   const row = await db.prepare('SELECT * FROM users WHERE id = ?').get(id);
