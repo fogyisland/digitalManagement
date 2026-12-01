@@ -115,6 +115,9 @@ export default function Tenants(): JSX.Element {
   const [registrationError, setRegistrationError] = useState<Error | undefined>();
   const [rejecting, setRejecting] = useState<TenantRegistration | null>(null);
   const [rejectReason, setRejectReason] = useState('');
+  /** A pending application whose applicant account is being corrected. */
+  const [editingApplicant, setEditingApplicant] = useState<TenantRegistration | null>(null);
+  const [applicantForm] = Form.useForm<{ admin_username: string; admin_email: string }>();
 
   const [createOpen, setCreateOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
@@ -172,10 +175,39 @@ export default function Tenants(): JSX.Element {
     try {
       await platformApi.approveTenantRegistration(registration.id);
     } catch (e: unknown) {
+      // Approval can stop halfway: the tenant exists, the administrator did
+      // not. The message says what blocked it and the row stays pending, so
+      // "改申请人" plus another 批准 is the way out.
       message.error(describeError(e, '批准注册申请失败'));
+      void reloadAfterDecision();
       return;
     }
     message.success(`已批准「${registration.name}」的注册申请，租户已创建`);
+    void reloadAfterDecision();
+  };
+
+  /** The applicant's account is what blocks approval; let the operator fix it. */
+  const openEditApplicant = (registration: TenantRegistration): void => {
+    setEditingApplicant(registration);
+    applicantForm.setFieldsValue({
+      admin_username: registration.admin_username,
+      admin_email: registration.admin_email,
+    });
+  };
+
+  const onSaveApplicant = async (values: {
+    admin_username: string;
+    admin_email: string;
+  }): Promise<void> => {
+    if (!editingApplicant) return;
+    try {
+      await platformApi.updateTenantRegistration(editingApplicant.id, values);
+    } catch (e: unknown) {
+      message.error(describeError(e, '保存申请人失败'));
+      return;
+    }
+    message.success('已更新申请人，可以再试一次批准');
+    setEditingApplicant(null);
     void reloadAfterDecision();
   };
 
@@ -471,6 +503,14 @@ export default function Tenants(): JSX.Element {
                         onClick={() => void onApproveRegistration(registration)}
                       >
                         批准
+                      </Button>
+                      <Button
+                        size="small"
+                        icon={<EditOutlined />}
+                        aria-label={`修改注册申请 ${registration.name} 的申请人`}
+                        onClick={() => openEditApplicant(registration)}
+                      >
+                        改申请人
                       </Button>
                       <Button
                         size="small"
@@ -894,6 +934,40 @@ export default function Tenants(): JSX.Element {
             onChange={(event) => setRejectReason(event.target.value)}
           />
         </div>
+      </Modal>
+
+      <Modal
+        title={editingApplicant ? `修改申请人 · ${editingApplicant.name}` : '修改申请人'}
+        open={Boolean(editingApplicant)}
+        okText="保存"
+        cancelText="取消"
+        onCancel={() => setEditingApplicant(null)}
+        onOk={() => applicantForm.submit()}
+      >
+        <Form
+          form={applicantForm}
+          layout="vertical"
+          onFinish={(values) => void onSaveApplicant(values)}
+        >
+          <Text style={{ color: tokens.color.textMuted, fontSize: tokens.fontSize.sm }}>
+            批准时用的是这两个值。如果批准失败并提示邮箱或用户名冲突，就在这里改掉，再点一次「批准」。
+          </Text>
+          <div style={{ height: tokens.space[3] }} />
+          <Form.Item
+            name="admin_username"
+            label="管理员用户名"
+            rules={[{ required: true, max: 191 }]}
+          >
+            <Input autoComplete="off" />
+          </Form.Item>
+          <Form.Item
+            name="admin_email"
+            label="管理员邮箱"
+            rules={[{ required: true, type: 'email', message: '邮箱格式不正确' }]}
+          >
+            <Input autoComplete="off" />
+          </Form.Item>
+        </Form>
       </Modal>
     </div>
   );

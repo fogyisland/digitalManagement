@@ -155,6 +155,10 @@ export const platformApi = {
     apiPost<TenantRegistration>(`/platform/tenant-registrations/${id}/approve`),
 
   /** `POST /platform/tenant-registrations/:id/reject` — with an optional reason. */
+  /** `PUT /platform/tenant-registrations/:id` — fix a pending applicant. */
+  updateTenantRegistration: (id: string, change: { admin_username?: string; admin_email?: string }) =>
+    apiPut<TenantRegistration>(`/platform/tenant-registrations/${id}`, change),
+
   rejectTenantRegistration: (id: string, reason?: string) =>
     apiPost<TenantRegistration>(`/platform/tenant-registrations/${id}/reject`, { reason }),
 

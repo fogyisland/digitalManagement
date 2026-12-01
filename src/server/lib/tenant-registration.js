@@ -149,23 +149,66 @@ async function decideRegistration(db, id, admin, decision) {
   if (!row || row.status !== 'pending') return null;
 
   if (decision.action === 'approve') {
-    const tenant = await createTenant(db, {
-      name: row.name,
-      slug: row.slug,
-      id: row.slug,
-      status: 'active',
-    });
-    await db
-      .prepare(
-        `INSERT INTO users (tenant_id, username, email, password_hash, role, is_active)
-         VALUES (?, ?, ?, ?, 'admin', 1)`,
-      )
-      .run(tenant.id, row.admin_username, row.admin_email, row.password_hash);
+    // A tenant that already carries this id is either a half-finished
+    // approval (the tenant was created, the administrator step failed) or a
+    // tenant somebody made by hand. Both are recoverable: reuse the row
+    // instead of failing, and let the account step say what is wrong.
+    const existing = await db
+      .prepare('SELECT id, name, slug, status FROM tenants WHERE id = ? OR slug = ?')
+      .get(row.slug, row.slug);
+
+    let tenantId = row.slug;
+    if (existing) {
+      tenantId = existing.id;
+      // Another tenant took the slug for a different id — nothing sensible can
+      // be done here, so the operator is told exactly that.
+      if (existing.slug !== row.slug) {
+        throw Object.assign(
+          new Error(`租户标识 "${row.slug}" 已被另一个租户占用`),
+          { status: 409, code: 'TENANT_SLUG_TAKEN' },
+        );
+      }
+    } else {
+      await createTenant(db, {
+        name: row.name,
+        slug: row.slug,
+        id: row.slug,
+        status: 'active',
+      });
+    }
+
+    // The account is the part that can still fail, and it must fail with a
+    // sentence the operator can act on. The registration stays `pending` in
+    // that case, so the same button works after the address is freed.
+    try {
+      await db
+        .prepare(
+          `INSERT INTO users (tenant_id, username, email, password_hash, role, is_active)
+           VALUES (?, ?, ?, ?, 'admin', 1)`,
+        )
+        .run(tenantId, row.admin_username, row.admin_email, row.password_hash);
+    } catch (error) {
+      if (String(error && error.code) === 'ER_DUP_ENTRY') {
+        // Keep the half-made tenant but say which value blocked it: the
+        // common case is an address that already belongs to an account, and
+        // the operator can change it on the application before retrying.
+        throw Object.assign(
+          new Error(
+            error.message.includes('uq_users_email')
+              ? `邮箱 ${row.admin_email} 已被其他账号使用，请修改申请中的管理员邮箱后重试`
+              : `该租户里已有用户名 ${row.admin_username}，请修改后重试`,
+          ),
+          { status: 409, code: 'ACCOUNT_CONFLICT', tenant_id: tenantId },
+        );
+      }
+      throw error;
+    }
+
     await db
       .prepare(
         "UPDATE tenant_registrations SET status = 'approved', tenant_id = ?, reviewed_at = NOW() WHERE id = ?",
       )
-      .run(tenant.id, row.id);
+      .run(tenantId, row.id);
   } else {
     await db
       .prepare(

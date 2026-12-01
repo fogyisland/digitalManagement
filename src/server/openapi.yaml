@@ -2424,6 +2424,39 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
 
+  /api/v1/platform/tenant-registrations/{id}:
+    put:
+      tags: [平台层]
+      summary: 修改待审申请里的申请人账号
+      description: |
+        批准可能因为申请人的账号而失败（邮箱已被占用、该租户里用户名已存在）。
+        此时申请仍是 `pending`，用这个接口改掉用户名或邮箱后再批准一次即可。
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                admin_username: { type: string, maxLength: 191 }
+                admin_email: { type: string, format: email }
+      responses:
+        '200':
+          description: 已更新
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TenantRegistration' }
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          description: 没有这条待审申请
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
   /api/v1/platform/tenant-registrations/{id}/approve:
     post:
       tags: [平台层]

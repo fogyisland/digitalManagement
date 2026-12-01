@@ -37,6 +37,7 @@ const {
   decideRegistration,
   applicantOf,
 } = require('../lib/tenant-registration');
+const { updatePendingApplicant } = require('../lib/tenant-registration-edit');
 const { notifyAddress, testDelivery } = require('../lib/mailer');
 const { revokePersonalCredentials } = require('../lib/credential-revocation');
 const {
@@ -263,6 +264,28 @@ function createPlatformRouter({ db }) {
           })
         : { ok: false, reason: 'applicant not found' };
       return res.json({ ...approved, notification: mail.ok ? 'sent' : 'failed' });
+    }),
+  );
+
+  // Repair a pending application before approving it again. Approval can
+  // fail on the applicant's account (an address already in use, a name taken
+  // in the tenant it just created); this is how the operator fixes that
+  // without asking the applicant to register a second time.
+  router.put(
+    '/platform/tenant-registrations/:id',
+    superadminRequired(db),
+    asyncHandler(async (req, res) => {
+      const updated = await updatePendingApplicant(db, req.params.id, req.body || {});
+      if (!updated) return res.status(404).json({ detail: '没有这条待审申请' });
+      await writeAudit(db, {
+        action: 'platform.tenant_registration.updated',
+        resourceType: 'tenant_registration',
+        resourceId: updated.id,
+        details: { admin_username: updated.admin_username, admin_email: updated.admin_email },
+        userId: req.user.id,
+        ip: req.ip,
+      });
+      return res.json(updated);
     }),
   );
 
