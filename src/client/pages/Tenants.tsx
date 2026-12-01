@@ -621,20 +621,24 @@ export default function Tenants(): JSX.Element {
         onCancel={() => setCreateOpen(false)}
         onSubmit={onCreate}
         okText="创建"
-        width={920}
+        width={900}
       >
         {/*
-          A wide two-column dialog: the tenant on the left, the administrator
-          it is opened for on the right. Nine stacked fields in a 480px column
-          made every field look equally important; the split shows the two
-          things being created in one action.
+          A wide three-column dialog: identity, quota, administrator. Nine
+          stacked fields in a 480px column made the dialog tall and narrow;
+          the split keeps it at roughly 16:9 and shows that one action creates
+          three related things.
         */}
         <Form<CreateTenantValues> form={createForm} layout="vertical">
+          <Text style={{ color: tokens.color.textMuted, fontSize: tokens.fontSize.sm }}>
+            一个请求会同时创建租户与它的管理员；管理员收到邮件后即可登录。
+          </Text>
+          <div style={{ height: tokens.space[4] }} />
           <div
             style={{
               display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))',
-              gap: tokens.space[4],
+              gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))',
+              gap: tokens.space[5],
               alignItems: 'start',
             }}
           >
@@ -649,28 +653,31 @@ export default function Tenants(): JSX.Element {
               <Form.Item
                 name="slug"
                 label="slug"
-                extra="请求头 X-Tenant 可以用 id、slug 或名称来指认租户；slug 只能是字母、数字、点和横线。"
+                extra="请求头 X-Tenant 可以用 id、slug 或名称指认租户。"
               >
                 <Input placeholder="留空则由名称生成" />
               </Form.Item>
-              <Form.Item
-                name="id"
-                label="id"
-                extra="留空则跟随 slug。id 必须能在 HTTP 头里传输，只能用 ASCII 字母、数字、点、横线和下划线。"
-              >
+              <Form.Item name="id" label="id" extra="留空则跟随 slug，只能用 ASCII。">
                 <Input placeholder="留空则自动生成" />
               </Form.Item>
+            </section>
+
+            <section>
+              <Text style={{ fontWeight: tokens.fontWeight.semibold, color: tokens.color.text }}>
+                空间配额
+              </Text>
+              <div style={{ height: tokens.space[3] }} />
               <Form.Item
                 name="quota_gb"
                 label="租户总空间（GB）"
-                extra="留空由服务端使用默认值；填 0 表示不限。"
+                extra="留空用默认值；0 表示不限。"
               >
                 <InputNumber min={0} step={1} style={{ width: '100%' }} placeholder="默认 1 GB" />
               </Form.Item>
               <Form.Item
                 name="default_user_quota_gb"
                 label="成员默认空间（GB）"
-                extra="租户管理员可再为单个成员调整。"
+                extra="租户管理员可再为个人调整。"
               >
                 <InputNumber min={0} step={0.5} style={{ width: '100%' }} placeholder="默认 0.25 GB" />
               </Form.Item>
@@ -693,14 +700,11 @@ export default function Tenants(): JSX.Element {
                 name="admin_email"
                 label="邮箱"
                 rules={[{ type: 'email', message: '邮箱格式不正确' }]}
-                extra="填写后，账号与初始密码会通过邮件发送给该管理员。"
+                extra="填写后，账号与初始密码会邮件发送。"
               >
                 <Input placeholder="admin@acme.com" autoComplete="off" />
               </Form.Item>
-              <Form.Item
-                label="初始密码"
-                extra="留空则由服务端随机生成，并随邮件发送；密码只显示一次。"
-              >
+              <Form.Item label="初始密码" extra="留空则随机生成；密码只显示一次。">
                 <Space.Compact style={{ width: '100%' }}>
                   <Form.Item name="admin_password" noStyle>
                     <Input placeholder="留空则自动生成" autoComplete="new-password" />
