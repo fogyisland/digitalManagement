@@ -55,7 +55,7 @@ import type {
 } from '@/types';
 import { FormModal, PageHeader, Panel, Pill, StateBlock } from '@/components/ui';
 import { tokens } from '@/theme/tokens';
-import { formatDate } from '@/utils/format';
+import { formatBytes, formatDate } from '@/utils/format';
 import { toError, describeError } from '@/utils/errors';
 
 const { Text } = Typography;
@@ -507,40 +507,63 @@ export default function Tenants(): JSX.Element {
             rowKey="id"
             dataSource={tenants}
             loading={loading}
-            scroll={{ x: 900 }}
+            scroll={{ x: 1320 }}
             locale={{ emptyText: '还没有租户' }}
             columns={[
               {
-                title: '名称',
+                title: '租户',
                 dataIndex: 'name',
-                render: (value: string) => (
-                  <span style={{ color: tokens.color.text, fontWeight: tokens.fontWeight.medium }}>
-                    {value}
-                  </span>
+                width: 220,
+                render: (value: string, tenant: Tenant) => (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                    <span style={{ color: tokens.color.text, fontWeight: tokens.fontWeight.medium }}>
+                      {value}
+                    </span>
+                    <span
+                      style={{
+                        fontFamily: tokens.font.mono,
+                        fontSize: tokens.fontSize.xs,
+                        color: tokens.color.textMuted,
+                      }}
+                      title={`${tenant.id} · ${tenant.slug}`}
+                    >
+                      {tenant.id} · {tenant.slug}
+                    </span>
+                  </div>
                 ),
               },
               {
-                title: 'id',
-                dataIndex: 'id',
-                width: 170,
-                render: (value: string) => (
-                  <span
-                    style={{ fontFamily: tokens.font.mono, fontSize: tokens.fontSize.sm, color: tokens.color.textMuted }}
-                    title={value}
-                  >
-                    {value}
-                  </span>
-                ),
-              },
-              {
-                title: 'slug',
-                dataIndex: 'slug',
-                width: 140,
-                render: (value: string) => (
-                  <span style={{ fontFamily: tokens.font.mono, fontSize: tokens.fontSize.sm }}>
-                    {value}
-                  </span>
-                ),
+                title: '管理员',
+                key: 'admins',
+                width: 240,
+                render: (_: unknown, tenant: Tenant) => {
+                  if (!tenant.admins || tenant.admins.length === 0) {
+                    return (
+                      <Text style={{ color: tokens.color.textMuted, fontSize: tokens.fontSize.sm }}>
+                        没有管理员
+                      </Text>
+                    );
+                  }
+                  return (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                      {tenant.admins.map((admin) => (
+                        <span
+                          key={admin.username}
+                          style={{ color: tokens.color.text, fontSize: tokens.fontSize.sm }}
+                          title={admin.email || '未填写邮箱'}
+                        >
+                          {admin.username}
+                          {admin.is_active ? '' : '（已停用）'}
+                          {admin.email ? (
+                            <Text style={{ color: tokens.color.textMuted, fontSize: tokens.fontSize.xs }}>
+                              {' '}· {admin.email}
+                            </Text>
+                          ) : null}
+                        </span>
+                      ))}
+                    </div>
+                  );
+                },
               },
               {
                 title: '状态',
@@ -551,13 +574,60 @@ export default function Tenants(): JSX.Element {
                 ),
               },
               {
-                title: '资产 / 账号',
-                width: 110,
+                title: '内容',
+                key: 'content',
+                width: 170,
                 render: (_: unknown, tenant: Tenant) => (
-                  <span style={{ fontFamily: tokens.font.mono, fontSize: tokens.fontSize.sm }}>
-                    {tenant.asset_count} / {tenant.user_count}
-                  </span>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                    <span style={{ fontFamily: tokens.font.mono, fontSize: tokens.fontSize.sm }}>
+                      {tenant.asset_count} 资产 · {tenant.category_count} 分类
+                    </span>
+                    <span style={{ color: tokens.color.textMuted, fontSize: tokens.fontSize.xs }}>
+                      {tenant.tag_count} 个标签
+                    </span>
+                  </div>
                 ),
+              },
+              {
+                title: '已用 / 配额',
+                key: 'storage',
+                width: 200,
+                render: (_: unknown, tenant: Tenant) => {
+                  const used = tenant.storage_bytes;
+                  const quota = tenant.quota_bytes;
+                  const percent = quota && quota > 0 ? Math.min(100, Math.round((used / quota) * 100)) : null;
+                  const over = percent !== null && percent >= 90;
+                  return (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                      <span style={{ fontFamily: tokens.font.mono, fontSize: tokens.fontSize.sm }}>
+                        {formatBytes(used)} / {quota ? formatBytes(quota) : '不限'}
+                      </span>
+                      {percent !== null ? (
+                        <div
+                          style={{
+                            height: 4,
+                            borderRadius: 2,
+                            background: tokens.color.bgAlt,
+                            overflow: 'hidden',
+                          }}
+                          role="progressbar"
+                          aria-valuenow={percent}
+                          aria-valuemin={0}
+                          aria-valuemax={100}
+                          aria-label={`${tenant.name} 空间使用率`}
+                        >
+                          <div
+                            style={{
+                              width: `${percent}%`,
+                              height: '100%',
+                              background: over ? tokens.color.danger : tokens.color.accent,
+                            }}
+                          />
+                        </div>
+                      ) : null}
+                    </div>
+                  );
+                },
               },
               {
                 title: '创建时间',

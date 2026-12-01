@@ -281,6 +281,13 @@ function toTenant(row) {
     // before they suspend or remove it.
     asset_count: Number(row.asset_count || 0),
     user_count: Number(row.user_count || 0),
+    // How much the tenant holds and how it is organised — the numbers the
+    // platform administrator looks at before suspending or removing one.
+    storage_bytes: Number(row.storage_bytes || 0),
+    category_count: Number(row.category_count || 0),
+    tag_count: Number(row.tag_count || 0),
+    // Who runs the tenant — the console shows the names, not only a count.
+    admins: Array.isArray(row.admins) ? row.admins : [],
   };
 }
 

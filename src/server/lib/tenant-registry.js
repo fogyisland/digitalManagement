@@ -3,24 +3,14 @@
 /**
  * The tenant registry — what a platform administrator does to a tenant.
  *
- * A tenant is the boundary every row of the library belongs to. The setup
- * wizard creates the first one and the seed creates the default one; this
- * module owns everything that happens to a tenant afterwards — creating one,
- * renaming it, suspending it, and removing it together with everything inside
- * it.
+ * A tenant is the boundary every row of the library belongs to: this module
+ * creates, renames, suspends and removes one together with everything inside.
+ * It lives in the library so the HTTP API and the operator command enforce the
+ * same rules.
  *
- * It lives in the library rather than in the route so that the HTTP API and
- * the operator command (`npm run tenant:create`) enforce the same rules. Two
- * implementations of "what a valid tenant is" would drift, and the drift would
- * show up as a tenant the console made and the API refuses — or worse, the
- * other way round.
- *
- * ## The id is ASCII, on purpose
- *
- * A request names its tenant in the `X-Tenant` header, and a header value has
- * to be a byte string: a tenant whose name is Chinese cannot be named that way
- * at all. The id is therefore always ASCII — the slug when the slug is ASCII,
- * a generated one when it is not — so that every tenant can be addressed.
+ * The id is always ASCII: a request names its tenant in the `X-Tenant` header,
+ * and a header value has to be a byte string, so a tenant whose name is
+ * Chinese could otherwise not be addressed at all.
  */
 
 const fs = require('fs');
@@ -441,46 +431,53 @@ function removeStoredFiles(files, storageDir) {
 }
 
 /**
- * How much a tenant holds.
+ * What a tenant holds and who runs it.
  *
- * The numbers are what the platform administrator looks at before they
- * suspend or remove a tenant, so they are counted with the same tenant
- * condition every other query uses.
- *
- * The keys are the DTO's own (`asset_count`, `user_count`), so a caller can
- * spread them into a tenant row and the serializer picks them up. Naming them
- * differently here is how a count ends up silently zero in the interface.
- *
- * ## 为什么只查两个
- *
- * 以前这里是四次 `COUNT(*)`——四个表，各扫一遍。租户列表是**逐个租户**问
- * 的，所以控制台里有五十个租户，就是两百次查询，只为填两个数字。
- *
- * 而且四个计数里有四个中的两个（分类、标签）**算完就丢**：序列化的时候
- * 根本没有它们的位置。注释里写着「命名成 DTO 自己的键，调用方 spread 进来
- * 序列化器就会认」——序列化器一个也没认。
- *
- * 所以现在只查接口真的显示的那两个，而且一次查完。
+ * The numbers are read one tenant at a time, so they are gathered in one
+ * statement each rather than one query per fact. Keys match the DTO's own so a
+ * caller can spread the result into a tenant row.
  *
  * @param {object} db
  * @param {string} tenantId
- * @returns {Promise<{asset_count: number, user_count: number}>}
+ * @returns {Promise<object>}
  */
 async function tenantCounts(db, tenantId) {
   const id = String(tenantId);
-  const rows = await db
+  // One statement, so every number comes from the same instant — a console
+  // that counts assets and users separately can show two truths.
+  // tenant-lint: allow the counts are for the tenant named in the parameter
+  const row = await db
     .prepare(
-      `SELECT 'assets' AS source, COUNT(*) AS c FROM assets WHERE tenant_id = ?
-       UNION ALL
-       SELECT 'users' AS source, COUNT(*) AS c FROM users WHERE tenant_id = ?`,
+      `SELECT
+         (SELECT COUNT(*) FROM assets WHERE tenant_id = ? AND status != 'deleted') AS assets,
+         (SELECT COALESCE(SUM(file_size), 0) FROM assets WHERE tenant_id = ? AND status != 'deleted') AS storage_bytes,
+         (SELECT COUNT(*) FROM users WHERE tenant_id = ?) AS users,
+         (SELECT COUNT(*) FROM categories WHERE tenant_id = ?) AS categories,
+         (SELECT COUNT(*) FROM tags WHERE tenant_id = ?) AS tags`,
     )
-    .all(id, id);
-  const counts = { asset_count: 0, user_count: 0 };
-  for (const row of rows) {
-    if (row.source === 'assets') counts.asset_count = Number(row.c);
-    if (row.source === 'users') counts.user_count = Number(row.c);
-  }
-  return counts;
+    .get(id, id, id, id, id);
+  // The people who run this tenant: its administrators, newest first. The
+  // console shows who to contact, not just how many accounts exist.
+  // tenant-lint: allow the administrators are read for the tenant named in the parameter
+  const admins = await db
+    .prepare(
+      `SELECT username, email, is_active FROM users
+        WHERE tenant_id = ? AND role = 'admin'
+        ORDER BY created_at ASC LIMIT 3`,
+    )
+    .all(id);
+  return {
+    asset_count: Number((row && row.assets) || 0),
+    storage_bytes: Number((row && row.storage_bytes) || 0),
+    user_count: Number((row && row.users) || 0),
+    category_count: Number((row && row.categories) || 0),
+    tag_count: Number((row && row.tags) || 0),
+    admins: admins.map((admin) => ({
+      username: admin.username,
+      email: admin.email ?? null,
+      is_active: Boolean(admin.is_active),
+    })),
+  };
 }
 
 module.exports = {

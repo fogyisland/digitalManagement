@@ -300,6 +300,21 @@ export interface Tenant {
   asset_count: number
   /** 租户里有多少账号。 */
   user_count: number
+  /** 租户占用的存储字节数（不含回收站）。 */
+  storage_bytes: number
+  /** 分类数量。 */
+  category_count: number
+  /** 标签数量。 */
+  tag_count: number
+  /** 该租户的管理员（最多 3 个），用于直接联系负责人。 */
+  admins: TenantAdminSummary[]
+}
+
+/** 租户列表里的管理员摘要。 */
+export interface TenantAdminSummary {
+  username: string
+  email: string | null
+  is_active: boolean
 }
 
 /** `GET /tenants` 的响应。 */
