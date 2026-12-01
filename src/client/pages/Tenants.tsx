@@ -47,6 +47,7 @@ import { platformApi } from '@/api/platform';
 import { tenantsApi } from '@/api/tenants';
 import { useAuthStore } from '@/stores/authStore';
 import type {
+  CreatedTenantAdmin,
   Tenant,
   TenantInput,
   TenantRegistration,
@@ -71,6 +72,9 @@ interface CreateTenantValues {
   id?: string;
   quota_gb?: number | null;
   default_user_quota_gb?: number | null;
+  admin_username?: string;
+  admin_email?: string;
+  admin_password?: string;
 }
 
 interface EditTenantValues {
@@ -193,7 +197,7 @@ export default function Tenants(): JSX.Element {
   };
 
   const onCreate = async (values: CreateTenantValues): Promise<void> => {
-    let created: Tenant;
+    let created: Tenant & { admin?: CreatedTenantAdmin | null };
     try {
       created = await tenantsApi.create({
         ...values,
@@ -207,7 +211,42 @@ export default function Tenants(): JSX.Element {
     message.success(`租户「${created.name}」已创建`);
     setCreateOpen(false);
     createForm.resetFields();
+
+    // A generated password is shown exactly once. If mail was configured and
+    // sent, the administrator already has it; either way this is the moment
+    // the operator can copy it.
+    const createdAdmin = created.admin;
+    if (createdAdmin && createdAdmin.generated && createdAdmin.password) {
+      Modal.info({
+        title: '租户管理员已创建',
+        width: 520,
+        content: (
+          <div style={{ lineHeight: 1.8 }}>
+            <div>租户：{created.name}（{created.id}）</div>
+            <div>用户名：<Text code copyable>{createdAdmin.username}</Text></div>
+            <div>初始密码：<Text code copyable>{createdAdmin.password}</Text></div>
+            <div style={{ marginTop: tokens.space[2], color: tokens.color.textMuted }}>
+              密码只显示这一次。
+              {createdAdmin.notification === 'sent'
+                ? '已发送到管理员邮箱。'
+                : createdAdmin.email
+                  ? '邮件发送失败，请用上面的密码线下告知。'
+                  : '未填写邮箱，请用上面的密码线下告知。'}
+            </div>
+          </div>
+        ),
+      });
+    } else if (createdAdmin && createdAdmin.notification === 'sent') {
+      message.success(`登录信息已发送到 ${createdAdmin.email}`);
+    }
     await load();
+  };
+
+  const generatePassword = (): void => {
+    const bytes = new Uint8Array(12);
+    crypto.getRandomValues(bytes);
+    const password = Array.from(bytes, (b) => (b % 36).toString(36)).join('');
+    createForm.setFieldValue('admin_password', `${password.slice(0, 8)}A1`);
   };
 
   const onEdit = (tenant: Tenant): void => {
@@ -615,6 +654,34 @@ export default function Tenants(): JSX.Element {
             extra="租户管理员可再为单个成员调整。"
           >
             <InputNumber min={0} step={0.5} style={{ width: '100%' }} placeholder="默认 0.25 GB" />
+          </Form.Item>
+
+          <Form.Item
+            name="admin_username"
+            label="租户管理员用户名"
+            rules={[{ required: true, message: '请填写租户管理员用户名' }]}
+            extra="这个账号就是租户的超级管理员；留空则不创建管理员。"
+          >
+            <Input placeholder="例如：acme-admin" autoComplete="off" />
+          </Form.Item>
+          <Form.Item
+            name="admin_email"
+            label="租户管理员邮箱"
+            rules={[{ type: 'email', message: '邮箱格式不正确' }]}
+            extra="填写后，账号与初始密码会通过邮件发送给该管理员。"
+          >
+            <Input placeholder="admin@acme.com" autoComplete="off" />
+          </Form.Item>
+          <Form.Item
+            label="初始密码"
+            extra="留空则由服务端随机生成，并随邮件发送；密码只显示一次。"
+          >
+            <Space.Compact style={{ width: '100%' }}>
+              <Form.Item name="admin_password" noStyle>
+                <Input placeholder="留空则自动生成" autoComplete="new-password" />
+              </Form.Item>
+              <Button onClick={generatePassword}>随机生成</Button>
+            </Space.Compact>
           </Form.Item>
         </Form>
       </FormModal>

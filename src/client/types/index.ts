@@ -307,6 +307,20 @@ export interface TenantListResponse {
   items: Tenant[]
 }
 
+/**
+ * 新建租户时一并创建的管理员。
+ *
+ * `password` 只在服务端随机生成时、且只在创建响应里出现一次；之后任何读取
+ * 接口都不会再返回它。
+ */
+export interface CreatedTenantAdmin {
+  username: string
+  email: string | null
+  password: string | null
+  generated: boolean
+  notification: 'sent' | 'failed' | 'skipped'
+}
+
 /** 新建 / 修改租户时提交的东西。 */
 export interface TenantInput {
   name: string
@@ -315,6 +329,13 @@ export interface TenantInput {
   status?: 'active' | 'suspended'
   quota_bytes?: number | null
   default_user_quota_bytes?: number | null
+  /** 一并创建的租户管理员；留空则不创建。 */
+  admin_username?: string
+  admin_email?: string
+  admin_password?: string
+  admin_display_name?: string
+  /** 邮件里登录地址的前缀。 */
+  login_url?: string
 }
 
 /**

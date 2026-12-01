@@ -1,5 +1,5 @@
 import { apiDelete, apiGet, apiPost, apiPut } from './client'
-import type { Tenant, TenantInput, TenantListResponse } from '@/types'
+import type { CreatedTenantAdmin, Tenant, TenantInput, TenantListResponse } from '@/types'
 
 /**
  * The tenant registry (platform administrators only).
@@ -19,7 +19,8 @@ export const tenantsApi = {
   /** `GET /tenants` */
   list: () => apiGet<TenantListResponse>('/tenants'),
   /** `POST /tenants` */
-  create: (input: TenantInput) => apiPost<Tenant>('/tenants', input),
+  create: (input: TenantInput) =>
+    apiPost<Tenant & { admin?: CreatedTenantAdmin | null }>('/tenants', input),
   /** `PUT /tenants/:id` */
   update: (id: string, input: Partial<TenantInput>) => apiPut<Tenant>(`/tenants/${id}`, input),
   /** `DELETE /tenants/:id` — the tenant and everything inside it. */

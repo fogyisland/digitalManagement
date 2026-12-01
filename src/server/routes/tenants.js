@@ -30,8 +30,11 @@
  */
 
 const express = require('express');
+const crypto = require('node:crypto');
+const bcrypt = require('bcryptjs');
 const { getConfig } = require('../config');
 const { superadminRequired } = require('../lib/auth');
+const { notifyAddress } = require('../lib/mailer');
 const { toTenant } = require('../lib/dto');
 const { asyncHandler } = require('../lib/http');
 const { writeAudit } = require('../lib/platform');
@@ -74,8 +77,101 @@ function createTenantsRouter({ db }) {
     '/tenants',
     superadminRequired(db),
     asyncHandler(async (req, res) => {
-      const created = await createTenant(db, req.body || {});
+      const body = req.body || {};
+
+      // Validate the administrator before anything is written: a rejected
+      // password must not leave a tenant behind with no way into it.
+      const adminUsername = String(body.admin_username || '').trim();
+      const providedPassword = String(body.admin_password || '');
+      const adminEmail = String(body.admin_email || '').trim();
+      if (adminUsername) {
+        if (providedPassword && providedPassword.length < 10) {
+          return res.status(400).json({ detail: '租户管理员密码至少 10 位' });
+        }
+        if (adminEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(adminEmail)) {
+          return res.status(400).json({ detail: '租户管理员邮箱格式不正确' });
+        }
+      }
+
+      const created = await createTenant(db, body);
       const counts = await tenantCounts(db, created.id);
+
+      /**
+       * The tenant administrator, created in the same request.
+       *
+       * A tenant with nobody in it is a room with no door: the platform
+       * administrator would have to create the account afterwards, from
+       * another page, and hand the password over by hand. Naming the
+       * administrator here makes "create a tenant" one action.
+       *
+       * The password is either supplied or generated. A generated one is
+       * returned exactly once and — when SMTP is configured and an address
+       * was given — emailed to the administrator. It is never stored in clear
+       * text and never returned by any read endpoint.
+       */
+      let admin = null;
+      if (adminUsername) {
+        const generated = providedPassword.length === 0;
+        const password = generated
+          ? crypto.randomBytes(9).toString('base64url').replace(/[-_]/g, 'X')
+          : providedPassword;
+        try {
+          await db.prepare(
+            `INSERT INTO users (tenant_id, username, email, display_name, password_hash, role, is_active)
+             VALUES (?, ?, ?, ?, ?, 'admin', 1)`,
+          ).run(
+            created.id,
+            adminUsername,
+            adminEmail || null,
+            String(body.admin_display_name || '').trim() || null,
+            bcrypt.hashSync(password, 10),
+          );
+        } catch (error) {
+          // The tenant itself is already created. Say which half failed
+          // rather than leaving the operator to guess.
+          return res.status(409).json({
+            detail: `租户已创建，但管理员账号创建失败：${error.code === 'ER_DUP_ENTRY' ? '用户名已被占用' : error.message}`,
+            tenant_id: created.id,
+          });
+        }
+
+        let notification = 'skipped';
+        if (adminEmail) {
+          const mail = await notifyAddress(db, adminEmail, {
+            subject: `租户「${created.name}」已开通`,
+            text: [
+              `你的租户「${created.name}」（标识 ${created.id}）已创建。`,
+              '',
+              `登录地址：${String(body.login_url || '').replace(/\/+$/, '') || '(请向平台管理员索取)'}/login`,
+              `租户标识：${created.id}`,
+              `用户名：${adminUsername}`,
+              `密码：${password}`,
+              '',
+              '首次登录后请立即修改密码。',
+            ].join('\n'),
+          });
+          notification = mail.ok ? 'sent' : 'failed';
+        }
+        admin = {
+          username: adminUsername,
+          email: adminEmail || null,
+          // Returned once, only because the platform administrator may need to
+          // hand it over when mail failed. It is not stored anywhere.
+          password: generated ? password : null,
+          generated,
+          notification,
+        };
+
+        await writeAudit(db, {
+          action: 'platform.tenant.admin_created',
+          resourceType: 'user',
+          resourceId: created.id,
+          details: { username: adminUsername, tenant_id: created.id, generated },
+          userId: req.user.id,
+          ip: req.ip,
+        });
+      }
+
       await writeAudit(db, {
         action: 'platform.tenant.created',
         resourceType: 'tenant',
@@ -89,7 +185,10 @@ function createTenantsRouter({ db }) {
       // tenant, and the first endpoint it gets will hear about everything
       // after that.
       await emitTenantEvent(db, 'tenant.created', created);
-      return res.status(201).json(toTenant({ ...created, ...counts }));
+      return res.status(201).json({
+        ...toTenant({ ...created, ...counts }),
+        admin,
+      });
     }),
   );
 

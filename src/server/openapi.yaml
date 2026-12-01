@@ -2041,7 +2041,11 @@ paths:
           $ref: '#/components/responses/Forbidden'
     post:
       tags: [平台层]
-      summary: 建一个租户
+      summary: 建一个租户（可同时建出租户管理员并发邮件）
+      description: |
+        传入 `admin_username` 时，同一个请求里创建该租户的管理员账号。密码可显式给出，
+        留空则随机生成；生成的明文只在本次响应里返回一次。填了 `admin_email` 且
+        SMTP 已配置时，账号与初始密码会通过邮件发送给该管理员。
       security: [{ bearerAuth: [] }]
       requestBody:
         required: true
@@ -2053,14 +2057,33 @@ paths:
               properties:
                 name: { type: string }
                 slug: { type: string }
-                admin_username: { type: string }
-                admin_password: { type: string, format: password }
+                id: { type: string }
+                quota_bytes: { type: integer, nullable: true }
+                default_user_quota_bytes: { type: integer, nullable: true }
+                admin_username: { type: string, description: 一并创建的管理员用户名 }
+                admin_email: { type: string, format: email, description: 账号与初始密码寄给这个地址 }
+                admin_password: { type: string, format: password, description: 留空则随机生成 }
+                admin_display_name: { type: string }
+                login_url: { type: string, description: 邮件里登录地址的前缀 }
       responses:
         '201':
-          description: 建好了
+          description: 建好了；admin 字段在同时创建管理员时出现
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/Tenant' }
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Tenant'
+                  - type: object
+                    properties:
+                      admin:
+                        type: object
+                        nullable: true
+                        properties:
+                          username: { type: string }
+                          email: { type: string, nullable: true }
+                          password: { type: string, nullable: true, description: 仅随机生成时出现一次 }
+                          generated: { type: boolean }
+                          notification: { type: string, enum: [sent, failed, skipped] }
         '400':
           $ref: '#/components/responses/BadRequest'
 
