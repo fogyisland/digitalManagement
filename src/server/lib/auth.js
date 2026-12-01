@@ -400,15 +400,26 @@ function apiKeyRequired(db, requiredScope) {
       // disabled, the credential stops working even though the key row itself
       // was never edited.
       if (key.user_id) {
-        // tenant-lint: allow the key's owner is checked inside the key's tenant
+        // The owner is looked up by id alone, then compared: a platform
+        // administrator lives on the wildcard tenant (`*`), but a key they
+        // created is stored under the tenant it writes into. Requiring
+        // `users.tenant_id = key.tenant_id` therefore rejected every key a
+        // platform administrator ever made.
+        // tenant-lint: allow the key's owner is read by its own id
         const owner = await db
-          .prepare('SELECT id, is_active, expires_at FROM users WHERE id = ? AND tenant_id = ?')
-          .get(key.user_id, key.tenant_id);
+          .prepare('SELECT id, is_active, expires_at, role, tenant_id FROM users WHERE id = ?')
+          .get(key.user_id);
         if (!owner || !owner.is_active) {
           return res.status(401).json({ detail: 'The account behind this API key is no longer active' });
         }
         if (owner.expires_at && new Date(owner.expires_at) <= new Date()) {
           return res.status(401).json({ detail: 'The account behind this API key has expired' });
+        }
+        // A tenant account's key must stay inside that account's tenant; a
+        // platform administrator's key may name any tenant, so the check is
+        // skipped for them.
+        if (owner.role !== 'superadmin' && owner.tenant_id !== key.tenant_id) {
+          return res.status(401).json({ detail: 'The account behind this API key has moved' });
         }
       }
       const expiresAt = parseDateTime(key.expires_at);

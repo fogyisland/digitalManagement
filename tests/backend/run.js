@@ -53,6 +53,11 @@ const SUITES = [
   // The S3, Azure and Baidu adapters are checked on the parts a provider
   // verifies: SigV4 derivation and the object path each backend builds.
   'storage-backends.test.js',
+  // A file that names no folder is filed under its media type and the day it
+  // arrived, and the row records the backend that really took it — not the
+  // one the settings page names. A row that said `baidu` while the bytes were
+  // on the platform disk made every later read answer 400.
+  'day-folder.test.js',
   // The login door is the only door that cannot ask who you are — so it is
   // the only door that has to count. A door with no failure counter has no
   // speed limit, and the credential lookup behind it read every column of

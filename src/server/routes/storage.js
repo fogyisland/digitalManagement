@@ -172,10 +172,14 @@ function createStorageRouter({ db }) {
     asyncHandler(async (req, res) => {
       const relativePath = decodeStoragePath(req.params[0]);
       const segments = relativePath.split('/').filter(Boolean);
-      if (segments.length !== 2) {
+      // A stored file may sit inside category folders — `originals/图片/2026-12-01/<id>.png`
+      // — so the shape is `<kind>/…/<fileName>`, not exactly two segments.
+      // The file name is what identifies the row; the folders are only a path.
+      if (segments.length < 2) {
         return res.status(404).json({ detail: 'Not found' });
       }
-      const [kind, fileName] = segments;
+      const kind = segments[0];
+      const fileName = segments[segments.length - 1];
       if (!FILE_KINDS.includes(kind)) {
         // The manifest and every other directory under the storage root are
         // not files this route serves.

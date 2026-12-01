@@ -235,6 +235,44 @@ def _comfyui_version() -> str:
     return ""
 
 
+def _storage_note(storage) -> str:
+    """One line saying where this node's files will land.
+
+    The platform decides; the node only reports. The note names the backend in
+    use and every other one that is configured, so an operator can see at a
+    glance whether switching backends in the console took effect.
+
+    Args:
+        storage: the `storage` object from the registration answer.
+
+    Returns:
+        `"  ·  存储：平台存储（已启用 S3 / OSS）"`, or empty when the platform
+        did not say.
+    """
+    if not isinstance(storage, dict):
+        return ""
+    label = str(storage.get("label") or "").strip()
+    if not label:
+        return ""
+    parts = [f"存储：{label}"]
+    target = str(storage.get("target") or "").strip()
+    if target:
+        parts.append(f"目标 {target}")
+    if storage.get("configured") is False:
+        requested = str(storage.get("requested") or "").strip()
+        if requested:
+            parts.append(f"（设置里选了 {requested}，凭据未填全，暂用平台存储）")
+    others = [
+        str(entry.get("label") or "").strip()
+        for entry in (storage.get("available") or [])
+        if isinstance(entry, dict) and entry.get("enabled") and not entry.get("active")
+    ]
+    others = [name for name in others if name]
+    if others:
+        parts.append(f"已启用 {' / '.join(others)}")
+    return "  ·  " + "；".join(parts)
+
+
 class DAMNodeAccess:
     """接入平台：问清楚平台在哪儿，并把这台 ComfyUI 登记上去。
 
@@ -316,6 +354,9 @@ class DAMNodeAccess:
         # is the next best thing.
         resolved_url = str(payload.get("platform_url") or "").strip() or url
         node_id = str(payload.get("node_id") or "").strip()
+        # Where this node's files will land. Showing it here means the
+        # operator learns the answer in ComfyUI, without opening the console.
+        storage_note = _storage_note(payload.get("storage"))
 
         try:
             save_state(
@@ -324,6 +365,7 @@ class DAMNodeAccess:
                     token=key,
                     node_key=node_key,
                     node_id=node_id,
+                    storage=payload.get("storage") if isinstance(payload.get("storage"), dict) else None,
                 )
             )
         except OSError as error:
@@ -336,7 +378,7 @@ class DAMNodeAccess:
                 f"已接入 {resolved_url}，但状态写入失败（下次要再填一次）：{error}",
             )
 
-        return (resolved_url, key, node_id, f"已接入 {resolved_url}（节点 {name}）")
+        return (resolved_url, key, node_id, f"已接入 {resolved_url}（节点 {name}）{storage_note}")
 
 
 class DAMPush:

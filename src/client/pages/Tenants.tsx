@@ -629,6 +629,83 @@ export default function Tenants(): JSX.Element {
                 ),
               },
               {
+                title: '存储',
+                key: 'storage-backends',
+                width: 200,
+                render: (_: unknown, tenant: Tenant) => {
+                  const backends = tenant.storage_backends ?? [];
+                  if (backends.length === 0) {
+                    return (
+                      <Text style={{ color: tokens.color.textMuted, fontSize: tokens.fontSize.sm }}>
+                        —
+                      </Text>
+                    );
+                  }
+                  return (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                      {backends.map((entry) => (
+                        <div
+                          key={entry.backend}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: tokens.space[2],
+                            fontSize: tokens.fontSize.sm,
+                          }}
+                          title={
+                            entry.active
+                              ? `${entry.label}：正在写入`
+                              : entry.requested
+                                ? `${entry.label}：已选为写入目标，但凭据未填全，暂用平台存储`
+                                : entry.enabled
+                                  ? `${entry.label}：已配置，可切换`
+                                  : `${entry.label}：未配置`
+                          }
+                        >
+                          <span
+                            aria-hidden
+                            style={{
+                              width: 8,
+                              height: 8,
+                              flexShrink: 0,
+                              borderRadius: '50%',
+                              background: entry.enabled
+                                ? tokens.color.success
+                                : tokens.color.border,
+                              // The active backend gets a ring so "enabled" and
+                              // "enabled and in use" are not the same dot.
+                              boxShadow: entry.active
+                                ? `0 0 0 3px ${tokens.color.accentSoft}`
+                                : undefined,
+                            }}
+                          />
+                          <span
+                            style={{
+                              color: entry.enabled ? tokens.color.text : tokens.color.textMuted,
+                            }}
+                          >
+                            {entry.label}
+                          </span>
+                          {entry.active ? (
+                            <Text
+                              style={{ color: tokens.color.textMuted, fontSize: tokens.fontSize.xs }}
+                            >
+                              使用中
+                            </Text>
+                          ) : entry.requested ? (
+                            <Text
+                              style={{ color: tokens.color.comfyui, fontSize: tokens.fontSize.xs }}
+                            >
+                              未配完
+                            </Text>
+                          ) : null}
+                        </div>
+                      ))}
+                    </div>
+                  );
+                },
+              },
+              {
                 title: '已用 / 配额',
                 key: 'storage',
                 width: 200,

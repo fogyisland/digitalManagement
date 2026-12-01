@@ -250,6 +250,10 @@ function toCategory(row) {
     id: row.id,
     name: row.name,
     slug: row.slug,
+    // Which tenant owns this category. A platform administrator reading across
+    // every tenant sees several categories with the same name; this is what
+    // tells them apart.
+    tenant_id: row.tenant_id ?? null,
     parent_id: row.parent_id ?? null,
     description: row.description ?? null,
     sort_order: row.sort_order ?? 0,
@@ -288,6 +292,9 @@ function toTenant(row) {
     tag_count: Number(row.tag_count || 0),
     // Who runs the tenant — the console shows the names, not only a count.
     admins: Array.isArray(row.admins) ? row.admins : [],
+    // One entry per storage backend: whether it is usable, and which one writes
+    // today. The console draws a dot per entry.
+    storage_backends: Array.isArray(row.storage_backends) ? row.storage_backends : [],
   };
 }
 

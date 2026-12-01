@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Button, Typography } from 'antd';
+import { Button, Segmented, Typography } from 'antd';
 import {
   CaretDownOutlined,
   CaretRightOutlined,
@@ -30,9 +30,107 @@ interface TreeNode {
   category: Category | null;
   children: TreeNode[];
   assets: Asset[];
+  /** Stable key and human label for date nodes that have no category row. */
+  keyOverride?: string;
+  labelOverride?: string;
+  /** A hint under the label (used by the date grouping). */
+  note?: string;
 }
 
 const UNCATEGORISED = '__none__';
+
+/** The two ways the same assets can be walked. */
+type GroupMode = 'category' | 'date';
+
+/**
+ * The local calendar day an asset was created on.
+ *
+ * `created_at` arrives as `YYYY-MM-DD HH:MM:SS` **in UTC** — the server sets
+ * `time_zone = '+00:00'` so `NOW()` and the code agree. Slicing the first ten
+ * characters therefore gives the UTC day, and a file uploaded at 00:34 local
+ * (UTC+8) would be grouped under the previous day while the storage folder it
+ * was written into says today.
+ *
+ * The operator's own calendar is what "今天" means, so the string is read as
+ * UTC and the local parts are taken. The folder the server created and the
+ * row this view groups then name the same day.
+ *
+ * @param {string} createdAt
+ * @returns {string} `YYYY-MM-DD`, or empty when the value is unreadable
+ */
+function localDay(createdAt: string): string {
+  const text = String(createdAt || '').trim();
+  if (!text) return '';
+  // `text` is `YYYY-MM-DD HH:MM:SS` in UTC. The `T` makes it ISO, the `Z`
+  // says which zone it is in; without either, the browser would read it as
+  // local time and the conversion would be a no-op.
+  const parsed = new Date(text.includes('T') ? text : `${text.replace(' ', 'T')}Z`);
+  if (Number.isNaN(parsed.getTime())) return text.slice(0, 10);
+  const year = String(parsed.getFullYear());
+  const month = String(parsed.getMonth() + 1).padStart(2, '0');
+  const day = String(parsed.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+/**
+ * Group assets by `created_at` — year → month → day.
+ *
+ * The date is not written into a category: it is an attribute of the asset, so
+ * grouping it at render time keeps the two views consistent and leaves the
+ * category tree as the thing a person organises.
+ */
+function buildDateTree(assets: Asset[]): TreeNode[] {
+  const years = new Map<string, Map<string, Map<string, Asset[]>>>();
+
+  for (const asset of assets) {
+    const day = localDay(asset.created_at);
+    if (!day) continue;
+    const [year, month] = day.split('-');
+    const months = years.get(year) ?? new Map<string, Map<string, Asset[]>>();
+    const days = months.get(month) ?? new Map<string, Asset[]>();
+    const list = days.get(day) ?? [];
+    list.push(asset);
+    days.set(day, list);
+    months.set(month, months.get(month) ?? days);
+    years.set(year, months);
+  }
+
+  const toAssets = (map: Map<string, Asset[]>): Asset[] =>
+    [...map.values()].flat().sort((a, b) =>
+      String(b.created_at).localeCompare(String(a.created_at)),
+    );
+
+  return [...years.entries()]
+    .sort((a, b) => b[0].localeCompare(a[0]))
+    .map(([year, months]) => ({
+      category: null,
+      keyOverride: `y:${year}`,
+      labelOverride: year,
+      note: `${toAssets(new Map([...months.values()].flatMap((days) => [...days.entries()]))).length} 个资产`,
+      assets: [],
+      children: [...months.entries()]
+        .sort((a, b) => b[0].localeCompare(a[0]))
+        .map(([month, days]) => ({
+          category: null,
+          keyOverride: `m:${year}-${month}`,
+          labelOverride: `${year}-${month}`,
+          note: `${toAssets(days).length} 个资产`,
+          assets: [],
+          children: [...days.entries()]
+            .sort((a, b) => b[0].localeCompare(a[0]))
+            .map(([day, list]) => ({
+              category: null,
+              keyOverride: `d:${day}`,
+              labelOverride: day,
+              note: `${list.length} 个资产`,
+              assets: list.sort((a, b) =>
+                String(b.created_at).localeCompare(String(a.created_at)),
+              ),
+              children: [],
+            })),
+        })),
+    }));
+}
 
 /**
  * Build the category tree and attach each asset to the category it names.
@@ -61,7 +159,10 @@ function buildTree(categories: Category[], assets: Asset[]): TreeNode[] {
   const build = (parent: string): TreeNode[] =>
     (byParent.get(parent) ?? [])
       .slice()
-      .sort((a, b) => a.name.localeCompare(b.name))
+      // `sort_order` is the order an operator chose for their own tree; the
+      // name is only the tie-break, so a fresh tree (`图片 / 影片 / 音频 / 其他`)
+      // reads in media order rather than by Unicode.
+      .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0) || a.name.localeCompare(b.name))
       .map((category) => {
         const children = build(category.id);
         return {
@@ -165,11 +266,19 @@ function TreeBranch({
   toggle: (key: string) => void;
   onOpen: (id: string) => void;
 }): JSX.Element {
-  const key = node.category?.id ?? UNCATEGORISED;
+  const key = node.keyOverride ?? node.category?.id ?? UNCATEGORISED;
   const isOpen = open.has(key);
-  const label = node.category ? node.category.name : '未分类';
+  // A platform administrator reading across every tenant sees one `图片` per
+  // tenant. The row keeps the name readable and adds the tenant behind it,
+  // rather than pretending the two are one folder.
+  const baseLabel = node.labelOverride ?? (node.category ? node.category.name : '未分类');
+  const label =
+    node.category?.tenant_id
+      ? `${baseLabel} · ${node.category.tenant_id}`
+      : baseLabel;
   const total = countOf(node);
   const hasChildren = node.children.length > 0 || node.assets.length > 0;
+  const note = node.note ?? `${total} 个资产`;
 
   return (
     <div style={{ marginLeft: depth === 0 ? 0 : tokens.space[4] }}>
@@ -195,9 +304,7 @@ function TreeBranch({
           {hasChildren ? isOpen ? <CaretDownOutlined /> : <CaretRightOutlined /> : null}
         </span>
         <span style={{ fontWeight: tokens.fontWeight.medium }}>{label}</span>
-        <Text style={{ color: tokens.color.textMuted, fontSize: tokens.fontSize.xs }}>
-          {total} 个资产
-        </Text>
+        <Text style={{ color: tokens.color.textMuted, fontSize: tokens.fontSize.xs }}>{note}</Text>
       </button>
 
       {isOpen ? (
@@ -207,7 +314,7 @@ function TreeBranch({
           ))}
           {node.children.map((child) => (
             <TreeBranch
-              key={child.category?.id ?? UNCATEGORISED}
+              key={child.keyOverride ?? child.category?.id ?? UNCATEGORISED}
               node={child}
               depth={depth + 1}
               open={open}
@@ -238,8 +345,12 @@ export default function LibraryTree({
   loadingAll = false,
 }: LibraryTreeProps): JSX.Element {
   const [open, setOpen] = useState<Set<string>>(() => new Set());
+  const [mode, setMode] = useState<GroupMode>('category');
 
-  const tree = useMemo(() => buildTree(categories, assets), [categories, assets]);
+  const tree = useMemo(
+    () => (mode === 'category' ? buildTree(categories, assets) : buildDateTree(assets)),
+    [mode, categories, assets],
+  );
 
   const toggle = (key: string): void => {
     setOpen((prev) => {
@@ -254,7 +365,7 @@ export default function LibraryTree({
     const keys: string[] = [];
     const walk = (nodes: TreeNode[]): void => {
       for (const node of nodes) {
-        keys.push(node.category?.id ?? UNCATEGORISED);
+        keys.push(node.keyOverride ?? node.category?.id ?? UNCATEGORISED);
         walk(node.children);
       }
     };
@@ -281,8 +392,20 @@ export default function LibraryTree({
           background: tokens.color.surfaceSunken,
         }}
       >
+        <Segmented<GroupMode>
+          size="small"
+          value={mode}
+          onChange={(value) => {
+            setMode(value);
+            setOpen(new Set());
+          }}
+          options={[
+            { value: 'category', label: '按分类' },
+            { value: 'date', label: '按日期' },
+          ]}
+        />
         <Text style={{ color: tokens.color.textMuted, fontSize: tokens.fontSize.sm, flex: 1 }}>
-          按分类目录浏览 · 共 {assets.length} 个资产
+          共 {assets.length} 个资产
         </Text>
         {onLoadAll && !loadingAll ? (
           <Button size="small" icon={<ReloadOutlined />} onClick={onLoadAll}>
@@ -305,7 +428,7 @@ export default function LibraryTree({
         <div style={{ padding: tokens.space[2] }}>
           {tree.map((node) => (
             <TreeBranch
-              key={node.category?.id ?? UNCATEGORISED}
+              key={node.keyOverride ?? node.category?.id ?? UNCATEGORISED}
               node={node}
               depth={0}
               open={open}

@@ -2859,6 +2859,47 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
 
+  /api/ingest/v1/storage:
+    get:
+      tags: [外部接入]
+      summary: 当前生效的存储配置
+      description: |
+        这个租户的文件实际写到哪里。只回后端的类型和位置，**不含任何密钥**：
+        节点通过本服务上传，密钥始终留在服务端。
+
+        `backend` 是**实际生效**的后端：设置页里选了但凭据没填全时会回退到平台存储，
+        此时 `requested` 仍是被选中的那个，`configured` 为 `false`。
+      security: [{ apiKeyAuth: [] }]
+      responses:
+        '200':
+          description: 存储配置
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  backend: { type: string, enum: [local, s3, azure, baidu] }
+                  label: { type: string }
+                  requested: { type: string, enum: [local, s3, azure, baidu], description: 设置页里选中的后端 }
+                  configured: { type: boolean, description: 选中后端的凭据是否齐全 }
+                  target: { type: string, nullable: true, description: bucket / container / 网盘目录 }
+                  available:
+                    type: array
+                    description: 所有可用的后端，含未启用的
+                    items:
+                      type: object
+                      properties:
+                        backend: { type: string, enum: [local, s3, azure, baidu] }
+                        label: { type: string }
+                        enabled: { type: boolean, description: 凭据齐全 }
+                        active: { type: boolean, description: 当前写入使用 }
+                  folders:
+                    type: array
+                    items: { type: string }
+                    description: 一级目录，即媒体类型
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
   /api/ingest/v1/nodes/register:
     post:
       tags: [外部接入]
@@ -3343,6 +3384,11 @@ components:
       description: 租户的存储后端；四选一，密钥只写，这里只回是否配置过。
       properties:
         storage_backend: { type: string, enum: [local, s3, azure, baidu] }
+        effective_backend:
+          type: string
+          enum: [local, s3, azure, baidu]
+          description: 新上传**实际**写入的后端；选中的云端凭据没填全时回退到 local
+        backend_configured: { type: boolean, description: 选中的后端凭据是否齐全 }
         s3_endpoint: { type: string }
         s3_bucket: { type: string }
         s3_region: { type: string }

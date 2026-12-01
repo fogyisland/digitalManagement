@@ -80,7 +80,7 @@ const LEGACY_PARENTS = [
  * @param {string|null} parentId
  * @returns {Promise<string>}
  */
-async function ensureCategory(tx, tenantId, node, parentId) {
+async function ensureCategory(tx, tenantId, node, parentId, sortOrder = 0) {
   // Match by slug **or name**. A tenant seeded before the tree existed holds a
   // flat `产品图`; creating a second one with the same name violates the
   // per-tenant name constraint. Adopting the existing row keeps the operator's
@@ -94,9 +94,10 @@ async function ensureCategory(tx, tenantId, node, parentId) {
   const id = nanoid();
   await tx
     .prepare(
-      'INSERT INTO categories (id, tenant_id, name, slug, parent_id) VALUES (?, ?, ?, ?, ?)',
+      `INSERT INTO categories (id, tenant_id, name, slug, parent_id, sort_order)
+       VALUES (?, ?, ?, ?, ?, ?)`,
     )
-    .run(id, tenantId, node.name, node.slug, parentId);
+    .run(id, tenantId, node.name, node.slug, parentId, sortOrder);
   return id;
 }
 
@@ -127,11 +128,15 @@ async function seedCatalogue(db, tenantId, options = {}) {
 
   await db.transaction(async (tx) => {
     const rootIds = new Map();
-    for (const parent of DEFAULT_CATEGORIES) {
-      const parentId = await ensureCategory(tx, tenantId, parent, null);
+    for (const [index, parent] of DEFAULT_CATEGORIES.entries()) {
+      // The order is written down, not left to insertion order: the tree is
+      // read back sorted, and 图片 / 影片 / 音频 / 其他 is the order people
+      // expect. Existing rows are adopted as they are, so an operator who
+      // reordered their own tree keeps that order.
+      const parentId = await ensureCategory(tx, tenantId, parent, null, index + 1);
       rootIds.set(parent.slug, parentId);
-      for (const child of parent.children) {
-        await ensureCategory(tx, tenantId, child, parentId);
+      for (const [childIndex, child] of parent.children.entries()) {
+        await ensureCategory(tx, tenantId, child, parentId, childIndex + 1);
       }
     }
 

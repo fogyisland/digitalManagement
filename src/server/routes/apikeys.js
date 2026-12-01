@@ -23,7 +23,7 @@ const { nanoid } = require('nanoid');
 const { authRequired } = require('../lib/auth');
 const { writeRequired, deleteRequired } = require('../lib/role-gate');
 const { toApiKey } = require('../lib/dto');
-const { isAllTenants, resolveWriteTenant } = require('../lib/tenant');
+const { isAllTenants, resolveWriteTenant, SUPERADMIN_ROLE } = require('../lib/tenant');
 const { auditAction } = require('../lib/audit');
 const { asyncHandler } = require('../lib/http');
 const { toMysqlDateTime } = require('../lib/util');
@@ -62,6 +62,22 @@ function createApiKeysRouter({ db }) {
     '/api-keys',
     writeRequired(db),
     asyncHandler(async (req, res) => {
+      // An API key is an **integration inside one tenant**, created by a
+      // person who works there. The platform layer sits above the tenants and
+      // has no library of its own, so a key minted there would belong to no
+      // one; a platform administrator creates one by signing into the tenant
+      // it is for.
+      //
+      // The check is on the **account**, not on the scope: `X-Tenant` narrows
+      // a platform administrator's request to one tenant, but it does not
+      // turn them into a member of it, and a key in their name would outlive
+      // the request with no member behind it.
+      if (req.user.role === SUPERADMIN_ROLE) {
+        return res.status(403).json({
+          detail: '平台管理员不签发 API Key：请以该租户成员的账号创建',
+          code: 'API_KEY_NEEDS_TENANT',
+        });
+      }
       const { name, scopes, expires_at, description } = req.body || {};
       if (!name) return res.status(400).json({ detail: 'name required' });
       // A scope the API does not offer is a typo, and it is refused.

@@ -310,6 +310,20 @@ export interface Tenant {
   tag_count: number
   /** 该租户的管理员（最多 3 个），用于直接联系负责人。 */
   admins: TenantAdminSummary[]
+  /** 每种存储后端是否可用，以及当前写入用的是哪一个。 */
+  storage_backends: TenantStorageBackend[]
+}
+
+/** 租户列表里的一颗存储状态点。 */
+export interface TenantStorageBackend {
+  backend: 'local' | 's3' | 'azure' | 'baidu'
+  label: string
+  /** 凭据齐全、可以写入。 */
+  enabled: boolean
+  /** 新上传**实际**写入这个后端；凭据不全时会回退到平台存储。 */
+  active: boolean
+  /** 设置页里选中的是这一个（可能还没配完）。 */
+  requested: boolean
 }
 
 /** 租户列表里的管理员摘要。 */
@@ -821,6 +835,10 @@ export interface TenantRegistrationStatusView {
 /** 租户存储后端；四选一，密钥只写，读取只回是否配置过。 */
 export interface StorageSettings {
   storage_backend: 'local' | 's3' | 'azure' | 'baidu'
+  /** 新上传**实际**写入的后端；选了云端但凭据没填全时是 `local`。 */
+  effective_backend: 'local' | 's3' | 'azure' | 'baidu'
+  /** 选中的后端凭据是否齐全。 */
+  backend_configured: boolean
   s3_endpoint: string
   s3_bucket: string
   s3_region: string
@@ -885,6 +903,8 @@ export interface Category {
   id: string
   name: string
   slug: string
+  /** 所属租户；平台管理员跨租户查看时用它区分同名分类。 */
+  tenant_id: string | null
   parent_id: string | null
   description: string | null
   sort_order: number

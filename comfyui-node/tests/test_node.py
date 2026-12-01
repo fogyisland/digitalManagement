@@ -261,5 +261,65 @@ class MissingInputTest(unittest.TestCase):
         self.assertIn("JSON", status)
 
 
+class StorageNoteTest(unittest.TestCase):
+    """The node says where its files will land.
+
+    The answer comes from the platform: only it knows which backend a tenant
+    has configured. The node's job is to put it into a sentence.
+    """
+
+    def test_the_active_backend_is_named(self):
+        from dam_node.node import _storage_note
+
+        note = _storage_note(
+            {"backend": "s3", "label": "S3 / OSS", "target": "dam-assets", "available": []}
+        )
+        self.assertIn("S3 / OSS", note)
+        self.assertIn("dam-assets", note)
+
+    def test_the_other_configured_backends_are_listed(self):
+        """An operator switching backends in the console wants to see in
+        ComfyUI that the switch happened."""
+        from dam_node.node import _storage_note
+
+        note = _storage_note(
+            {
+                "backend": "local",
+                "label": "平台存储",
+                "available": [
+                    {"backend": "local", "label": "平台存储", "enabled": True, "active": True},
+                    {"backend": "s3", "label": "S3 / OSS", "enabled": True, "active": False},
+                    {"backend": "azure", "label": "Azure Blob", "enabled": False, "active": False},
+                ],
+            }
+        )
+        self.assertIn("S3 / OSS", note)
+        self.assertNotIn("Azure Blob", note, "an unconfigured backend is not offered")
+
+    def test_a_fallback_is_explained(self):
+        """A backend saved but unfinished writes to platform storage. Saying
+        '百度网盘' there would be a lie the operator finds out later."""
+        from dam_node.node import _storage_note
+
+        note = _storage_note(
+            {
+                "backend": "local",
+                "label": "平台存储",
+                "requested": "baidu",
+                "configured": False,
+                "available": [],
+            }
+        )
+        self.assertIn("平台存储", note)
+        self.assertIn("baidu", note)
+
+    def test_no_report_means_no_note(self):
+        from dam_node.node import _storage_note
+
+        self.assertEqual(_storage_note(None), "")
+        self.assertEqual(_storage_note({}), "")
+        self.assertEqual(_storage_note("local"), "")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -37,6 +37,8 @@ const { emitAssetEvent, restoreAsset, resolveCategoryId } = assetWrites;
 const { parseWebhookEvents } = require('./dto');
 const { assertQuota } = require('./quota');
 const { put: putStoredFile } = storageConfig;
+const { categoryPath, storagePath: storagePathFor } = require('./category-path');
+const { dayFoldersFor } = require('./day-folder');
 const {
   extensionOf,
   contentTypeForUpload,
@@ -110,8 +112,11 @@ async function processUpload({ db, storageDir, file, ownerId, source, extra, ten
 
   // The row records which backend holds the bytes. A tenant may switch later;
   // the file stays where it was written, and the read side asks the row, not
-  // the current tenant setting.
-  const activeBackend = (await storageConfig.configFor(db, effectiveTenantId)).storage_backend;
+  // the current tenant setting. The value recorded is the one the write
+  // **really** used, not the one the settings page asked for: an unfinished
+  // backend falls back to platform storage, and a row that kept saying
+  // otherwise would send every later read to a store that never got the file.
+  const preferredBackend = (await storageConfig.configFor(db, effectiveTenantId)).storage_backend;
   const sourcePath = file.path || null;
   const hash = sourcePath
     ? await hashFile(sourcePath)
@@ -140,19 +145,55 @@ async function processUpload({ db, storageDir, file, ownerId, source, extra, ten
   // route reads back to decide the content type, so it is written from the
   // list rather than from the request.
   const storageName = `${id}${extension}`;
-  const storagePath = path.join('originals', storageName);
-  const destination = path.join(storageDir, storagePath);
+  // Read the incoming metadata before the path is built: the folder chain
+  // comes from the category the row will actually point at.
+  const {
+    source_tool = null,
+    prompt = null,
+    seed = null,
+    model_name = null,
+    job_id = null,
+    metadata = null,
+    workflow_json = null,
+    title = null,
+    description = null,
+    category_id = null,
+    tag_names = null,
+  } = extra || {};
+  // A file that names no folder is filed under its media type and the day it
+  // arrived. This lives here, not at each door, so the admin upload, the URL
+  // import, the chunked upload and the ComfyUI hand-back all behave the same
+  // way and a door added later inherits the rule.
+  //
+  // The date is part of the **storage path**, not a category row: a date is an
+  // attribute of the file, and `categories` is unique on `(tenant_id, name)`,
+  // which two same-named date folders would violate.
+  const assetType = detectAssetType(mimeType);
+  const safeCategoryId = category_id
+    ? await resolveCategoryId(db, effectiveTenantId, category_id)
+    : null;
+  // `folders` is either the category chain or the date chain; both describe the
+  // directory the file is written into.
+  const folders = safeCategoryId
+    ? await categoryPath(db, effectiveTenantId, safeCategoryId)
+    : await dayFoldersFor(db, effectiveTenantId, assetType);
+  const storagePath = folders.length
+    ? storagePathFor('originals', folders, storageName)
+    : path.join('originals', storageName);
   // The tenant may keep its files locally or in an S3-compatible store. The
   // backend decides where the bytes go; the relative path stays the same in
   // both cases so signed links and asset rows never change shape.
-  await putStoredFile(
+  const written = await putStoredFile(
     db,
     effectiveTenantId,
     storagePath,
     sourcePath ? { path: sourcePath } : file.buffer,
     mimeType,
-    activeBackend,
+    preferredBackend,
   );
+  // What the write really used. Everything below — the thumbnail and the row —
+  // follows this, so a fallback never splits one asset across two stores.
+  const activeBackend = written && written.backend ? written.backend : preferredBackend;
 
   let width = null;
   let height = null;
@@ -168,7 +209,9 @@ async function processUpload({ db, storageDir, file, ownerId, source, extra, ten
       width = meta.width ?? null;
       height = meta.height ?? null;
       const thumbName = `${id}.webp`;
-      const thumbRelative = path.join('thumbnails', thumbName);
+      const thumbRelative = folders.length
+        ? storagePathFor('thumbnails', folders, thumbName)
+        : path.join('thumbnails', thumbName);
       const thumbnail = await sharp(pixels)
         .resize(400, 400, { fit: 'cover' })
         .webp({ quality: 80 })
@@ -184,22 +227,7 @@ async function processUpload({ db, storageDir, file, ownerId, source, extra, ten
     console.warn('[thumb] failed (non-fatal):', e.message);
   }
 
-  const assetType = detectAssetType(mimeType);
-  const {
-    source_tool = null,
-    prompt = null,
-    seed = null,
-    model_name = null,
-    job_id = null,
-    metadata = null,
-    workflow_json = null,
-    title = null,
-    description = null,
-    category_id = null,
-    tag_names = null,
-    library_kind = null,
-    expires_at = null,
-  } = extra || {};
+  const { library_kind = null, expires_at = null } = extra || {};
   // Ingested content starts in the person's own library. A tenant administrator
   // can later promote it into the company library; the caller cannot choose
   // that on ingestion.
@@ -231,9 +259,6 @@ async function processUpload({ db, storageDir, file, ownerId, source, extra, ten
   // that happens on the way in, not here.)
   const workflowText =
     workflow_json !== null && workflow_json !== undefined ? String(workflow_json) : null;
-
-  // The category has to be one of this tenant's — see `resolveCategoryId`.
-  const safeCategoryId = await resolveCategoryId(db, effectiveTenantId, category_id);
 
   await db
     .prepare(

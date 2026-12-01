@@ -29,6 +29,7 @@ const { toAsset } = require('../lib/dto');
 const { findAssetById, processUpload, replaceTags, resolveCategoryId } = require('../lib/assets');
 const { registerNode } = require('../lib/comfy-nodes');
 const { saveWorkflow } = require('../lib/personal-workflows');
+const { storageSummary } = require('../lib/storage-summary');
 const { currentSettings } = require('../lib/platform-settings');
 const { fetchRemoteFile } = require('../lib/net');
 const { metadataText, parseSeed } = require('../lib/util');
@@ -150,6 +151,7 @@ function createIngestRouter({ db, uploader }) {
           const status = error && error.status ? error.status : 502;
           return res.status(status).json({ detail: error.message });
         }
+        const extras = uploadExtras(body);
         const result = await processUpload({
           db,
           storageDir: getConfig().storageDir,
@@ -162,7 +164,7 @@ function createIngestRouter({ db, uploader }) {
           ownerId: req.apiKey?.user_id ?? null,
           source: 'ingest',
           tenantId,
-          extra: uploadExtras(body),
+          extra: extras,
         });
         if (!result.duplicate) {
           await auditIngest(db, req, {
@@ -320,6 +322,11 @@ function createIngestRouter({ db, uploader }) {
       const settings = currentSettings();
       const platformUrl = settings.access_domain || requestOrigin(req);
 
+      // The node is told where its files will land, so the operator can see
+      // the active backend in ComfyUI without opening the console. No
+      // credential is in this answer: the node uploads through this server.
+      const storage = await storageSummary(db, req.tenantScope.tenantId);
+
       return res.json({
         node_id: node.id,
         node_key: node.node_key,
@@ -327,7 +334,17 @@ function createIngestRouter({ db, uploader }) {
         platform_url: platformUrl,
         status: node.status,
         last_seen_at: node.last_seen_at,
+        storage,
       });
+    }),
+  );
+
+  // Where this tenant's uploads go, for a node that wants to show it.
+  router.get(
+    '/storage',
+    apiKeyRequired(db, 'read'),
+    asyncHandler(async (req, res) => {
+      return res.json(await storageSummary(db, req.tenantScope.tenantId));
     }),
   );
 

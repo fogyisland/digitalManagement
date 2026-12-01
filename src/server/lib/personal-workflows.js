@@ -42,8 +42,18 @@ async function saveWorkflow(db, storageDir, input) {
     .get(tenantId, jobId);
   const id = existing ? existing.id : nanoid();
   const relativePath = path.join('workflows', `${id}.json`);
-  const activeBackend = (await storageBackendModule.configFor(db, tenantId)).storage_backend;
-  await storageBackendModule.put(db, tenantId, relativePath, jsonText, 'application/json', activeBackend);
+  const preferred = (await storageBackendModule.configFor(db, tenantId)).storage_backend;
+  const written = await storageBackendModule.put(
+    db,
+    tenantId,
+    relativePath,
+    jsonText,
+    'application/json',
+    preferred,
+  );
+  // Record where the bytes really are, so a fallback does not leave a row
+  // pointing at a store that never received the file.
+  const activeBackend = written && written.backend ? written.backend : preferred;
 
   const name = String(input.name || '').trim() || jobId;
   if (existing) {

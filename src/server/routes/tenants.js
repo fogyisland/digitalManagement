@@ -41,6 +41,10 @@ const { asyncHandler } = require('../lib/http');
 const { writeAudit } = require('../lib/platform');
 const { emitTenantEvent } = require('../lib/tenant-events');
 const {
+  configFor: storageConfigFor,
+  backendAvailability,
+} = require('../lib/storage-backend');
+const {
   createTenant,
   updateTenant,
   deleteTenant,
@@ -60,15 +64,23 @@ function createTenantsRouter({ db }) {
     asyncHandler(async (_req, res) => {
       const rows = await db
         .prepare(
-          'SELECT id, name, slug, status, quota_bytes, default_user_quota_bytes, created_at FROM tenants ORDER BY created_at ASC, name ASC',
+          'SELECT id, name, slug, status, quota_bytes, default_user_quota_bytes, storage_backend, created_at FROM tenants ORDER BY created_at ASC, name ASC',
         )
         .all();
       // The counts are what the platform administrator looks at before they
-      // suspend or remove a tenant, so the list carries them.
+      // suspend or remove a tenant, so the list carries them. The storage
+      // dots say which backends the tenant could use and which one is active.
       const items = [];
       for (const row of rows) {
         const counts = await tenantCounts(db, row.id);
-        items.push(toTenant({ ...row, ...counts }));
+        const config = await storageConfigFor(db, row.id);
+        items.push(
+          toTenant({
+            ...row,
+            ...counts,
+            storage_backends: backendAvailability(config),
+          }),
+        );
       }
       return res.json({ items });
     }),

@@ -34,8 +34,39 @@ function text(value) {
 }
 
 function toSettings(row) {
+  const backend = ['s3', 'azure', 'baidu'].includes(row.storage_backend) ? row.storage_backend : 'local';
+  // Whether the selected backend is finished. A tenant that chose Baidu and
+  // has not filled the credentials in is writing to platform storage, and the
+  // settings page has to say so — otherwise the form says one thing and the
+  // files do another.
+  const configured = storageBackend.credentialsComplete(
+    {
+      storage_backend: backend,
+      s3: {
+        endpoint: text(row.s3_endpoint),
+        bucket: text(row.s3_bucket),
+        accessKey: text(row.s3_access_key),
+        secretKey: text(row.s3_secret_key),
+      },
+      azure: {
+        account: text(row.azure_account),
+        container: text(row.azure_container),
+        key: text(row.azure_key),
+      },
+      baidu: {
+        appName: text(row.baidu_app_name),
+        appKey: text(row.baidu_app_key),
+        appSecret: text(row.baidu_app_secret),
+        refreshToken: text(row.baidu_refresh_token),
+      },
+    },
+    backend,
+  );
   return {
-    storage_backend: ['s3', 'azure', 'baidu'].includes(row.storage_backend) ? row.storage_backend : 'local',
+    storage_backend: backend,
+    // What new uploads really use right now.
+    effective_backend: configured ? backend : 'local',
+    backend_configured: configured,
     s3_endpoint: text(row.s3_endpoint),
     s3_bucket: text(row.s3_bucket),
     s3_region: text(row.s3_region) || 'us-east-1',

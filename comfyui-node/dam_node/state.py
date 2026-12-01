@@ -35,6 +35,9 @@ class NodeState:
     node_key: str = ""
     #: The row the platform gave it.
     node_id: str = ""
+    #: Where the platform said this node's files go, as it last reported it.
+    #: A dict (or empty), not a string: `merged` treats other fields as text.
+    storage: Optional[dict] = None
 
     def merged(self, **changes) -> "NodeState":
         """A copy with some fields replaced and the others kept.
@@ -47,10 +50,17 @@ class NodeState:
             "token": self.token,
             "node_key": self.node_key,
             "node_id": self.node_id,
+            "storage": self.storage,
         }
         for name, value in changes.items():
             if name not in values:
                 raise KeyError(name)
+            if name == "storage":
+                # A report from the platform replaces an older one wholesale;
+                # an empty one leaves what is known alone.
+                if isinstance(value, dict) and value:
+                    values["storage"] = value
+                continue
             text = str(value or "").strip()
             if text:
                 values[name] = text
@@ -94,6 +104,7 @@ def load_state(path: Optional[str] = None) -> NodeState:
         token=str(payload.get("token") or "").strip(),
         node_key=str(payload.get("node_key") or "").strip(),
         node_id=str(payload.get("node_id") or "").strip(),
+        storage=payload.get("storage") if isinstance(payload.get("storage"), dict) else None,
     )
 
 
@@ -113,6 +124,8 @@ def save_state(state: NodeState, path: Optional[str] = None) -> None:
         "node_key": state.node_key,
         "node_id": state.node_id,
     }
+    if state.storage:
+        payload["storage"] = state.storage
     with open(target, "w", encoding="utf-8") as handle:
         json.dump(payload, handle, indent=2, ensure_ascii=False)
     # The file holds a credential. On a POSIX system the mode is the only

@@ -72,6 +72,34 @@ class StateFileTest(unittest.TestCase):
         )
         self.assertEqual(merged.platform_url, "https://dam.example.com")
 
+    def test_the_storage_report_survives_a_round_trip(self):
+        """Where the files go is remembered too, so the next run can say it
+        without registering again."""
+        from dam_node.state import NodeState, load_state, save_state
+
+        storage = {
+            "backend": "s3",
+            "label": "S3 / OSS",
+            "target": "dam-assets",
+            "folders": ["图片", "影片"],
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "state.json")
+            save_state(NodeState(token="dam_key", storage=storage), path)
+            loaded = load_state(path)
+
+        self.assertEqual(loaded.storage, storage)
+
+    def test_an_empty_storage_report_does_not_erase_the_known_one(self):
+        """A registration that does not name a backend leaves the last answer
+        alone — an unknown place is not a move."""
+        from dam_node.state import NodeState
+
+        state = NodeState(storage={"backend": "local", "label": "平台存储"})
+        self.assertEqual(state.merged(storage=None).storage, {"backend": "local", "label": "平台存储"})
+        self.assertEqual(state.merged(storage={}).storage, {"backend": "local", "label": "平台存储"})
+        self.assertEqual(state.merged(storage={"backend": "s3"}).storage, {"backend": "s3"})
+
     def test_the_file_is_written_for_its_owner_only(self):
         """The file holds a credential. On a POSIX system the mode is the
         only thing keeping another user on the machine out of it."""

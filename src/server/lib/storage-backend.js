@@ -78,23 +78,80 @@ function withPrefix(prefix, relativePath) {
 }
 
 /**
+ * The backend a request should really use.
+ *
+ * A backend chosen on the settings page but not finished is not a backend:
+ * writing into it fails on the first file, and the operator reads that as
+ * "uploads are broken". Falling back to the platform's own storage keeps the
+ * product working while the form is still being filled in.
+ *
+ * The **caller must record the result**, not its own intention. A row that
+ * says `baidu` while the bytes are on the platform disk sends every later read
+ * to a backend that never received the file.
+ *
+ * @param {object} config result of `configFor`
+ * @param {string|null|undefined} requested the backend named by the row
+ * @returns {string}
+ */
+function effectiveBackend(config, requested) {
+  const wanted = requested || (config && config.storage_backend) || 'local';
+  if (wanted === 'local') return 'local';
+  return credentialsComplete(config || {}, wanted) ? wanted : 'local';
+}
+
+/**
+ * Whether one backend's credentials are all present.
+ *
+ * This is the single definition of "configured": the storage summary, the
+ * write path and the console's dots all read it here, so they can never
+ * disagree about whether a backend is usable.
+ *
+ * @param {object} config result of `configFor`
+ * @param {string} backend
+ * @returns {boolean}
+ */
+function credentialsComplete(config, backend) {
+  const s3 = config.s3 || {};
+  const azure = config.azure || {};
+  const baidu = config.baidu || {};
+  if (backend === 'local') return true;
+  if (backend === 's3') return Boolean(s3.endpoint && s3.bucket && s3.accessKey && s3.secretKey);
+  if (backend === 'azure') return Boolean(azure.account && azure.container && azure.key);
+  if (backend === 'baidu') {
+    return Boolean(baidu.appName && baidu.appKey && baidu.appSecret && baidu.refreshToken);
+  }
+  return false;
+}
+
+/**
  * Write bytes to the tenant's chosen backend.
  *
  * `forcedBackend` pins the write to the backend that was active when the row
  * was created; it exists so a later switch does not change where an existing
  * file is looked for.
+ *
+ * @returns {Promise<{backend: string}>} the backend the bytes really went to
  */
 async function put(db, tenantId, relativePath, body, contentType = 'application/octet-stream', forcedBackend) {
   const config = await configFor(db, tenantId);
-  const active = forcedBackend || config.storage_backend;
+  const requested = forcedBackend || config.storage_backend;
+  const active = effectiveBackend(config, requested);
+  if (active !== requested) {
+    console.warn(
+      `[storage] tenant ${tenantId} has ${requested || 'local'} selected but not configured; writing to platform storage`,
+    );
+  }
   if (active === 's3') {
-    return s3.putObject(config.s3, withPrefix(config.s3.prefix, relativePath), body, contentType);
+    await s3.putObject(config.s3, withPrefix(config.s3.prefix, relativePath), body, contentType);
+    return { backend: active };
   }
   if (active === 'azure') {
-    return azure.putObject(config.azure, withPrefix(config.azure.prefix, relativePath), body, contentType);
+    await azure.putObject(config.azure, withPrefix(config.azure.prefix, relativePath), body, contentType);
+    return { backend: active };
   }
   if (active === 'baidu') {
-    return baidu.putObject(config.baidu, withPrefix(config.baidu.prefix, relativePath), body, contentType);
+    await baidu.putObject(config.baidu, withPrefix(config.baidu.prefix, relativePath), body, contentType);
+    return { backend: active };
   }
   const absolute = path.join(getConfig().storageDir, relativePath);
   fs.mkdirSync(path.dirname(absolute), { recursive: true });
@@ -105,11 +162,12 @@ async function put(db, tenantId, relativePath, body, contentType = 'application/
   } else {
     throw new Error('Unsupported file body for local storage');
   }
+  return { backend: active };
 }
 
 async function remove(db, tenantId, relativePath, forcedBackend) {
   const config = await configFor(db, tenantId);
-  const active = forcedBackend || config.storage_backend;
+  const active = effectiveBackend(config, forcedBackend || config.storage_backend);
   if (active === 's3') {
     return s3.deleteObject(config.s3, withPrefix(config.s3.prefix, relativePath));
   }
@@ -129,14 +187,14 @@ async function remove(db, tenantId, relativePath, forcedBackend) {
  */
 async function presign(db, tenantId, relativePath, expiresSeconds = 3600, forcedBackend) {
   const config = await configFor(db, tenantId);
-  if ((forcedBackend || config.storage_backend) !== 's3') return null;
+  if (effectiveBackend(config, forcedBackend || config.storage_backend) !== 's3') return null;
   return s3.presignGet(config.s3, withPrefix(config.s3.prefix, relativePath), expiresSeconds);
 }
 
 /** Read an object from a backend that cannot be reached by redirect. */
 async function read(db, tenantId, relativePath, forcedBackend) {
   const config = await configFor(db, tenantId);
-  const active = forcedBackend || config.storage_backend;
+  const active = effectiveBackend(config, forcedBackend || config.storage_backend);
   if (active === 'azure') {
     return azure.getObject(config.azure, withPrefix(config.azure.prefix, relativePath));
   }
@@ -154,6 +212,46 @@ async function test(db, tenantId) {
   return true;
 }
 
+/**
+ * Which backends this tenant can actually use.
+ *
+ * The platform's own storage is always available — it needs no credentials.
+ * The other three are available once their credentials are complete; a
+ * half-filled form is not "enabled", because a write to it would fail on the
+ * first file. The console shows one dot per backend, so an operator can see at
+ * a glance what a tenant could switch to.
+ *
+ * `active` marks the backend new uploads really go to. It follows the
+ * **effective** backend, not the one the form names: a tenant that selected
+ * Baidu without finishing it writes to platform storage, and the dot has to
+ * agree with where the files are or the console is describing a different
+ * system than the one running.
+ *
+ * `requested` marks the one the settings page names, so the console can say
+ * "selected but not configured yet".
+ *
+ * @param {object} config result of `configFor`
+ * @returns {Array<{backend: string, label: string, enabled: boolean,
+ *                  active: boolean, requested: boolean}>}
+ */
+function backendAvailability(config) {
+  const requested = (config && config.storage_backend) || 'local';
+  const active = effectiveBackend(config, requested);
+  const labels = {
+    local: '平台存储',
+    s3: 'S3 / OSS',
+    azure: 'Azure Blob',
+    baidu: '百度网盘',
+  };
+  return ['local', 's3', 'azure', 'baidu'].map((backend) => ({
+    backend,
+    label: labels[backend],
+    enabled: credentialsComplete(config || {}, backend),
+    active: active === backend,
+    requested: requested === backend,
+  }));
+}
+
 /** A fingerprint so two configurations can be told apart without secrets. */
 function fingerprint(config) {
   return crypto
@@ -168,4 +266,16 @@ function fingerprint(config) {
     .slice(0, 12);
 }
 
-module.exports = { configFor, put, remove, presign, read, test, fingerprint, withPrefix };
+module.exports = {
+  configFor,
+  put,
+  remove,
+  presign,
+  read,
+  test,
+  fingerprint,
+  withPrefix,
+  backendAvailability,
+  effectiveBackend,
+  credentialsComplete,
+};

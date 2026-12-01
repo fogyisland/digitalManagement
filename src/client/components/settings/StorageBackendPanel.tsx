@@ -31,6 +31,18 @@ interface ProviderValues {
 
 const LABEL = { color: tokens.color.textMuted, fontSize: tokens.fontSize.sm } as const;
 
+/** The name an operator reads for a backend. */
+const BACKEND_LABELS: Record<StorageSettings['storage_backend'], string> = {
+  local: '平台存储',
+  s3: 'S3 / OSS',
+  azure: 'Azure Blob',
+  baidu: '百度网盘',
+};
+
+function labelOf(backend: StorageSettings['storage_backend']): string {
+  return BACKEND_LABELS[backend] ?? backend;
+}
+
 /**
  * Tenant storage backend: platform filesystem, S3-compatible, Azure Blob or
  * Baidu Netdisk. Exactly one is active for new writes; switching does not move
@@ -133,6 +145,13 @@ export default function StorageBackendPanel(): JSX.Element {
       }
     >
       <Text style={LABEL}>新写入的文件存在哪里；四选一，切换不会搬运已有文件。</Text>
+      {backend !== 'local' && settings && !settings.backend_configured ? (
+        <div style={{ marginTop: tokens.space[2] }}>
+          <Text style={{ color: tokens.color.comfyui, fontSize: tokens.fontSize.sm }}>
+            凭据还没填全，新文件暂时写入平台存储；填完并保存后才会真正写入 {labelOf(backend)}。
+          </Text>
+        </div>
+      ) : null}
       <div style={{ marginTop: tokens.space[3] }}>
         <Segmented<StorageSettings['storage_backend']>
           value={backend}
