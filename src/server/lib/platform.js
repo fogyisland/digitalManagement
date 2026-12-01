@@ -49,11 +49,83 @@ async function platformStats(db) {
          (SELECT COUNT(*) FROM request_logs WHERE created_at >= DATE_SUB(NOW(), INTERVAL 24 HOUR)) AS requests_24h,
          (SELECT COALESCE(SUM(bytes_in), 0) FROM request_logs WHERE created_at >= DATE_SUB(NOW(), INTERVAL 24 HOUR)) AS bytes_in_24h,
          (SELECT COALESCE(SUM(bytes_out), 0) FROM request_logs WHERE created_at >= DATE_SUB(NOW(), INTERVAL 24 HOUR)) AS bytes_out_24h,
-         (SELECT COUNT(*) FROM request_logs WHERE created_at >= DATE_SUB(NOW(), INTERVAL 24 HOUR) AND status >= 400) AS errors_24h`,
+         (SELECT COUNT(*) FROM request_logs WHERE created_at >= DATE_SUB(NOW(), INTERVAL 24 HOUR) AND status >= 400) AS errors_24h,
+         -- Ingest traffic: the doors external systems push files through.
+         (SELECT COUNT(*) FROM request_logs
+           WHERE created_at >= DATE_SUB(NOW(), INTERVAL 24 HOUR)
+             AND (path LIKE '/api/ingest/%' OR path LIKE '/api/public/%')) AS imports_24h,
+         (SELECT COALESCE(SUM(bytes_in), 0) FROM request_logs
+           WHERE created_at >= DATE_SUB(NOW(), INTERVAL 24 HOUR)
+             AND (path LIKE '/api/ingest/%' OR path LIKE '/api/public/%')) AS import_bytes_24h,
+         (SELECT COUNT(*) FROM assets
+           WHERE created_at >= DATE_SUB(NOW(), INTERVAL 24 HOUR) AND status != 'deleted') AS uploads_24h,
+         (SELECT COUNT(DISTINCT user_id) FROM request_logs
+           WHERE created_at >= DATE_SUB(NOW(), INTERVAL 24 HOUR) AND user_id IS NOT NULL) AS active_accounts_24h,
+         -- The access layer: credentials and the machines that talk to them.
+         (SELECT COUNT(*) FROM api_keys WHERE is_active = 1) AS api_keys_active,
+         (SELECT COUNT(*) FROM mcp_tokens) AS mcp_tokens,
+         (SELECT COUNT(*) FROM mcp_tokens WHERE status = 'pending') AS mcp_tokens_pending,
+         (SELECT COUNT(*) FROM mcp_tokens WHERE status = 'approved' AND is_active = 1) AS mcp_tokens_active,
+         (SELECT COUNT(*) FROM webhook_endpoints WHERE is_active = 1) AS webhooks_active,
+         (SELECT COUNT(*) FROM comfy_nodes) AS comfy_nodes,
+         (SELECT COUNT(*) FROM comfy_nodes
+           WHERE last_seen_at >= DATE_SUB(NOW(), INTERVAL 15 MINUTE)) AS comfy_nodes_online,
+         (SELECT COUNT(*) FROM personal_workflows) AS workflows,
+         (SELECT COALESCE(SUM(file_size), 0) FROM personal_workflows) AS workflow_bytes`,
     )
     .get();
 
+  // Where each tenant keeps its files. A tenant chooses one backend, so this
+  // is the map an operator needs before changing a provider's credentials.
+  // tenant-lint: allow the platform overview counts every tenant's backend
+  const backends = await db
+    .prepare(
+      `SELECT COALESCE(storage_backend, 'local') AS backend, COUNT(*) AS c
+         FROM tenants GROUP BY COALESCE(storage_backend, 'local')`,
+    )
+    .all();
+
+  // The heaviest tenants, so "who is using the disk" has an answer.
+  // tenant-lint: allow the platform overview ranks every tenant
+  const topTenants = await db
+    .prepare(
+      `SELECT t.id, t.name, t.storage_backend,
+              (SELECT COUNT(*) FROM assets a WHERE a.tenant_id = t.id AND a.status != 'deleted') AS assets,
+              (SELECT COALESCE(SUM(a.file_size), 0) FROM assets a WHERE a.tenant_id = t.id AND a.status != 'deleted') AS bytes
+         FROM tenants t
+        ORDER BY bytes DESC
+        LIMIT 5`,
+    )
+    .all();
+
+  const backendCounts = { local: 0, s3: 0, azure: 0, baidu: 0 };
+  for (const row of backends) {
+    const key = String(row.backend);
+    if (key in backendCounts) backendCounts[key] = Number(row.c);
+  }
+
   return {
+    imports_24h: Number(totals.imports_24h),
+    import_bytes_24h: Number(totals.import_bytes_24h),
+    uploads_24h: Number(totals.uploads_24h),
+    active_accounts_24h: Number(totals.active_accounts_24h),
+    api_keys_active: Number(totals.api_keys_active),
+    mcp_tokens: Number(totals.mcp_tokens),
+    mcp_tokens_pending: Number(totals.mcp_tokens_pending),
+    mcp_tokens_active: Number(totals.mcp_tokens_active),
+    webhooks_active: Number(totals.webhooks_active),
+    comfy_nodes: Number(totals.comfy_nodes),
+    comfy_nodes_online: Number(totals.comfy_nodes_online),
+    workflows: Number(totals.workflows),
+    workflow_bytes: Number(totals.workflow_bytes),
+    storage_backends: backendCounts,
+    top_tenants: topTenants.map((row) => ({
+      id: row.id,
+      name: row.name,
+      storage_backend: row.storage_backend || 'local',
+      assets: Number(row.assets || 0),
+      storage_bytes: Number(row.bytes || 0),
+    })),
     tenants: Number(totals.tenants),
     active_tenants: Number(totals.active_tenants),
     accounts: Number(totals.accounts),

@@ -400,6 +400,47 @@ export interface PlatformStats {
   bytes_out_24h: number
   /** 最近 24 小时里出错（4xx / 5xx）的请求数。 */
   errors_24h: number
+  /** 最近 24 小时经接入通道（ingest / delivery）进来的请求数。 */
+  imports_24h: number
+  /** 最近 24 小时经接入通道进来的字节数。 */
+  import_bytes_24h: number
+  /** 最近 24 小时新入库的资产数。 */
+  uploads_24h: number
+  /** 最近 24 小时有过活动的账号数。 */
+  active_accounts_24h: number
+  /** 启用中的 API Key 数。 */
+  api_keys_active: number
+  /** MCP 令牌总数。 */
+  mcp_tokens: number
+  /** 待审批的 MCP 令牌数。 */
+  mcp_tokens_pending: number
+  /** 已启用且已批准的 MCP 令牌数。 */
+  mcp_tokens_active: number
+  /** 启用中的 Webhook 数。 */
+  webhooks_active: number
+  /** 注册过的 ComfyUI 节点数。 */
+  comfy_nodes: number
+  /** 15 分钟内有心跳的节点数。 */
+  comfy_nodes_online: number
+  /** 个人工作流 JSON 数量。 */
+  workflows: number
+  /** 个人工作流 JSON 占用字节数。 */
+  workflow_bytes: number
+  /** 各存储后端的租户数量。 */
+  storage_backends: {
+    local: number
+    s3: number
+    azure: number
+    baidu: number
+  }
+  /** 占用空间最多的租户（最多 5 个）。 */
+  top_tenants: Array<{
+    id: string
+    name: string
+    storage_backend: 'local' | 's3' | 'azure' | 'baidu'
+    assets: number
+    storage_bytes: number
+  }>
 }
 
 /** 平台层看到的账号——跨租户。 */

@@ -1,17 +1,16 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Button, Typography } from 'antd';
+import { Button, Table, Typography } from 'antd';
 import { ReloadOutlined } from '@ant-design/icons';
 import { platformApi } from '@/api/platform';
 import { PageHeader, Panel, StateBlock } from '@/components/ui';
 import { tokens } from '@/theme/tokens';
+import { formatBytes } from '@/utils/format';
 import { toError } from '@/utils/errors';
 import type { PlatformStats } from '@/types';
 
 const { Text } = Typography;
 
-/**
- * One number on the platform's ledger.
- */
+/** One number on the platform's ledger. */
 function Stat({
   label,
   value,
@@ -66,12 +65,53 @@ function Stat({
   );
 }
 
+/** A titled row of stats. Keeps the three groups visually separate. */
+function StatGroup({
+  title,
+  note,
+  children,
+}: {
+  title: string;
+  note?: string;
+  children: React.ReactNode;
+}): JSX.Element {
+  return (
+    <section style={{ display: 'flex', flexDirection: 'column', gap: tokens.space[3] }}>
+      <div style={{ display: 'flex', alignItems: 'baseline', gap: tokens.space[2], flexWrap: 'wrap' }}>
+        <Text style={{ color: tokens.color.text, fontWeight: tokens.fontWeight.semibold }}>
+          {title}
+        </Text>
+        {note ? (
+          <Text style={{ color: tokens.color.textMuted, fontSize: tokens.fontSize.xs }}>{note}</Text>
+        ) : null}
+      </div>
+      <div
+        style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
+          gap: tokens.space[3],
+        }}
+      >
+        {children}
+      </div>
+    </section>
+  );
+}
+
+const BACKEND_LABELS: Record<string, string> = {
+  local: '平台存储',
+  s3: 'S3 / OSS',
+  azure: 'Azure Blob',
+  baidu: '百度网盘',
+};
+
 /**
  * The platform's overview.
  *
- * One screen that answers "how big is this platform" — the numbers the
- * platform administrator sees before they decide anything about a tenant.
- * Every figure counts across every tenant; none of them is one tenant's.
+ * One screen that answers "how big is this platform, what is flowing through
+ * it, and where does it keep its files" — the questions a platform
+ * administrator has before touching any tenant. Every figure counts across
+ * every tenant; none of them is one tenant's.
  */
 export default function Overview(): JSX.Element {
   const [stats, setStats] = useState<PlatformStats | null>(null);
@@ -94,8 +134,8 @@ export default function Overview(): JSX.Element {
     void load();
   }, [load]);
 
-  const gb = (bytes: number): string => `${(bytes / 1024 ** 3).toFixed(2)} GB`;
-  const mb = (bytes: number): string => `${(bytes / 1024 ** 2).toFixed(1)} MB`;
+  const n = (value: number | undefined): string => (value === undefined ? '—' : String(value));
+  const size = (value: number | undefined): string => (value === undefined ? '—' : formatBytes(value));
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: tokens.space[5] }}>
@@ -119,91 +159,148 @@ export default function Overview(): JSX.Element {
         />
       ) : (
         <>
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
-              gap: tokens.space[3],
-            }}
-          >
+          <StatGroup title="规模" note="整个平台">
             <Stat
               label="租户"
-              value={stats ? String(stats.tenants) : '—'}
+              value={n(stats?.tenants)}
               hint={stats ? `${stats.active_tenants} 个还开着` : undefined}
             />
             <Stat
               label="账号"
-              value={stats ? String(stats.accounts) : '—'}
-              hint={stats ? `其中 ${stats.platform_administrators} 个平台管理员` : undefined}
+              value={n(stats?.accounts)}
+              hint={stats ? `${stats.active_accounts_24h} 个 24 小时内登录过` : undefined}
             />
             <Stat
               label="资产"
-              value={stats ? String(stats.assets) : '—'}
-              hint={stats ? `回收站里 ${stats.trashed_assets} 个` : undefined}
+              value={n(stats?.assets)}
+              hint={stats ? `回收站里 ${n(stats.trashed_assets)} 个` : undefined}
             />
             <Stat
               label="存储占用"
-              value={stats ? gb(stats.storage_bytes) : '—'}
-              hint={stats ? `${stats.categories} 个分类 · ${stats.tags} 个标签` : undefined}
+              value={size(stats?.storage_bytes)}
+              hint={stats ? `${n(stats.categories)} 个分类 · ${n(stats.tags)} 个标签` : undefined}
             />
-          </div>
+          </StatGroup>
 
-          <Text
-            style={{
-              color: tokens.color.textMuted,
-              fontSize: tokens.fontSize.sm,
-              fontWeight: tokens.fontWeight.medium,
-            }}
-          >
-            最近 24 小时
-          </Text>
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
-              gap: tokens.space[3],
-            }}
-          >
+          <StatGroup title="最近 24 小时" note="流量与导入">
+            <Stat label="请求" value={n(stats?.requests_24h)} hint="整个平台的 API 调用次数" />
             <Stat
-              label="请求"
-              value={stats ? String(stats.requests_24h) : '—'}
-              hint="整个平台的 API 调用次数"
+              label="导入"
+              value={n(stats?.imports_24h)}
+              hint={stats ? `接入通道带入 ${size(stats.import_bytes_24h)}` : 'Ingest / 投递通道'}
             />
             <Stat
-              label="进来"
-              value={stats ? mb(stats.bytes_in_24h) : '—'}
-              hint="请求体带进来的字节"
+              label="新入库资产"
+              value={n(stats?.uploads_24h)}
+              hint="24 小时内新增的资产"
             />
             <Stat
-              label="出去"
-              value={stats ? mb(stats.bytes_out_24h) : '—'}
-              hint="应答带出去的字节"
+              label="流量"
+              value={size(stats?.bytes_out_24h)}
+              hint={stats ? `进来 ${size(stats.bytes_in_24h)} · 错误 ${n(stats.errors_24h)} 次` : undefined}
+            />
+          </StatGroup>
+
+          <StatGroup title="接入层" note="凭证与节点">
+            <Stat
+              label="API Key"
+              value={n(stats?.api_keys_active)}
+              hint="启用中的密钥"
             />
             <Stat
-              label="错误"
-              value={stats ? String(stats.errors_24h) : '—'}
-              hint="4xx 与 5xx 的调用次数"
+              label="MCP 令牌"
+              value={n(stats?.mcp_tokens_active)}
+              hint={stats ? `共 ${n(stats.mcp_tokens)} 个 · 待审 ${n(stats.mcp_tokens_pending)} 个` : undefined}
             />
-          </div>
+            <Stat
+              label="Webhook"
+              value={n(stats?.webhooks_active)}
+              hint="启用中的推送端点"
+            />
+            <Stat
+              label="ComfyUI 节点"
+              value={n(stats?.comfy_nodes_online)}
+              hint={stats ? `共注册 ${n(stats.comfy_nodes)} 个 · 15 分钟内在线` : undefined}
+            />
+          </StatGroup>
+
+          <StatGroup title="存储分布" note="每个租户选择一个后端">
+            {(['local', 's3', 'azure', 'baidu'] as const).map((backend) => (
+              <Stat
+                key={backend}
+                label={BACKEND_LABELS[backend]}
+                value={n(stats?.storage_backends?.[backend])}
+                hint="个租户"
+              />
+            ))}
+          </StatGroup>
+
+          <Panel title="占用空间最多的租户">
+            <Table
+              rowKey="id"
+              size="small"
+              loading={loading}
+              dataSource={stats?.top_tenants ?? []}
+              pagination={false}
+              locale={{ emptyText: '还没有租户' }}
+              columns={[
+                {
+                  title: '租户',
+                  dataIndex: 'name',
+                  render: (value: string, row) => (
+                    <div style={{ display: 'flex', flexDirection: 'column' }}>
+                      <Text style={{ color: tokens.color.text }}>{value}</Text>
+                      <Text
+                        style={{
+                          color: tokens.color.textMuted,
+                          fontFamily: tokens.font.mono,
+                          fontSize: tokens.fontSize.xs,
+                        }}
+                      >
+                        {row.id}
+                      </Text>
+                    </div>
+                  ),
+                },
+                {
+                  title: '存储后端',
+                  dataIndex: 'storage_backend',
+                  width: 140,
+                  render: (value: string) => (
+                    <Text style={{ color: tokens.color.textMuted }}>
+                      {BACKEND_LABELS[value] ?? value}
+                    </Text>
+                  ),
+                },
+                {
+                  title: '资产',
+                  dataIndex: 'assets',
+                  width: 100,
+                  render: (value: number) => (
+                    <Text style={{ fontFamily: tokens.font.mono }}>{value}</Text>
+                  ),
+                },
+                {
+                  title: '占用',
+                  dataIndex: 'storage_bytes',
+                  width: 140,
+                  render: (value: number) => (
+                    <Text style={{ fontFamily: tokens.font.mono }}>{formatBytes(value)}</Text>
+                  ),
+                },
+              ]}
+            />
+          </Panel>
+
+          <Panel title="工作流库">
+            <Text style={{ color: tokens.color.textMuted, fontSize: tokens.fontSize.sm }}>
+              个人工作流 JSON 共 <strong style={{ color: tokens.color.text }}>{n(stats?.workflows)}</strong> 份，
+              占用 <strong style={{ color: tokens.color.text }}>{size(stats?.workflow_bytes)}</strong>。
+              这些文件与照片一起由 ComfyUI 节点写入，按个人归属，不计入上面的资产数。
+            </Text>
+          </Panel>
         </>
       )}
-
-      <Panel title="这一层能做什么">
-        <Text style={{ color: tokens.color.textMuted, fontSize: tokens.fontSize.base, lineHeight: 1.8 }}>
-          · <strong style={{ color: tokens.color.text }}>租户</strong>：平台上有哪些租户、它们叫什么、是否停用；
-          删除租户会连同它里面的资产、账号、分类、标签、密钥和文件一起消失。
-          <br />
-          · <strong style={{ color: tokens.color.text }}>账号</strong>：平台上所有租户的账号都在这里，
-          可以改角色、改归属租户、停用；平台管理员（能进平台门的那种角色）也在这一层授予。
-          <br />
-          · <strong style={{ color: tokens.color.text }}>审计</strong>：平台层做过的动作留痕。
-          <br />
-          · <strong style={{ color: tokens.color.text }}>调用日志</strong>：整个平台的进出流量——谁在什么时候
-          调了哪个接口、进来多少字节、出去多少字节。
-          <br />
-          · <strong style={{ color: tokens.color.text }}>MCP 令牌</strong>：这个账户给 AI 客户端的凭证。
-        </Text>
-      </Panel>
     </div>
   );
 }
