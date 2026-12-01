@@ -37,7 +37,8 @@ const { getConfig } = require('./config');
 const { createDb, createPool, ensureDatabase } = require('./lib/db');
 const { initSchema } = require('./lib/schema');
 const { seedDatabase } = require('./lib/seed');
-const { hasConfiguration } = require('./lib/init');
+const { hasConfiguration, initStatus } = require('./lib/init');
+const { createSetupGate } = require('./lib/setup-gate');
 const { reloadConfiguration } = require('./lib/reload');
 const { createUploader, uploadErrorHandler, reapExpiredUploadSessions } = require('./lib/upload');
 const { createRequestLogger, pruneRequestLogs } = require('./lib/request-log');
@@ -242,6 +243,20 @@ app.get('/api/health/ready', asyncHandler(async (_req, res) => {
 
 // --- Admin API --------------------------------------------------------------
 const uploader = createUploader();
+// --- The setup gate ---------------------------------------------------------
+// Before setup the browser belongs on `/init`; after it, `/init` is gone. The
+// gate runs before the wizard and the static frontend so neither can be
+// reached around it. The status is read through the same helper the wizard
+// uses, so the two can never disagree about whether setup is finished.
+const setupGate = createSetupGate({
+  status: () =>
+    initStatus({
+      envFile: ENV_FILE,
+      db: app.locals.isConfigured === false ? null : db,
+    }),
+});
+app.use(setupGate);
+
 // --- Init wizard (always mounted; the router closes itself when done) -------
 // The wizard is open only while the instance is uninitialized; the router
 // refuses every step once setup has written the signing key.
@@ -255,6 +270,9 @@ app.use(
       const result = await reloadConfiguration({ db, envFile: ENV_FILE });
       app.locals.isConfigured = true;
       app.locals.ready = Promise.resolve();
+      // Setup is finished: the gate must stop serving `/init` immediately,
+      // not up to two seconds later when its cached answer expires.
+      setupGate.invalidate();
       // The wizard brought the schema with it, so the request log has a table
       // to write into from here on.
       requestLogReady = true;

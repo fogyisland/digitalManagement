@@ -200,6 +200,7 @@ function effectiveSecret(envFile) {
  * @returns {Promise<boolean>}
  */
 async function isInitialized({ envFile, db }) {
+  if (initializedMarker(envFile)) return true;
   if (effectiveSecret(envFile).length === 0) return false;
   if (!db) return false;
   try {
@@ -350,7 +351,9 @@ async function initStatus({ envFile, db }) {
     // platform administrator — a superadmin on the wildcard tenant — and it
     // needs no tenant to exist. The first tenant is created from the
     // platform console afterwards.
-    initialized: hasSecret && hasPlatformAdmin,
+    // The explicit marker wins; without it, the two conditions still have to
+    // hold, so an installation set up by an older release stays locked.
+    initialized: initializedMarker(envFile) || (hasSecret && hasPlatformAdmin),
     steps: {
       database: hasDatabase,
       admin: hasPlatformAdmin,
@@ -382,7 +385,27 @@ const WIZARD_ENV_KEYS = [
   'DB_PASSWORD',
   'DB_NAME',
   'JWT_SECRET',
+  'INITIALIZED',
 ];
+
+/**
+ * The explicit lock the wizard writes when it finishes.
+ *
+ * Deriving "set up" from a signing key plus an administrator row is a guess
+ * about two other things; this marker is the answer itself. Once it is `true`
+ * the setup wizard is closed for good, even if a later check would have
+ * disagreed. An operator who wants to re-run setup removes the line by hand —
+ * which is the deliberate act it should be.
+ *
+ * @param {string} envFile
+ * @returns {boolean}
+ */
+function initializedMarker(envFile) {
+  const fromProcess = String(process.env.INITIALIZED || '').trim().toLowerCase();
+  if (fromProcess === 'true') return true;
+  const env = readEnvFile(envFile);
+  return String(env.INITIALIZED || '').trim().toLowerCase() === 'true';
+}
 
 /**
  * Apply the wizard-owned keys of an environment file to this process.
@@ -410,6 +433,7 @@ module.exports = {
   readEnvFile,
   renderEnv,
   effectiveSecret,
+  initializedMarker,
   hasConfiguration,
   writeEnvFile,
   mergeEnv,

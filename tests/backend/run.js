@@ -80,6 +80,13 @@ const SUITES = [
   // by the administrator step, one step later. Each step waits for the
   // other, and the operator is stuck.
   'init-resume.test.js',
+  // Before setup the browser belongs on `/init`; after setup `/init` is gone.
+  // Without the gate a fresh instance shows a login form nobody can use, and
+  // an initialized one keeps offering the wizard.
+  'setup-gate.test.js',
+  // The explicit lock the wizard writes: `INITIALIZED=true` outranks every
+  // derived check, so a lost key or administrator cannot reopen setup.
+  'init-marker.test.js',
   // The seed step writes to the database the wizard is pointed at. Before the
   // database step has run, nothing points anywhere — and the step used to
   // connect anyway, answering 500 or creating a schema named "undefined".

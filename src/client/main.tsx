@@ -24,10 +24,12 @@ import './styles/global.css'
  * @returns {Promise<void>}
  */
 async function redirectToWizardIfNeeded(): Promise<void> {
-  if (!window.location.pathname.startsWith('/app')) return
+  // The server already refuses these routes before setup (see
+  // `lib/setup-gate.js`). This is the browser-side half of the same rule: it
+  // also covers a page that was already open when the schema was reset.
   try {
     const status = await initApi.status()
-    if (!status.initialized) {
+    if (!status.initialized && !window.location.pathname.startsWith('/init')) {
       window.location.replace('/init')
     }
   } catch {

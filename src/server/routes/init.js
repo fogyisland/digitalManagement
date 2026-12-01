@@ -456,10 +456,19 @@ function createInitRouter({ db, reload }) {
     const jwtSecret = keepsSecret
       ? existingSecret
       : crypto.randomBytes(32).toString('hex');
-    writeEnvFile(envFile, mergeEnv(envFile, { JWT_SECRET: jwtSecret }), templateFileOf());
+    // The marker and the key are written together: from this moment the
+    // setup door is closed, and the same file says so. `INITIALIZED` is the
+    // authoritative lock — it is not derived from a key or a row, so it cannot
+    // quietly reopen if one of them is later removed.
+    writeEnvFile(
+      envFile,
+      mergeEnv(envFile, { JWT_SECRET: jwtSecret, INITIALIZED: 'true' }),
+      templateFileOf(),
+    );
     process.env.JWT_SECRET = jwtSecret;
+    process.env.INITIALIZED = 'true';
 
-    return { ok: true, jwt_secret_written: true };
+    return { ok: true, jwt_secret_written: true, initialized: true };
   }
 
   // --- the preview ----------------------------------------------------------
