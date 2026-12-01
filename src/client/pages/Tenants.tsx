@@ -75,6 +75,8 @@ interface CreateTenantValues {
   admin_username?: string;
   admin_email?: string;
   admin_password?: string;
+  /** Internal marker: the username this form derived, not one the operator typed. */
+  __derived_from?: string;
 }
 
 interface EditTenantValues {
@@ -199,8 +201,10 @@ export default function Tenants(): JSX.Element {
   const onCreate = async (values: CreateTenantValues): Promise<void> => {
     let created: Tenant & { admin?: CreatedTenantAdmin | null };
     try {
+      const { __derived_from: _derived, ...payload } = values;
       created = await tenantsApi.create({
-        ...values,
+        ...payload,
+        admin_username: values.admin_username?.trim(),
         quota_bytes: toBytes(values.quota_gb),
         default_user_quota_bytes: toBytes(values.default_user_quota_gb),
       } as TenantInput);
@@ -629,7 +633,28 @@ export default function Tenants(): JSX.Element {
           the split keeps it at roughly 16:9 and shows that one action creates
           three related things.
         */}
-        <Form<CreateTenantValues> form={createForm} layout="vertical">
+        <Form<CreateTenantValues>
+          form={createForm}
+          layout="vertical"
+          onValuesChange={(changed, all) => {
+            // A username is only unique *inside* a tenant, so a bare `admin`
+            // in every tenant is legal but impossible to tell apart. Derive a
+            // prefixed name from the tenant slug/name unless the operator has
+            // typed one of their own.
+            if (!('slug' in changed) && !('name' in changed)) return;
+            const current = String(all.admin_username || '').trim();
+            const derivedFrom = String(createForm.getFieldValue('__derived_from') || '');
+            if (current && current !== derivedFrom) return;
+            const source = String(all.slug || all.name || '')
+              .trim()
+              .toLowerCase()
+              .replace(/[^a-z0-9]+/g, '-')
+              .replace(/^-+|-+$/g, '');
+            const next = source ? `${source}-admin` : '';
+            createForm.setFieldsValue({ admin_username: next });
+            createForm.setFieldValue('__derived_from', next);
+          }}
+        >
           <Text style={{ color: tokens.color.textMuted, fontSize: tokens.fontSize.sm }}>
             一个请求会同时创建租户与它的管理员；管理员收到邮件后即可登录。
           </Text>
@@ -692,7 +717,7 @@ export default function Tenants(): JSX.Element {
                 name="admin_username"
                 label="用户名"
                 rules={[{ required: true, message: '请填写租户管理员用户名' }]}
-                extra="这个账号就是该租户的管理员。"
+                extra="建议带租户前缀，避免与其它租户的管理员同名。"
               >
                 <Input placeholder="例如：acme-admin" autoComplete="off" />
               </Form.Item>

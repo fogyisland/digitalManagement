@@ -370,6 +370,20 @@ export default function Accounts(): JSX.Element {
                 render: (value: string, row) => (
                   <span style={{ color: tokens.color.text, fontWeight: tokens.fontWeight.medium }}>
                     {value}
+                    {/*
+                      A username is unique *inside* a tenant, so two tenants
+                      can both have `admin`. Showing the tenant on the row is
+                      what tells them apart before anybody edits the wrong one.
+                    */}
+                    <Text
+                      style={{
+                        marginLeft: tokens.space[2],
+                        color: tokens.color.textMuted,
+                        fontSize: tokens.fontSize.xs,
+                      }}
+                    >
+                      @{tenantName(row.tenant_id)}
+                    </Text>
                     {row.display_name ? (
                       <Text
                         style={{

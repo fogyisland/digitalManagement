@@ -324,6 +324,16 @@ function createAuthRouter({ db }) {
       ? tenantAccounts.filter((row) => row.tenant_id === tenantSelector)
       : tenantAccounts;
     if (selected.length !== 1) {
+      // A name can exist in more than one tenant, and a credential that
+      // matches more than one account is ambiguous — not wrong. Answering
+      // "invalid credentials" would send the reader to reset a password that
+      // is correct. Say what is missing instead: the tenant.
+      if (!tenantSelector && tenantAccounts.length > 1) {
+        return res.status(400).json({
+          detail: '这个用户名在多个租户中都有，请先选择租户再登录',
+          code: 'TENANT_REQUIRED',
+        });
+      }
       loginThrottle.recordFailureOn(throttleKeys);
       return res.status(401).json({ detail: 'Invalid credentials' });
     }
