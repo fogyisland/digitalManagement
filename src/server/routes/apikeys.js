@@ -37,7 +37,8 @@ const { toApiKey } = require('../lib/dto');
 const { resolveWriteTenant, SUPERADMIN_ROLE } = require('../lib/tenant');
 const { auditAction } = require('../lib/audit');
 const { asyncHandler } = require('../lib/http');
-const { ROLE_LEVELS, roleLevel } = require('../lib/api-key-scopes');
+const { ROLE_LEVELS, roleLevel, clampScopes, unknownScopes } = require('../lib/api-key-scopes');
+const { toMysqlDateTime } = require('../lib/util');
 const { maySeeWholeTenant } = require('../lib/requests');
 const {
   PENDING,

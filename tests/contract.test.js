@@ -138,6 +138,7 @@ import {
   findTenantNameFixtureProblems,
 } from './lib/tenant-name-fixtures.js';
 import { findFilterEnumProblems } from './lib/filter-enum.js';
+import { findUndefinedReferences } from './lib/undefined-references.js';
 import {
   FILTER_ENUM_CASES,
   findFilterEnumFixtureProblems,
@@ -846,6 +847,21 @@ function runStaticLint() {
     'filter enums OK — every value a filter offers filters, and a filter that matches nothing ' +
       `says so (${FILTER_ENUM_CASES.length} fixtures)`,
   );
+
+  // 服务端引用了一个不存在的名字。
+  //
+  // 这不是「文档与实现不一致」，是**代码本身会抛异常**：重构时删掉一个
+  // import，函数体里还在用它，`node -e require(...)` 照样打印 loads ok，
+  // 因为函数体没被执行。四条校验（语法、类型、路由表、单元测试）都能放它
+  // 过去，最后是用户点一下按钮收到 500。
+  const undefinedRefs = findUndefinedReferences({ repoRoot: REPO_ROOT });
+  assert.deepEqual(
+    undefinedRefs,
+    [],
+    'undefined-reference lint failed (a name used but never defined):\n' +
+      undefinedRefs.map((v) => `  - ${v}`).join('\n'),
+  );
+  console.log('undefined references OK — every name used in src/server exists');
 
   // A DELETE that answers with no body must not be documented as one that
   // does. Seven of them said `200` with `{ok: true}` in the document while

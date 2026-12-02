@@ -66,11 +66,14 @@ function authHeaders(config, method, resource, contentType, contentLength) {
   // Content-Type is part of the canonical string; include it in the header
   // set used for signing but keep the casing Azure expects.
   const signedHeaders = contentType ? { ...headers, 'Content-Type': contentType } : headers;
-  constsig = signature(config, method, resource, signedHeaders, contentLength);
+  // 这里原本写成了 `constsig = signature(...)`——少了一个空格，于是给一个
+  // 未声明的名字赋值（严格模式下直接 ReferenceError），Azure 后端根本发不出
+  // 带签名的请求。静态检查抓到的正是它。
+  const sig = signature(config, method, resource, signedHeaders, contentLength);
   return {
     ...headers,
     ...(contentType ? { 'Content-Type': contentType } : {}),
-    Authorization: `SharedKey ${config.account}:${constsig}`,
+    Authorization: `SharedKey ${config.account}:${sig}`,
   };
 }
 
