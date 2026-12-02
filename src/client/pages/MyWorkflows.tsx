@@ -20,7 +20,7 @@ import { formatBytes, formatDate } from '@/utils/format';
 
 const { Text } = Typography;
 
-export default function MyWorkflows(): JSX.Element {
+export default function MyWorkflows({ embedded = false }: { embedded?: boolean } = {}): JSX.Element {
   const { message } = App.useApp();
   const user = useAuthStore((s) => s.user);
   const isAdmin = user?.role === 'admin' || user?.role === 'superadmin';
@@ -82,15 +82,17 @@ export default function MyWorkflows(): JSX.Element {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: tokens.space[4] }}>
-      <PageHeader
-        title="我的工作流库"
-        subtitle="ComfyUI 节点随照片一起提交的 workflow JSON，按任务保存在个人名下"
-        extra={
-          <Button icon={<ReloadOutlined />} loading={loading} onClick={() => void load()}>
-            刷新
-          </Button>
-        }
-      />
+      {embedded ? null : (
+        <PageHeader
+          title="我的工作流库"
+          subtitle="ComfyUI 节点随照片一起提交的 workflow JSON，按任务保存在个人名下"
+          extra={
+            <Button icon={<ReloadOutlined />} loading={loading} onClick={() => void load()}>
+              刷新
+            </Button>
+          }
+        />
+      )}
 
       <Panel>
         {error ? (

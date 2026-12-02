@@ -68,7 +68,9 @@ export default function Integrations(): JSX.Element {
     <div style={{ display: 'flex', flexDirection: 'column', gap: tokens.space[5] }}>
       <PageHeader
         title="集成"
-        subtitle={`${seesEveryone ? '本租户成员申请的' : '我的'} API Key ${countText(apiKeysStatus, apiKeys.length)} 个 · Webhook 端点已移到「偏好」设置`}
+        subtitle={`${
+          seesEveryone ? '本租户成员申请的' : '我的'
+        } API Key ${countText(apiKeysStatus, apiKeys.length)} 个 · 个人 Key 在「个人中心」管理 · Webhook 在「租户设置」里`}
       />
 
       {hasTenant ? (

@@ -19,11 +19,9 @@ const Organize = lazy(() => import('@/pages/Organize'));
 const Audit = lazy(() => import('@/pages/Audit'));
 const Integrations = lazy(() => import('@/pages/Integrations'));
 const ComfyNodes = lazy(() => import('@/pages/ComfyNodes'));
-const MyWorkflows = lazy(() => import('@/pages/MyWorkflows'));
 const Settings = lazy(() => import('@/pages/Settings'));
-const Profile = lazy(() => import('@/pages/Profile'));
+const UserProfile = lazy(() => import('@/pages/UserProfile'));
 const Users = lazy(() => import('@/pages/Users'));
-const Mcp = lazy(() => import('@/pages/Mcp'));
 const NotFound = lazy(() => import('@/pages/NotFound'));
 const InitWizard = lazy(() => import('@/pages/init/InitWizard'));
 
@@ -111,6 +109,28 @@ export const router = createBrowserRouter([
     { element: <SuperadminOnly />, children: [
       { path: 'platform', element: lazyPage(Platform) },
     ] },
+    /**
+     * 个人中心（`/user/*`）是**独立区域**，不是工作区里的一个页面。
+     *
+     * 工作区回答「这个租户有什么」，个人中心回答「我有什么」。个人设定
+     * 内容很多（资料、安全、配额、API Key、MCP、工作流、偏好），摊进工作区
+     * 的侧边栏会让「我的 Key」和「租户的 Key 列表」看起来是同一层的两件事。
+     * 它有自己的左侧导航，和工作区共用收起偏好。
+     */
+    { path: 'user', element: <Protected />, children: [
+      { index: true, element: <Navigate to="/user/profile" replace /> },
+      // 每个领域一条路由。个人中心的外壳按 URL 选内容，所以子路径要在这里
+      // 全部列出——一个 `*` 通配虽然也能工作，但路由清单是前端链接检查的
+      // 依据，写清楚之后死链才会被发现。
+      { path: '/user/profile', element: lazyPage(UserProfile) },
+      { path: '/user/security', element: lazyPage(UserProfile) },
+      { path: '/user/storage', element: lazyPage(UserProfile) },
+      { path: '/user/api-keys', element: lazyPage(UserProfile) },
+      { path: '/user/mcp', element: lazyPage(UserProfile) },
+      { path: '/user/workflows', element: lazyPage(UserProfile) },
+      { path: '/user/preferences', element: lazyPage(UserProfile) },
+      { path: '/user/*', element: lazyPage(UserProfile) },
+    ] },
     // Everything inside the application now lives under /app, leaving / for
     // the public landing page.
     { path: 'app', element: <MainLayout />, children: [
@@ -129,24 +149,22 @@ export const router = createBrowserRouter([
       // The ComfyUI installations that push assets into this tenant. They
       // register themselves; this page is the read side of that.
       { path: '/app/comfy-nodes', element: lazyPage(ComfyNodes) },
-      { path: '/app/my-workflows', element: lazyPage(MyWorkflows) },
       { path: '/app/settings', element: lazyPage(Settings) },
-      // 我的资料：任何登录账号都有。租户管理员本身也是用户，
-      // 所以它不能放在管理员专属的路由里。
-      { path: '/app/profile', element: lazyPage(Profile) },
+      // 个人相关的内容都在 `/user/*`：
+      //   - 我的资料 → /user/profile
+      //   - 我的 API Key → /user/api-keys
+      //   - MCP 令牌 → /user/mcp
+      //   - 我的工作流 → /user/workflows
+      // 旧地址仍然工作，这样别人收藏的链接不会失效。
+      { path: '/app/profile', element: <Navigate to="/user/profile" replace /> },
+      { path: '/app/my-workflows', element: <Navigate to="/user/workflows" replace /> },
+      { path: '/app/mcp-access', element: <Navigate to="/user/mcp" replace /> },
       { element: <AdminOnly />, children: [{ path: '/app/users', element: lazyPage(Users) }] },
       // The tenant list belongs to the platform administrator alone, and it
       // lives on the platform layer — so an old link to it lands there.
       { element: <SuperadminOnly />, children: [
         { path: 'tenants', element: <Navigate to="/platform" replace /> },
       ] },
-      // The MCP tokens belong to the account itself — every account has one.
-      //
-      // The page lives at `/app/mcp-access`, not at `/mcp`: the MCP protocol's
-      // own endpoint is mounted at `/mcp` and answers every request under that
-      // prefix, so a page there would be a 405 on reload. The machine endpoint
-      // keeps the short path — that is the URL an AI client is configured with.
-      { path: '/app/mcp-access', element: lazyPage(Mcp) },
       { path: '*', element: lazyPage(NotFound) },
     ] },
     // Deep links from before the landing page existed still reach the app.
@@ -159,7 +177,7 @@ export const router = createBrowserRouter([
     { path: 'comfy-nodes', element: <Navigate to="/app/comfy-nodes" replace /> },
     { path: 'my-workflows', element: <Navigate to="/app/my-workflows" replace /> },
     { path: 'settings', element: <Navigate to="/app/settings" replace /> },
-    { path: 'profile', element: <Navigate to="/app/profile" replace /> },
+    { path: 'profile', element: <Navigate to="/user/profile" replace /> },
     { path: 'users', element: <Navigate to="/app/users" replace /> },
     { path: 'mcp-access', element: <Navigate to="/app/mcp-access" replace /> },
     { path: 'tenants', element: <Navigate to="/platform" replace /> },

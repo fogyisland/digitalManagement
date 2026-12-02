@@ -83,7 +83,7 @@ const REQUEST_STATUS_OPTIONS: { value: McpTokenStatus | ''; label: string }[] = 
   { value: 'rejected', label: '已拒绝' },
 ];
 
-export default function Mcp(): JSX.Element {
+export default function Mcp({ embedded = false }: { embedded?: boolean } = {}): JSX.Element {
   const { message } = App.useApp();
   const currentUser = useAuthStore((s) => s.user);
   // Any signed-in account may apply — approval is the gate. Revoking is not
@@ -307,21 +307,24 @@ export default function Mcp(): JSX.Element {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: tokens.space[5] }}>
-      <PageHeader
-        title="MCP 接入"
-        subtitle="让 AI 客户端用这个账户的身份读写资产库"
-        extra={
-          <Hint title={null}>
-            <Button
-              type="primary"
-              icon={<PlusOutlined />}
-              onClick={() => setCreateOpen(true)}
-            >
-              申请令牌
-            </Button>
-          </Hint>
-        }
-      />
+      {/* 嵌在个人中心里时，外层已经给出了标题；再加一个会重复。 */}
+      {embedded ? null : (
+        <PageHeader
+          title="MCP 接入"
+          subtitle="让 AI 客户端用这个账户的身份读写资产库"
+          extra={
+            <Hint title={null}>
+              <Button
+                type="primary"
+                icon={<PlusOutlined />}
+                onClick={() => setCreateOpen(true)}
+              >
+                申请令牌
+              </Button>
+            </Hint>
+          }
+        />
+      )}
 
       <Panel title="它是怎么工作的">
         <Paragraph style={{ color: tokens.color.textMuted, marginBottom: tokens.space[2] }}>

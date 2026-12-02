@@ -17,7 +17,6 @@ import {
   CloudServerOutlined,
   ClusterOutlined,
   DashboardOutlined,
-  CodeOutlined,
   HistoryOutlined,
   ImportOutlined,
   KeyOutlined,
@@ -70,12 +69,8 @@ const NAV_GROUPS: NavGroup[] = [
       { key: 'library', path: `${APP_HOME}/library`, label: '资产库', icon: <AppstoreOutlined /> },
       { key: 'import', path: `${APP_HOME}/import`, label: '导入', icon: <ImportOutlined /> },
       { key: 'jobs', path: `${APP_HOME}/jobs`, label: '任务', icon: <VideoCameraOutlined /> },
-      {
-        key: 'my-workflows',
-        path: `${APP_HOME}/my-workflows`,
-        label: '我的工作流库',
-        icon: <CodeOutlined />,
-      },
+      // 「我的工作流库」搬到了个人中心（/user/workflows）：它是这个人的东西，
+      // 不是这个租户的资产，放在「创作」组里会读成「全租户的工作流」。
     ],
   },
   {
@@ -219,11 +214,7 @@ function buildBreadcrumb(pathname: string): { label: string; path: string }[] {
     return trail;
   }
 
-  // 我的资料不在侧边栏里（它从账号菜单进），但面包屑仍要说出它是哪一页。
-  if (root === `${APP_HOME}/profile`) {
-    trail.push({ label: '我的资料', path: `${APP_HOME}/profile` });
-    return trail;
-  }
+  // 我的资料搬到了独立的个人中心（/user/*），不再走这里。
 
   const entry = findEntryByKey(
     NAV_GROUPS.flatMap((g) => g.entries).find((e) => e.path === root)?.key ?? '',
@@ -345,12 +336,13 @@ export default function MainLayout(): JSX.Element {
       disabled: true,
     },
     { type: 'divider' },
-    // 我的资料：每个人的第一入口。租户管理员也是用户，所以这里不分角色。
+    // 个人中心是**独立区域**（`/user/*`），不是工作区的一页：它讲的是
+    // 「我」，工作区讲的是「这个租户」。所以它离开 /app 的布局。
     {
       key: 'profile',
       icon: <ProfileOutlined />,
-      label: '我的资料',
-      onClick: () => navigate(`${APP_HOME}/profile`),
+      label: '个人中心',
+      onClick: () => navigate('/user/profile'),
     },
     // 偏好设置讲的是**租户**配置（存储后端、Webhook），只有管理员能改，
     // 所以只对管理员显示。个人相关的东西不在这页。

@@ -83,15 +83,49 @@ const ROOT = path.join(__dirname, '..', '..');
 
 {
   const router = fs.readFileSync(path.join(ROOT, 'src/client/router.tsx'), 'utf8');
+  // 个人中心是**独立区域**（/user/*），不是工作区里的一页。它有自己的左侧
+  // 导航：资料、安全、空间、API Key、MCP、工作流、偏好。
   assert.ok(
-    /path: '\/app\/profile'/.test(router),
-    'the profile page must have its own route',
+    /path: '\/user\/profile'/.test(router),
+    'the profile page must live under its own /user area',
   );
+  for (const section of [
+    'security',
+    'storage',
+    'api-keys',
+    'mcp',
+    'workflows',
+    'preferences',
+  ]) {
+    assert.ok(
+      new RegExp(`path: '/user/${section}'`).test(router),
+      `the personal area must have a /user/${section} route`,
+    );
+  }
   assert.ok(
     /path: '\/app\/settings'/.test(router),
     'the tenant settings page must keep its own route',
   );
-  console.log('profile and tenant settings are separate routes');
+  // 工作区里不再有「我的工作流库」：它已经在个人中心。
+  assert.ok(
+    !/path: '\/app\/my-workflows', element: lazyPage/.test(router),
+    'the workspace must not keep a second copy of the personal workflow page',
+  );
+  console.log('profile is its own area, with one route per domain');
+}
+
+// --- 5. 旧地址仍然工作 ---------------------------------------------------
+
+{
+  const router = fs.readFileSync(path.join(ROOT, 'src/client/router.tsx'), 'utf8');
+  for (const legacy of ['/app/profile', '/app/my-workflows', '/app/mcp-access']) {
+    assert.ok(
+      new RegExp(`path: '${legacy}', element: <Navigate to="/user/`).test(router),
+      `${legacy} must redirect into the personal area — a saved link that ` +
+        'silently 404s is worse than one that moves',
+    );
+  }
+  console.log('old personal URLs redirect into the new area');
 }
 
 console.log('profile scope OK — one person, any role, own rows only');
