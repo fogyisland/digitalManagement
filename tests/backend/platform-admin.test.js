@@ -60,18 +60,20 @@ const path = require('node:path');
 const http = require('node:http');
 const { spawn } = require('node:child_process');
 const mysql = require('mysql2/promise');
-const dotenv = require('dotenv');
 
 const { fixtureSchema } = require('./fixture-schema');
+const { loadTestEnv } = require('./load-env');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const SERVER = path.join(ROOT, 'src', 'server', 'server.js');
 
-dotenv.config({ path: path.join(ROOT, '.env') });
+// 数据库来自仓库 `.env`；签名密钥与 `INITIALIZED` 必须丢掉——这个套件走的是
+// 向导，继承开发机自己那台已完成的实例会让每一步都返回 404。
+loadTestEnv();
 
 const DB_HOST = process.env.DB_HOST || '127.0.0.1';
 const DB_PORT = parseInt(process.env.DB_PORT || '3306', 10);
-const DB_USER = process.env.DB_USER || 'dam';
+const DB_USER = process.env.DB_USER || 'root';
 const DB_PASSWORD = process.env.DB_PASSWORD || '';
 
 const SCHEMA = fixtureSchema('platform_admin');
@@ -231,6 +233,10 @@ let server = null;
 async function startServer({ storageDir, envFile }) {
   const env = { ...process.env };
   delete env.JWT_SECRET;
+  // An unconfigured installation is one without the finished-setup marker as
+  // well; inheriting `INITIALIZED=true` from the developer's `.env` closed
+  // every wizard step with a 404.
+  delete env.INITIALIZED;
   const child = spawn(process.execPath, [SERVER], {
     env: {
       ...env,
@@ -455,11 +461,18 @@ async function main() {
     server = await startServer({ storageDir, envFile });
     await waitForHealth(server);
 
-    const categoriesAfter = await querySchema(SCHEMA, 'SELECT tenant_id FROM categories');
+    const categoriesAfter = await querySchema(
+      SCHEMA,
+      'SELECT tenant_id, parent_id FROM categories',
+    );
     const tagsAfter = await querySchema(SCHEMA, 'SELECT tenant_id FROM tags');
+    // 默认目录是**两层**：四个媒体类型，每个下面还有用途。只数行数说不出
+    // 这棵树在不在，所以根节点与总数分开数。
+    const rootsAfter = categoriesAfter.filter((row) => row.parent_id === null);
+    report('the boot seeds the four media-type roots', rootsAfter.length === 4);
     report(
-      'the boot seeds the four starter categories',
-      categoriesAfter.length === 4,
+      'the boot seeds purposes under each media type',
+      categoriesAfter.length > rootsAfter.length,
     );
     report(
       'the boot seeds the eight starter tags',

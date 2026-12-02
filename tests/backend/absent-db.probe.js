@@ -45,13 +45,19 @@ const path = require('node:path');
 const { spawn } = require('node:child_process');
 
 const { fixtureSchema } = require('./fixture-schema');
+const { loadTestEnv } = require('./load-env');
+
+// The database comes from the repository's `.env`; the signing key and the
+// finished-setup marker do not — this suite boots an installation that has
+// never been configured, and inheriting them closed the wizard it walks.
+loadTestEnv();
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const SERVER = path.join(ROOT, 'src', 'server', 'server.js');
 
 const DB_HOST = process.env.DB_HOST || '127.0.0.1';
 const DB_PORT = parseInt(process.env.DB_PORT || '3306', 10);
-const DB_USER = process.env.DB_USER || 'dam';
+const DB_USER = process.env.DB_USER || 'root';
 const DB_PASSWORD = process.env.DB_PASSWORD || '';
 
 /**

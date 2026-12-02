@@ -43,6 +43,12 @@ const dotenv = require('dotenv');
 
 const { fixtureSchema } = require('./fixture-schema');
 
+const { loadTestEnv } = require('./load-env');
+
+// 数据库与签名密钥来自仓库 .env；INITIALIZED 必须丢掉——它描述的是
+// 开发机自己那台已完成的实例，而不是夹具要启动的那一台。
+loadTestEnv({ keepSecret: true });
+
 const ROOT = path.resolve(__dirname, '..', '..');
 const SCRIPT = path.join(ROOT, 'src', 'server', 'scripts', 'seed.js');
 
@@ -50,7 +56,7 @@ dotenv.config({ path: path.join(ROOT, '.env') });
 
 const DB_HOST = process.env.DB_HOST || '127.0.0.1';
 const DB_PORT = parseInt(process.env.DB_PORT || '3306', 10);
-const DB_USER = process.env.DB_USER || 'dam';
+const DB_USER = process.env.DB_USER || 'root';
 const DB_PASSWORD = process.env.DB_PASSWORD || '';
 
 /** The suite's own schema — a name no other run uses. */

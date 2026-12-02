@@ -90,11 +90,12 @@ export const WRITE_ROUTE_INVENTORY = [
   // API keys. The **create** door answers two ways, so it is listed in the
   // exemption table below rather than here: an editor is handed a working key,
   // a viewer's submission becomes an application. The decision routes below
-  // are the administrator's.
+  // are the administrator's. `DELETE` is in that table too — an owner may
+  // always cut their own credential, so the gate is `authRequired` plus an
+  // ownership check, not a role level.
   { method: 'POST', path: '/api-keys/:id/approve', level: 'delete' },
   { method: 'POST', path: '/api-keys/:id/reject', level: 'delete' },
   { method: 'PUT', path: '/api-keys/:id', level: 'write' },
-  { method: 'DELETE', path: '/api-keys/:id', level: 'delete' },
 
   // Webhooks.
   { method: 'POST', path: '/webhooks', level: 'write' },
@@ -222,6 +223,11 @@ export const OTHERLY_GATED_WRITE_ROUTES = [
   // 由租户管理员批准。所以这条门禁是「登录 + 路由内按角色分流」——
   // 挂 `writeRequired` 会把申请这条路对 viewer 关死，而那正是它存在的理由。
   { method: 'POST', path: '/api-keys', gate: 'authRequired（申请，审批才是门禁）' },
+
+  // 删除 API Key 也是「登录 + 归属判定」：**本人可以删自己的**，别人的只有
+  // 租户管理员能删。挂 `deleteRequired` 会让普通成员在界面上点了删除却
+  // 收到 403——按钮给了，权力没给。
+  { method: 'DELETE', path: '/api-keys/:id', gate: 'authRequired + 本人/本租户归属判定' },
 
   // The setup wizard — open only until the instance is initialized.
   { method: 'POST', path: '/database', gate: '实例未初始化' },

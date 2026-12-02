@@ -56,6 +56,12 @@ const {
   revealMcpToken,
 } = require('../../src/server/lib/mcp-tokens');
 
+const { loadTestEnv } = require('./load-env');
+
+// 数据库与签名密钥来自仓库 .env；INITIALIZED 必须丢掉——它描述的是
+// 开发机自己那台已完成的实例，而不是夹具要启动的那一台。
+loadTestEnv({ keepSecret: true });
+
 const ROOT = path.resolve(__dirname, '..', '..');
 const SERVER = path.join(ROOT, 'src', 'server', 'server.js');
 
@@ -63,7 +69,7 @@ dotenv.config({ path: path.join(ROOT, '.env') });
 
 const DB_HOST = process.env.DB_HOST || '127.0.0.1';
 const DB_PORT = parseInt(process.env.DB_PORT || '3306', 10);
-const DB_USER = process.env.DB_USER || 'dam';
+const DB_USER = process.env.DB_USER || 'root';
 const DB_PASSWORD = process.env.DB_PASSWORD || '';
 
 /**
@@ -384,8 +390,8 @@ async function main() {
     // disk.
     await db.query(
       `INSERT INTO assets (id, tenant_id, title, filename, original_name, mime_type, file_size,
-         file_hash, asset_type, storage_path, source, status, workflow_json, source_tool)
-       VALUES (?, ?, ?, ?, ?, ?, 10, ?, 'image', ?, 'admin', 'ready', ?, 'comfyui')`,
+         file_hash, asset_type, storage_path, source, status, library_kind, workflow_json, source_tool)
+       VALUES (?, ?, ?, ?, ?, ?, 10, ?, 'image', ?, 'admin', 'ready', 'company', ?, 'comfyui')`,
       [
         'a-org-a',
         'org-a',
@@ -400,8 +406,8 @@ async function main() {
     );
     await db.query(
       `INSERT INTO assets (id, tenant_id, title, filename, original_name, mime_type, file_size,
-         file_hash, asset_type, storage_path, source, status, source_tool)
-       VALUES (?, ?, ?, ?, ?, ?, 10, ?, 'image', ?, 'admin', 'ready', 'comfyui')`,
+         file_hash, asset_type, storage_path, source, status, library_kind, source_tool)
+       VALUES (?, ?, ?, ?, ?, ?, 10, ?, 'image', ?, 'admin', 'ready', 'company', 'comfyui')`,
       [
         'a-org-a-plain',
         'org-a',
@@ -415,8 +421,8 @@ async function main() {
     );
     await db.query(
       `INSERT INTO assets (id, tenant_id, title, filename, original_name, mime_type, file_size,
-         file_hash, asset_type, storage_path, source, status)
-       VALUES (?, ?, ?, ?, ?, ?, 10, ?, 'image', ?, 'admin', 'ready')`,
+         file_hash, asset_type, storage_path, source, status, library_kind)
+       VALUES (?, ?, ?, ?, ?, ?, 10, ?, 'image', ?, 'admin', 'ready', 'company')`,
       [
         'a-org-b',
         'org-b',
@@ -434,8 +440,8 @@ async function main() {
     // document here either — so the tool says what it is.
     await db.query(
       `INSERT INTO assets (id, tenant_id, title, filename, original_name, mime_type, file_size,
-         file_hash, asset_type, storage_path, source, status, workflow_json, source_tool)
-       VALUES (?, ?, ?, ?, ?, ?, 10, ?, 'image', ?, 'admin', 'ready', ?, 'comfyui')`,
+         file_hash, asset_type, storage_path, source, status, library_kind, workflow_json, source_tool)
+       VALUES (?, ?, ?, ?, ?, ?, 10, ?, 'image', ?, 'admin', 'ready', 'company', ?, 'comfyui')`,
       [
         'a-org-a-text',
         'org-a',
@@ -680,7 +686,9 @@ async function main() {
     );
     report(
       'the new category is in the tenant it was created in',
-      Boolean(created) && created.tenant_id === undefined,
+      // `toCategory` reports the tenant, so the answer must carry it — and it
+      // must be the editor's own tenant, not another one's.
+      Boolean(created) && created.tenant_id === 'org-a',
     );
 
     // The slug is the identity: a second category with the same name is the

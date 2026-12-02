@@ -31,14 +31,22 @@ const mysql = require('mysql2/promise');
 const bcrypt = require('bcryptjs');
 
 const { fixtureSchema } = require('./fixture-schema');
+const { loadTestEnv } = require('./load-env');
+
+// The database comes from the developer's `.env`; the signing key and the
+// `INITIALIZED` marker do not — this suite walks the wizard on a fresh schema,
+// and a process that already looked "set up" closed every step with a 404.
+// The credentials were hard-coded here before, which meant the suite could
+// only run against a particular local account.
+loadTestEnv();
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const SERVER = path.join(ROOT, 'src', 'server', 'server.js');
 const SCHEMA = fixtureSchema('tenant_registration');
 
-const DB_HOST = '127.0.0.1';
-const DB_PORT = 3306;
-const DB_USER = 'dam';
+const DB_HOST = process.env.DB_HOST || '127.0.0.1';
+const DB_PORT = parseInt(process.env.DB_PORT || '3306', 10);
+const DB_USER = process.env.DB_USER || 'root';
 const DB_PASSWORD = process.env.DB_PASSWORD || '';
 
 const PLATFORM_ADMIN = { username: 'root', password: 'Root@123456' };
@@ -159,6 +167,9 @@ async function main() {
   tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'dam-tenant-registration-'));
   const storage = path.join(tmpRoot, 'storage');
   fs.mkdirSync(storage, { recursive: true });
+  // 每次运行都从空库开始：上一次失败的残留会让向导第一步插不进平台管理员，
+  // 表现为「That username is taken」——那不是被测的东西，只是没打扫。
+  await dropSchema();
   const envFile = path.join(tmpRoot, '.env');
   fs.writeFileSync(
     envFile,
@@ -179,6 +190,17 @@ async function main() {
   const env = { ...process.env, ENV_FILE: envFile, PORT: String(port), HOST: '127.0.0.1' };
   delete env.JWT_SECRET;
   delete env.INIT_TOKEN;
+  // The fixture is a fresh installation. Inheriting the developer's
+  // `INITIALIZED=true` made the server answer 404 to every wizard step.
+  delete env.INITIALIZED;
+  // `dotenv` never overwrites a variable the process already holds, so an
+  // inherited `DB_NAME=dam` would beat the fixture file and the server would
+  // run against the developer's own schema — visible in its banner, and the
+  // reason the wizard's administrator step found the account "taken".
+  // Dropping the database variables lets the fixture file be the only answer.
+  for (const key of ['DB_HOST', 'DB_PORT', 'DB_USER', 'DB_PASSWORD', 'DB_NAME']) {
+    delete env[key];
+  }
   child = spawn(process.execPath, [SERVER], { env, cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] });
   let log = '';
   child.stdout.on('data', (chunk) => { log += chunk.toString(); });

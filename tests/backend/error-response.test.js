@@ -154,13 +154,22 @@ console.log('error responses OK — a failure publishes a refusal, not the inter
   });
   assert.ok(isCallerFault(duplicate), 'a duplicate key is the caller\'s mistake');
   const body = databaseErrorBody(duplicate);
+  // The driver's sentence names the **index** (`categories.slug`), which is
+  // schema detail, not an answer a person can act on. What the caller gets is a
+  // sentence about the value: "这个值已经被占用". The refusal still carries a
+  // code the client can branch on, and it is a stable one rather than the
+  // driver's own — `DUPLICATE` says what happened without naming the table.
   assert.strictEqual(
     body.detail,
-    "Duplicate entry 'taken' for key 'categories.slug'",
-    'the caller has to read what was taken',
+    '这个值已经被占用',
+    'a duplicate is answered in the caller\'s terms, not the driver\'s',
   );
-  assert.strictEqual(body.code, 'ER_DUP_ENTRY', 'the refusal keeps the driver\'s code');
-  console.log('a duplicate key is answered with the driver\'s message');
+  assert.strictEqual(body.code, 'DUPLICATE', 'the refusal carries a stable code');
+  assert.ok(
+    !/categories\.|key '.*'/.test(body.detail),
+    'the answer must not leak the table or the index name',
+  );
+  console.log('a duplicate key is answered in words the caller can act on');
 }
 
 /**
@@ -196,6 +205,26 @@ console.log('error responses OK — a failure publishes a refusal, not the inter
 {
   const duplicate = Object.assign(new Error('Duplicate entry'), { code: 'ER_DUP_ENTRY' });
   const body = databaseErrorBody(duplicate, 'The value is already taken');
-  assert.strictEqual(body.detail, 'Duplicate entry', 'the driver had a message, so it is used');
-  console.log('the fallback is only used when the driver had nothing to say');
+  // A duplicate is always answered in the caller's terms — the driver's
+  // sentence is not reused even when the message happens to say nothing about
+  // the schema, because the same branch handles the ones that do.
+  assert.strictEqual(
+    body.detail,
+    '这个值已经被占用',
+    'a duplicate is described in the caller\'s terms',
+  );
+  assert.strictEqual(body.code, 'DUPLICATE');
+
+  // A non-duplicate caller fault does use the driver's message: `ER_DATA_TOO_LONG`
+  // says which value was too long, and that is the answer.
+  const tooLong = Object.assign(new Error('Data too long for column \'name\''), {
+    code: 'ER_DATA_TOO_LONG',
+  });
+  const longBody = databaseErrorBody(tooLong, 'The value is too long');
+  assert.strictEqual(
+    longBody.detail,
+    "Data too long for column 'name'",
+    'a caller fault the driver described is reported as described',
+  );
+  console.log('a duplicate is reworded; a described caller fault is kept');
 }

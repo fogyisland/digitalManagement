@@ -81,18 +81,25 @@ function createApiKeysRouter({ db }) {
       // Pending and rejected rows are **applications**, not credentials: a
       // list of usable keys must not include them. They are served by the
       // requests route, which an administrator reviews.
+      // 列表只列**可用的**凭据：
+      //
+      //   - `status = 'active'` 排除待审批/已拒绝的申请（那些不是凭据）；
+      //   - `is_active = 1` 排除已撤销的——撤销之后它就不再是一把能用的
+      //     钥匙，列在这里只会让人以为自己名下还有这么多凭据。
+      //
+      // 行本身留着：审计要能回答「这把 Key 曾经存在过、谁在什么时候撤的」。
       const rows = isTenantAdmin
         ? await db
             .prepare(
               `SELECT ${columns} FROM api_keys
-                WHERE tenant_id = ? AND status = 'active'
+                WHERE tenant_id = ? AND status = 'active' AND is_active = 1
                 ORDER BY created_at DESC`,
             )
             .all(tenantId)
         : await db
             .prepare(
               `SELECT ${columns} FROM api_keys
-                WHERE tenant_id = ? AND user_id = ? AND status = 'active'
+                WHERE tenant_id = ? AND user_id = ? AND status = 'active' AND is_active = 1
                 ORDER BY created_at DESC`,
             )
             .all(tenantId, req.user.id);
@@ -430,7 +437,13 @@ function createApiKeysRouter({ db }) {
 
   router.delete(
     '/api-keys/:id',
-    deleteRequired(db),
+    // **本人可以删自己的 Key**，所以这扇门只问「登录了吗」，不问角色——
+    // 归属判定在下面：别人的 Key 只有租户管理员能删。
+    //
+    // 挂 `deleteRequired` 会让普通成员删不掉自己的凭据（403），而界面
+    // 已经把删除按钮给了他。隐藏按钮不是权限，反过来「给了按钮却拒了
+    // 请求」更糟：用户以为删了。
+    authRequired(db),
     asyncHandler(async (req, res) => {
     // A write lands in one concrete tenant — see `resolveWriteTenant`. A
     // platform administrator who has not named one is refused with a 400 that

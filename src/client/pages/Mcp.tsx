@@ -241,10 +241,11 @@ export default function Mcp({ embedded = false }: { embedded?: boolean } = {}): 
     try {
       await mcpApi.remove(id);
     } catch (e: unknown) {
-      message.error(describeError(e, '吊销令牌失败'));
+      message.error(describeError(e, '删除令牌失败'));
       return;
     }
-    message.success('令牌已吊销');
+    // 删除是终态：令牌不再出现在列表里（行留在库里，审计仍查得到）。
+    message.success('令牌已删除');
     await tokenState.reload();
   };
 
@@ -466,16 +467,12 @@ export default function Mcp({ embedded = false }: { embedded?: boolean } = {}): 
                 title: '状态',
                 dataIndex: 'status',
                 width: 130,
-                render: (status: McpToken['status'], token: McpToken) => {
+                // 列表只列可用的令牌（以及还没审完的申请），已删除的不再出现，
+                // 所以这里不需要再判断 is_active —— 它一定是 true。
+                render: (status: McpToken['status']) => {
                   const label =
-                    status === 'pending'
-                      ? '待审批'
-                      : status === 'rejected'
-                        ? '已拒绝'
-                        : token.is_active
-                          ? '可用'
-                          : '已吊销';
-                  const tone = status === 'approved' ? (token.is_active ? 'success' : 'danger') : 'info';
+                    status === 'pending' ? '待审批' : status === 'rejected' ? '已拒绝' : '可用';
+                  const tone = status === 'approved' ? 'success' : 'info';
                   return <Pill value={label} tone={tone} mono />;
                 },
               },
@@ -497,7 +494,7 @@ export default function Mcp({ embedded = false }: { embedded?: boolean } = {}): 
                 width: 90,
                 render: (_: unknown, token: McpToken) => (
                   <Space size={2}>
-                    {token.status === 'approved' && token.is_active ? (
+                    {token.status === 'approved' ? (
                       <Button
                         size="small"
                         type="text"
@@ -508,32 +505,31 @@ export default function Mcp({ embedded = false }: { embedded?: boolean } = {}): 
                         获取明文
                       </Button>
                     ) : null}
-                  <Popconfirm
-                    title="吊销这个令牌？"
-                    description="使用它的客户端会立刻失去访问权限。"
-                    okText="吊销"
-                    cancelText="取消"
-                    onConfirm={() => void onRevoke(token.id)}
-                    disabled={!token.is_active || !canRevoke(token)}
-                  >
-                    <Button
-                      size="small"
-                      type="text"
-                      danger
-                      icon={<DeleteOutlined />}
-                      disabled={!token.is_active || !canRevoke(token)}
-                      title={
-                        !token.is_active
-                          ? '这个令牌已经吊销'
-                          : !canRevoke(token)
-                            ? '只有令牌本人或租户管理员可以吊销'
+                    <Popconfirm
+                      title="删除这个令牌？"
+                      description="使用它的客户端会立刻失去访问权限，并且它不再出现在列表里。"
+                      okText="删除"
+                      cancelText="取消"
+                      okButtonProps={{ danger: true }}
+                      onConfirm={() => void onRevoke(token.id)}
+                      disabled={!canRevoke(token)}
+                    >
+                      <Button
+                        size="small"
+                        type="text"
+                        danger
+                        icon={<DeleteOutlined />}
+                        disabled={!canRevoke(token)}
+                        title={
+                          !canRevoke(token)
+                            ? '只有令牌本人或租户管理员可以删除'
                             : token.user_id === currentUser?.id
-                              ? '吊销你自己的令牌'
-                              : '吊销该租户的令牌'
-                      }
-                      aria-label={`吊销令牌 ${token.name}`}
-                    />
-                  </Popconfirm>
+                              ? '删除你自己的令牌'
+                              : '删除该租户的令牌'
+                        }
+                        aria-label={`删除令牌 ${token.name}`}
+                      />
+                    </Popconfirm>
                   </Space>
                 ),
               },

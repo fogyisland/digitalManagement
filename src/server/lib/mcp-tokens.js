@@ -90,21 +90,28 @@ async function issueMcpToken(db, user, input = {}) {
  */
 async function listMcpTokens(db, user, scope, includeTenant) {
   const tenantId = scope.tenantId;
+  // 只列**可用的**令牌。已撤销的行留在库里（审计要能回答「这个令牌存在过、
+  // 谁在什么时候撤的」），但它不再是一把钥匙，列出来只会让人误以为还挂着。
   if (isAllTenants(scope)) {
     // tenant-lint: allow a platform administrator reads across every tenant
     return db
-      .prepare(`SELECT ${TOKEN_COLUMNS} FROM mcp_tokens ORDER BY created_at DESC`)
+      .prepare(
+        `SELECT ${TOKEN_COLUMNS} FROM mcp_tokens WHERE is_active = 1 ORDER BY created_at DESC`,
+      )
       .all();
   }
   if (includeTenant) {
     return db
-      .prepare(`SELECT ${TOKEN_COLUMNS} FROM mcp_tokens WHERE tenant_id = ? ORDER BY created_at DESC`)
+      .prepare(
+        `SELECT ${TOKEN_COLUMNS} FROM mcp_tokens
+          WHERE tenant_id = ? AND is_active = 1 ORDER BY created_at DESC`,
+      )
       .all(tenantId);
   }
   return db
     .prepare(
       `SELECT ${TOKEN_COLUMNS} FROM mcp_tokens
-        WHERE tenant_id = ? AND user_id = ? ORDER BY created_at DESC`,
+        WHERE tenant_id = ? AND user_id = ? AND is_active = 1 ORDER BY created_at DESC`,
     )
     .all(tenantId, user.id);
 }

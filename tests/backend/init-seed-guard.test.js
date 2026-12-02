@@ -35,6 +35,13 @@ const path = require('path');
 const http = require('http');
 const assert = require('assert');
 
+const { loadTestEnv } = require('./load-env');
+
+// 这个套件走的是向导的 seed 步骤，所以夹具必须像一台**还没配置过**的实例：
+// 数据库来自仓库 `.env`，签名密钥与 `INITIALIZED` 都要丢掉——否则开发机
+// 自己那台已完成的实例会替夹具作答，向导每一步都返回 404。
+loadTestEnv();
+
 const TESTS_DIR = __dirname;
 const INIT_TOKEN = 'seed-guard-init-token';
 

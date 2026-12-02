@@ -39,18 +39,20 @@ const path = require('path');
 const http = require('http');
 const assert = require('assert');
 const mysql = require('mysql2/promise');
-const dotenv = require('dotenv');
 
 const { DEV_PLACEHOLDER_SECRET } = require('../../src/server/config');
 const { closeWizardDb } = require('../../src/server/routes/init');
 const { effectiveSecret, initStatus, readEnvFile } = require('../../src/server/lib/init');
+const { loadTestEnv } = require('./load-env');
 
 // The database the wizard is pointed at lives in the repository's `.env`;
 // the configuration is read from the process environment, so the file has to
-// be loaded here — the same the server itself does on boot. The suite
-// deletes the signing key afterwards, because an unconfigured installation
-// is exactly one without one.
-dotenv.config({ path: path.resolve(__dirname, '..', '..', '.env') });
+// be loaded here — the same the server itself does on boot.
+//
+// The suite deletes the signing key and the finished-setup marker, because an
+// unconfigured installation is exactly one without them. Inheriting the
+// developer's own instance made every wizard step answer 404.
+loadTestEnv();
 
 const TESTS_DIR = __dirname;
 const INIT_TOKEN = 'placeholder-secret-init-token';

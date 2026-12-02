@@ -53,6 +53,12 @@ const net = require('node:net');
 const { spawn } = require('node:child_process');
 
 const { fixtureSchema } = require('./fixture-schema');
+const { loadTestEnv } = require('./load-env');
+
+// The database and the signing key come from the repository's `.env`. The
+// finished-setup marker does not: it belongs to the developer's own instance,
+// and a suite that inherited it would be told the wizard is closed.
+loadTestEnv({ keepSecret: true });
 
 const ROOT = path.resolve(__dirname, '..', '..');
 
@@ -71,7 +77,7 @@ const SERVER_ENTRY = process.env.DAM_SERVER_ENTRY
 /** The database the suite runs against — the throw-away instance, never the live one. */
 const DB_HOST = process.env.DB_HOST || '127.0.0.1';
 const DB_PORT = parseInt(process.env.DB_PORT || '3306', 10);
-const DB_USER = process.env.DB_USER || 'dam';
+const DB_USER = process.env.DB_USER || 'root';
 const DB_PASSWORD = process.env.DB_PASSWORD || '';
 
 /**

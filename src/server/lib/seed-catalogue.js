@@ -116,46 +116,56 @@ async function ensureCategory(tx, tenantId, node, parentId, sortOrder = 0) {
 async function seedCatalogue(db, tenantId, options = {}) {
   const force = options.force === true;
 
-  if (!force) {
-    // A tenant that already holds categories was either seeded before this
-    // tree existed or organised by hand. Either way its shape is the
-    // operator's, so nothing is added behind their back.
-    const existing = await db
-      .prepare('SELECT COUNT(*) AS c FROM categories WHERE tenant_id = ?')
-      .get(tenantId);
-    if (Number(existing.c) > 0) return;
+  // Each table is gated on **its own** contents, never on the other's.
+  //
+  // This used to be one early `return` on "the tenant has categories". The
+  // tags below are seeded after the transaction, so a tenant that had
+  // categories but no tags could never be given them: the gate answered "done"
+  // for the pair, and the tag set stayed empty for good. The interface's
+  // starter tags are part of the same catalogue, so each half now checks
+  // itself.
+  const hasCategories = force
+    ? false
+    : Number(
+        (
+          await db
+            .prepare('SELECT COUNT(*) AS c FROM categories WHERE tenant_id = ?')
+            .get(tenantId)
+        ).c,
+      ) > 0;
+
+  if (!hasCategories) {
+    await db.transaction(async (tx) => {
+      const rootIds = new Map();
+      for (const [index, parent] of DEFAULT_CATEGORIES.entries()) {
+        // The order is written down, not left to insertion order: the tree is
+        // read back sorted, and 图片 / 影片 / 音频 / 其他 is the order people
+        // expect. Existing rows are adopted as they are, so an operator who
+        // reordered their own tree keeps that order.
+        const parentId = await ensureCategory(tx, tenantId, parent, null, index + 1);
+        rootIds.set(parent.slug, parentId);
+        for (const [childIndex, child] of parent.children.entries()) {
+          await ensureCategory(tx, tenantId, child, parentId, childIndex + 1);
+        }
+      }
+
+      // Adopt the flat categories of an older release into the tree.
+      for (const rule of LEGACY_PARENTS) {
+        const rootId = rootIds.get(rule.rootSlug);
+        if (!rootId) continue;
+        for (const name of rule.childNames) {
+          // tenant-lint: allow the migration is scoped to the tenant it names
+          await tx
+            .prepare(
+              `UPDATE categories SET parent_id = ?
+                WHERE tenant_id = ? AND name = ? AND parent_id IS NULL AND id <> ?`,
+            )
+            .run(rootId, tenantId, name, rootId);
+        }
+      }
+    });
+    console.log(`[seed] default categories ready for tenant ${tenantId}`);
   }
-
-  await db.transaction(async (tx) => {
-    const rootIds = new Map();
-    for (const [index, parent] of DEFAULT_CATEGORIES.entries()) {
-      // The order is written down, not left to insertion order: the tree is
-      // read back sorted, and 图片 / 影片 / 音频 / 其他 is the order people
-      // expect. Existing rows are adopted as they are, so an operator who
-      // reordered their own tree keeps that order.
-      const parentId = await ensureCategory(tx, tenantId, parent, null, index + 1);
-      rootIds.set(parent.slug, parentId);
-      for (const [childIndex, child] of parent.children.entries()) {
-        await ensureCategory(tx, tenantId, child, parentId, childIndex + 1);
-      }
-    }
-
-    // Adopt the flat categories of an older release into the tree.
-    for (const rule of LEGACY_PARENTS) {
-      const rootId = rootIds.get(rule.rootSlug);
-      if (!rootId) continue;
-      for (const name of rule.childNames) {
-        // tenant-lint: allow the migration is scoped to the tenant it names
-        await tx
-          .prepare(
-            `UPDATE categories SET parent_id = ?
-              WHERE tenant_id = ? AND name = ? AND parent_id IS NULL AND id <> ?`,
-          )
-          .run(rootId, tenantId, name, rootId);
-      }
-    }
-  });
-  console.log(`[seed] default categories ready for tenant ${tenantId}`);
 
   const tagCount = await db
     .prepare('SELECT COUNT(*) AS c FROM tags WHERE tenant_id = ?')

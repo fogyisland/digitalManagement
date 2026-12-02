@@ -48,11 +48,10 @@ async function createTestAdministrator(db, tenantId, username, password) {
 
   await db
     .prepare(
-      'INSERT INTO users (id, tenant_id, username, email, password_hash, role, is_active) ' +
-        'VALUES (?, ?, ?, ?, ?, ?, 1)',
+      'INSERT INTO users (tenant_id, username, email, password_hash, role, is_active) ' +
+        'VALUES (?, ?, ?, ?, ?, 1)',
     )
     .run([
-      `probe-admin-${targetTenant}`,
       targetTenant,
       name,
       `${name}@probe.local`,

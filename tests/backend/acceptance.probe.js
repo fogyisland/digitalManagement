@@ -27,11 +27,17 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 
+const { loadTestEnv } = require('./load-env');
+
+// 数据库与签名密钥来自仓库 .env；INITIALIZED 必须丢掉——它描述的是
+// 开发机自己那台已完成的实例，而不是夹具要启动的那一台。
+loadTestEnv({ keepSecret: true });
+
 const ROOT = path.resolve(__dirname, '..', '..');
 const SERVER = path.join(ROOT, 'src', 'server', 'server.js');
 const DB_HOST = process.env.DB_HOST || '127.0.0.1';
 const DB_PORT = parseInt(process.env.DB_PORT || '3306', 10);
-const DB_USER = process.env.DB_USER || 'dam';
+const DB_USER = process.env.DB_USER || 'root';
 const DB_PASSWORD = process.env.DB_PASSWORD || '';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -326,12 +332,20 @@ async function main() {
     const tenantId = tenant.body.id;
     console.log('[criterion 2] the platform administrator creates the first tenant');
 
-    // The catalogue comes with the tenant: four categories and eight tags.
+    // The catalogue comes with the tenant: four media-type roots, the purposes
+    // under them, and eight tags. The tree is **two levels**, so the roots are
+    // counted apart from the total — a flat count of four would pass on a tree
+    // that was never built.
     const catalogue = await call('/api/v1/categories', {
       headers: { authorization: `Bearer ${token}`, 'x-tenant': tenantId },
     });
     assert.equal(catalogue.status, 200, `the category list must answer 200: ${JSON.stringify(catalogue.body)}`);
-    assert.equal(catalogue.body.length, 4, `the new tenant must get the four starter categories, got ${catalogue.body.length}`);
+    const roots = catalogue.body.filter((row) => row.parent_id === null);
+    assert.equal(roots.length, 4, `the new tenant must get the four media-type roots, got ${roots.length}`);
+    assert.ok(
+      catalogue.body.length > roots.length,
+      `the new tenant must get the purposes under them, got ${catalogue.body.length} rows in total`,
+    );
     console.log('[criterion 2] the new tenant gets the starter catalogue');
 
     const list = await call('/api/v1/assets?page_size=200', {
@@ -346,15 +360,48 @@ async function main() {
     );
     console.log('[criterion 2] the new tenant starts empty');
 
-    // The wizard handed out no key: one is requested the way an operator
-    // would, through the admin API — exactly what the 集成 page does.
-    //
-    // A platform administrator's write has to name the tenant it lands in
-    // (`X-Tenant`), so the key belongs to the tenant that was created.
-    const apiKeyResponse = await postJson('/api/v1/api-keys', {
-      name: 'Acceptance Key',
-      scopes: 'read,upload,delete',
-    }, { authorization: `Bearer ${token}`, 'x-tenant': tenantId });
+    // The wizard handed out no key, and a **platform administrator does not
+    // mint one**: the access layer is personal, so a key belongs to a member
+    // of a tenant. The flow is therefore: make the tenant's first member, sign
+    // in as them, and request the key from their own account — exactly what
+    // the tenant's 集成 page does.
+    const memberPassword = 'Member@123456';
+    const member = await postJson(
+      '/api/v1/users',
+      {
+        username: 'acceptance-member',
+        email: 'member@acceptance.local',
+        password: memberPassword,
+        role: 'editor',
+      },
+      { authorization: `Bearer ${token}`, 'x-tenant': tenantId },
+    );
+    assert.equal(
+      member.status,
+      201,
+      `the tenant's first member must be created: ${JSON.stringify(member.body)}`,
+    );
+
+    const memberLogin = await postJson('/api/v1/auth/login', {
+      username: 'acceptance-member',
+      password: memberPassword,
+      tenant: tenantId,
+    });
+    assert.equal(
+      memberLogin.status,
+      200,
+      `the tenant member must be able to sign in: ${JSON.stringify(memberLogin.body)}`,
+    );
+    const memberToken = memberLogin.body.access_token;
+
+    const apiKeyResponse = await postJson(
+      '/api/v1/api-keys',
+      {
+        name: 'Acceptance Key',
+        scopes: ['read', 'upload', 'delete'],
+      },
+      { authorization: `Bearer ${memberToken}`, 'x-tenant': tenantId },
+    );
     assert.equal(
       apiKeyResponse.status,
       201,

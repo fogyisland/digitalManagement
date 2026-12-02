@@ -133,13 +133,41 @@ if (!path.join) throw new Error('unreachable');
   // The list route is the first `router.get` in the file; slice from there.
   const getStart = route.indexOf('router.get(');
   assert.ok(getStart !== -1, 'the key list route must exist');
-  const getBlock = route.slice(getStart, getStart + 1600);
+  const getBlock = route.slice(getStart, getStart + 3000);
   assert.ok(
     getBlock.includes("status = 'active'"),
     'the key list must show active keys only: pending and rejected rows are ' +
       'applications, and listing them as keys reads as "you have a credential"',
   );
+  // 撤销是软删（`is_active = 0`，行留着给审计），所以列表还得再按
+  // `is_active` 过滤一次——否则删掉的 Key 依旧挂在列表里，用户会以为
+  // 自己名下还有这么多凭据。
+  assert.ok(
+    /status = 'active' AND is_active = 1/.test(getBlock),
+    'a revoked key must disappear from the list: revoking sets `is_active = 0` ' +
+      'and leaves `status` alone, so filtering on status alone keeps showing it',
+  );
   console.log('the key list shows usable keys only');
+}
+
+// --- 4b. MCP 令牌删除后也不再出现 ----------------------------------------
+
+{
+  const store = fs.readFileSync(path.join(ROOT, 'src/server/lib/mcp-tokens.js'), 'utf8');
+  const start = store.indexOf('async function listMcpTokens');
+  assert.ok(start !== -1, 'listMcpTokens must exist');
+  const block = store.slice(start, start + 1400);
+
+  const selects = block.match(/SELECT[^`]*FROM mcp_tokens[^`]*/g) || [];
+  assert.ok(selects.length >= 3, 'every scope of the token list must be readable');
+  for (const query of selects) {
+    assert.ok(
+      /is_active = 1/.test(query),
+      `a deleted MCP token must not be listed — this query forgets to filter ` +
+        `is_active:\n      ${query.replace(/\s+/g, ' ').trim()}`,
+    );
+  }
+  console.log('a deleted MCP token disappears from the list');
 }
 
 // --- 5. 两个范围，两种动作 -----------------------------------------------
@@ -171,6 +199,17 @@ if (!path.join) throw new Error('unreachable');
       'from "my own things" is tenant management in the wrong place',
   );
   console.log('approval never appears on the personal page');
+
+  // 删除按钮不能只给管理员。曾用 `canDelete`（admin 及以上）当渲染条件，
+  // 于是普通成员看不到自己 Key 的删除按钮，只能「停用」——他自己的东西
+  // 反而删不掉。
+  assert.ok(
+    /const canDeleteKey = \(key: ApiKey\): boolean => \{/.test(page) &&
+      /key\.user_id === currentUser\.id/.test(page),
+    'the delete button must belong to the owner too: `canDelete` is the role ' +
+      'gate, and using it alone hid every member\'s own key',
+  );
+  console.log('a member can delete their own key');
 }
 
 console.log('credential doors OK — both can be applied for, by anyone who may ask');

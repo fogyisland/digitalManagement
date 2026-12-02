@@ -699,8 +699,11 @@ async function phaseTenantContext() {
     );
     assert.deepStrictEqual(
       tenantScope(regular, regularTenant),
-      { tenantId: DEFAULT_TENANT_ID, isSuperadmin: false },
-      'a regular user must be scoped to its own tenant',
+      // The scope carries **who** is asking, not only which tenant: a personal
+      // library belongs to one person, and without the account in the scope
+      // every member read every other member's personal rows.
+      { tenantId: DEFAULT_TENANT_ID, isSuperadmin: false, userId: 2, role: 'viewer' },
+      'a regular user must be scoped to its own tenant, and to itself',
     );
 
     // A platform administrator speaks for every tenant.
@@ -708,7 +711,7 @@ async function phaseTenantContext() {
     assert.strictEqual(rootTenant.id, ALL_TENANTS, 'a superadmin resolves to the wildcard tenant');
     assert.deepStrictEqual(
       tenantScope(root, rootTenant),
-      { tenantId: ALL_TENANTS, isSuperadmin: true },
+      { tenantId: ALL_TENANTS, isSuperadmin: true, userId: 3, role: SUPERADMIN_ROLE },
       'a superadmin must be scoped across every tenant',
     );
 
@@ -1490,10 +1493,39 @@ async function phaseTenantIsolation() {
     );
 
     // These routes answer with a bare array; `/users` answers with a page.
-    const rootKeys = JSON.parse((await call(rootToken, 'GET', '/api/v1/api-keys')).raw);
+    //
+    // API keys are the exception to "the platform administrator sees
+    // everywhere": a key belongs to **one** tenant, always. Listing every
+    // tenant's keys in one array mixes credentials that have nothing to do
+    // with each other, so a platform administrator reads a tenant's keys by
+    // naming that tenant — the same rule every other write follows.
+    const rootKeysUnnamed = await call(rootToken, 'GET', '/api/v1/api-keys');
+    assert.strictEqual(
+      rootKeysUnnamed.status,
+      400,
+      `a platform administrator must name the tenant to read its keys, got ` +
+        `${rootKeysUnnamed.status}: ${rootKeysUnnamed.raw}`,
+    );
+    assert.match(
+      rootKeysUnnamed.raw,
+      /TENANT_REQUIRED/,
+      'the answer must say which header is missing, not that the tenant has no keys',
+    );
+
+    const rootKeys = JSON.parse(
+      (
+        await call(rootToken, 'GET', '/api/v1/api-keys', {
+          headers: { 'X-Tenant': 'tenant-a' },
+        })
+      ).raw,
+    );
     assert.ok(
       Array.isArray(rootKeys) && rootKeys.length > 0,
-      "a superadmin must see the tenants' API keys",
+      'a platform administrator naming a tenant must see that tenant\'s keys',
+    );
+    assert.ok(
+      rootKeys.every((key) => key.key_prefix === 'dam_tenant-a'),
+      'the narrowed list must not leak another tenant\'s keys',
     );
 
     const rootHooks = JSON.parse((await call(rootToken, 'GET', '/api/v1/webhooks')).raw);
@@ -1530,14 +1562,20 @@ async function phaseTenantIsolation() {
     );
 
     // --- 9) the delivery API is scoped by the key's tenant -------------------
+    //
+    // The key is **alice's**: a key speaks for the account that made it, so it
+    // reads the company library plus alice's own personal rows — never bob's.
+    // A key with no owner would read the company library only, and alice's
+    // upload is a personal row.
     const rawKeyA = 'dam_tenant_a_key';
     await db
       .prepare(
-        'INSERT INTO api_keys (id, tenant_id, name, key_prefix, key_hash, scopes) VALUES (?, ?, ?, ?, ?, ?)',
+        'INSERT INTO api_keys (id, tenant_id, user_id, name, key_prefix, key_hash, scopes) VALUES (?, ?, ?, ?, ?, ?, ?)',
       )
       .run([
         'key-a',
         'tenant-a',
+        ALICE_ID,
         'tenant A key',
         rawKeyA.slice(0, 12),
         crypto.createHash('sha256').update(rawKeyA).digest('hex'),
@@ -2014,14 +2052,22 @@ async function phaseWebhooks() {
     // title or tag list is not an admin edit, and a receiver subscribed to
     // the admin event should not have to guess.
     // tenant-lint: allow the endpoint row is read by id inside one tenant
+    //
+    // The key belongs to the account that uploaded the asset: a key reads the
+    // library of its owner, so a key with no owner finds only company rows and
+    // answers 404 for this personal one.
+    const ownerRow = await db
+      .prepare("SELECT id FROM users WHERE username = 'admin' AND tenant_id = ?")
+      .get(DEFAULT_TENANT_ID);
     const rawKey = 'dam_metadata_event_key';
     await db
       .prepare(
-        'INSERT INTO api_keys (id, tenant_id, name, key_prefix, key_hash, scopes) VALUES (?, ?, ?, ?, ?, ?)',
+        'INSERT INTO api_keys (id, tenant_id, user_id, name, key_prefix, key_hash, scopes) VALUES (?, ?, ?, ?, ?, ?, ?)',
       )
       .run([
         'key-metadata',
         DEFAULT_TENANT_ID,
+        ownerRow ? ownerRow.id : null,
         'metadata event key',
         rawKey.slice(0, 12),
         crypto.createHash('sha256').update(rawKey).digest('hex'),
@@ -2593,7 +2639,11 @@ async function phaseStorageScope() {
     return request({
       hostname: '127.0.0.1',
       port,
-      path: requestPath,
+      // The storage path carries the media type and the category in Chinese
+      // (`originals/图片/2026/...`), so a raw path sent to `http.request`
+      // throws `ERR_UNESCAPED_CHARACTERS`. A browser encodes it; the test has
+      // to do the same thing to ask for the same file.
+      path: encodeURI(requestPath),
       method: 'GET',
       headers: headers || {},
       binary: true,
@@ -2840,7 +2890,9 @@ async function phaseManifestPaging() {
     return request({
       hostname: '127.0.0.1',
       port,
-      path: requestPath,
+      // Same reason as the storage phase: the path may carry a Chinese media
+      // type, and `http.request` refuses an unescaped one.
+      path: encodeURI(requestPath),
       method: 'GET',
       headers: headers || {},
     });

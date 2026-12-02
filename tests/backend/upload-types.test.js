@@ -42,6 +42,12 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
+const { loadTestEnv } = require('./load-env');
+
+// 数据库凭据来自仓库 `.env`。这个套件不启动服务器，只调用上传门禁背后
+// 那个函数；它需要真实 schema，所以配额与租户配置都能读到。
+loadTestEnv({ keepSecret: true });
+
 const {
   isAllowedUploadType,
   contentTypeForUpload,
@@ -207,6 +213,14 @@ async function main() {
     for (const kind of ['originals', 'thumbnails', 'placeholders', 'tmp', 'manifests']) {
       fs.mkdirSync(path.join(storageDir, kind), { recursive: true });
     }
+    // The storage layer writes to `getConfig().storageDir`, not to the
+    // `storageDir` argument — the argument is carried for the caller's
+    // convenience, and the real write path reads the configuration. So the
+    // configuration has to point at this fixture's directory, or the file is
+    // written into the developer's own storage while the assertion looks in
+    // the temp one.
+    const previousStorageDir = process.env.STORAGE_DIR;
+    process.env.STORAGE_DIR = storageDir;
     try {
       const { processUpload } = require('../../src/server/lib/assets');
 
@@ -339,8 +353,13 @@ async function main() {
 
       console.log('the doors refuse it');
     } finally {
+      if (previousStorageDir === undefined) delete process.env.STORAGE_DIR;
+      else process.env.STORAGE_DIR = previousStorageDir;
       fs.rmSync(storageDir, { recursive: true, force: true });
-      await db.close();
+      // The handle exposes the pool, not a `close()`: closing it is
+      // `db.pool.end()`. The call used to be `db.close()`, which the hand-made
+      // facsimile happened to provide and the real handle does not.
+      await db.pool.end();
     }
   }
 
@@ -361,93 +380,37 @@ async function openDatabase() {
   const connection = await mysql.createConnection({
     host: '127.0.0.1',
     port: parseInt(process.env.DB_PORT || '3306', 10),
-    user: process.env.DB_USER || 'dam',
+    user: process.env.DB_USER || 'root',
     password: process.env.DB_PASSWORD || '',
     multipleStatements: true,
   });
-  // The schema the suite uses is created by the migration the server runs;
-  // here it only needs the one table it writes to.
-  await connection.query(`CREATE DATABASE IF NOT EXISTS \`dam_test_upload_types\``);
-  await connection.query('USE `dam_test_upload_types`');
-  await connection.query(`
-    CREATE TABLE IF NOT EXISTS assets (
-      id VARCHAR(64) NOT NULL PRIMARY KEY,
-      tenant_id VARCHAR(64) NOT NULL,
-      title VARCHAR(255) NULL,
-      description TEXT NULL,
-      filename VARCHAR(255) NULL,
-      original_name VARCHAR(255) NULL,
-      mime_type VARCHAR(128) NULL,
-      file_size BIGINT NULL,
-      file_hash VARCHAR(128) NULL,
-      asset_type VARCHAR(32) NULL,
-      category_id VARCHAR(64) NULL,
-      width INT NULL,
-      height INT NULL,
-      duration INT NULL,
-      storage_path VARCHAR(512) NULL,
-      thumbnail_path VARCHAR(512) NULL,
-      uploaded_by VARCHAR(64) NULL,
-      source VARCHAR(64) NULL,
-      status VARCHAR(32) NOT NULL DEFAULT 'ready',
-      source_tool VARCHAR(128) NULL,
-      prompt TEXT NULL,
-      seed BIGINT NULL,
-      model_name VARCHAR(255) NULL,
-      job_id VARCHAR(255) NULL,
-      metadata_json LONGTEXT NULL,
-      workflow_json LONGTEXT NULL,
-      created_at DATETIME NULL,
-      updated_at DATETIME NULL,
-      deleted_at DATETIME NULL,
-      UNIQUE KEY uniq_asset_hash (tenant_id, file_hash)
-    )
-  `);
-  await connection.query(`
-    CREATE TABLE IF NOT EXISTS asset_tags (
-      asset_id VARCHAR(64) NOT NULL,
-      tag_id VARCHAR(64) NOT NULL,
-      tenant_id VARCHAR(64) NOT NULL,
-      PRIMARY KEY (asset_id, tag_id)
-    )
-  `);
-  await connection.query(`
-    CREATE TABLE IF NOT EXISTS tags (
-      id VARCHAR(64) NOT NULL PRIMARY KEY,
-      tenant_id VARCHAR(64) NOT NULL,
-      name VARCHAR(255) NOT NULL,
-      usage_count INT NOT NULL DEFAULT 0
-    )
-  `);
-  await connection.query(`
-    CREATE TABLE IF NOT EXISTS manifest_writes (
-      id INT AUTO_INCREMENT PRIMARY KEY,
-      asset_id VARCHAR(64) NOT NULL,
-      operation VARCHAR(32) NOT NULL,
-      tenant_id VARCHAR(64) NOT NULL
-    )
-  `);
+  await connection.query('DROP DATABASE IF EXISTS `dam_test_upload_types`');
+  await connection.query('CREATE DATABASE IF NOT EXISTS `dam_test_upload_types`');
+  await connection.end();
 
-  const db = {
-    prepare(sql) {
-      return {
-        async get(...params) {
-          const [rows] = await connection.execute(sql, params);
-          return rows[0] || null;
-        },
-        async all(...params) {
-          const [rows] = await connection.execute(sql, params);
-          return rows;
-        },
-        async run(...params) {
-          await connection.execute(sql, params);
-        },
-      };
-    },
-    async close() {
-      await connection.end();
-    },
-  };
+  // The **real** schema, not a hand-written subset.
+  //
+  // `processUpload` reads more than the `assets` row it writes: the quota gate
+  // reads `tenants`, and the storage setting is read from the tenant too. A
+  // subset built by hand was fine while the function only inserted a row, and
+  // it broke the moment the function grew — with `Table ... doesn't exist`,
+  // which says nothing about the suite. Running the same `initSchema` the
+  // server runs keeps this fixture honest.
+  const { createDb, createPool } = require('../../src/server/lib/db');
+  const { initSchema } = require('../../src/server/lib/schema');
+  const db = createDb(
+    createPool({
+      dbHost: '127.0.0.1',
+      dbPort: parseInt(process.env.DB_PORT || '3306', 10),
+      dbUser: process.env.DB_USER || 'root',
+      dbPassword: process.env.DB_PASSWORD || '',
+      dbName: 'dam_test_upload_types',
+    }),
+  );
+  await initSchema(db);
+  await db
+    .prepare('INSERT INTO tenants (id, name, slug, status) VALUES (?, ?, ?, ?)')
+    .run('dam_test_upload_types', '上传类型', 'dam-test-upload-types', 'active');
   return db;
 }
 

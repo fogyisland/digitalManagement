@@ -248,6 +248,16 @@ const BASE_SCHEMA_SQL = [
   last_used_at DATETIME,
   expires_at DATETIME,
   created_at ${TIMESTAMP},
+  -- A key may be requested before it is usable: 'pending' until a tenant
+  -- administrator approves it, 'active' once it can authenticate, 'rejected'
+  -- when it was turned down. These four columns are also in
+  -- API_KEYS_COLUMN_DEFS, which upgrades an older database -- but a fresh
+  -- database only runs this DDL, so they must be here as well or the very
+  -- first key list query fails with "Unknown column 'status'".
+  status VARCHAR(16) NOT NULL DEFAULT 'active',
+  decided_by BIGINT UNSIGNED NULL,
+  decided_at DATETIME NULL,
+  decision_note TEXT NULL,
   UNIQUE KEY ${tenantUniqueKeyName('api_keys', 'key_hash')} (tenant_id, key_hash)
 ) ENGINE=InnoDB ${CHARSET}`,
 

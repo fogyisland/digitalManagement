@@ -110,7 +110,7 @@ export default function IntegrationsApiKeys(props: IntegrationsApiKeysProps): JS
   // 写入要过两道门：角色够不够格（写要 editor 及以上），以及平台管理员
   // 没选租户时密钥没有落点——后端会拒（`TENANT_REQUIRED`）。撤销密钥是
   // 租户管理员的事。
-  const { canWrite, canDelete, hint, deleteHint } = useRoleWrite();
+  const { canWrite, canDelete, hint } = useRoleWrite();
   const { canWrite: tenantReady, hint: tenantHint } = useTenantWrite();
   const currentUser = useAuthStore((s) => s.user);
   const isSuperadmin = currentUser?.role === 'superadmin';
@@ -131,6 +131,23 @@ export default function IntegrationsApiKeys(props: IntegrationsApiKeysProps): JS
   /** 新建要 editor；申请只要租户就位。 */
   const canCreate = canWrite;
   const canRequest = tenantReady;
+
+  /**
+   * 谁能删这一把 Key。
+   *
+   * 规则与服务端一致：
+   *
+   *   - **本人**随时可以删自己造的 Key——它本来就是他的凭据；
+   *   - **租户管理员**可以删本租户任何人的（他负责这个租户的接入）；
+   *   - 其他人不行。
+   *
+   * 原来这里用的是 `canDelete`（admin 及以上），于是普通成员看不到自己
+   * Key 的删除按钮，只能「停用」——他自己的东西反而删不掉。
+   */
+  const canDeleteKey = (key: ApiKey): boolean => {
+    if (canDelete) return true;
+    return Boolean(currentUser && key.user_id === currentUser.id);
+  };
 
   /** `*` 只有平台超级管理员能勾选；其余权限对所有角色开放。 */
   const scopeOptions = SCOPE_OPTIONS.map((option) =>
@@ -254,10 +271,11 @@ export default function IntegrationsApiKeys(props: IntegrationsApiKeysProps): JS
     setRevokingId(key.id);
     try {
       await apiKeysApi.revoke(key.id);
-      message.success('已撤销');
+      // 删除是终态：Key 立刻失效，并从列表里消失（行留在库里供审计）。
+      message.success('已删除');
       await onReload();
     } catch (e: unknown) {
-      message.error(describeError(e, '撤销失败'));
+      message.error(describeError(e, '删除失败'));
     } finally {
       setRevokingId(null);
     }
@@ -448,8 +466,8 @@ export default function IntegrationsApiKeys(props: IntegrationsApiKeysProps): JS
                   revoking={revokingId === k.id}
                   canWrite={canWrite}
                   hint={hint}
-                  canDelete={canDelete}
-                  deleteHint={deleteHint}
+                  canDelete={canDeleteKey(k)}
+                  deleteHint={canDeleteKey(k) ? null : '只能删除自己的 Key'}
                   onEdit={openEdit}
                   onCopy={(text, label) => void onCopy(text, label)}
                   onToggleActive={(key, next) => void onToggleActive(key, next)}

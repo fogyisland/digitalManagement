@@ -49,11 +49,15 @@ const path = require('path');
 const http = require('http');
 const assert = require('assert');
 const mysql = require('mysql2/promise');
-const dotenv = require('dotenv');
 
 const { closeWizardDb } = require('../../src/server/routes/init');
+const { loadTestEnv } = require('./load-env');
 
-dotenv.config({ path: path.resolve(__dirname, '..', '..', '.env') });
+// The wizard is what this suite walks, so the fixture must look like an
+// installation nobody has configured yet: the developer's `.env` gives the
+// database, and `loadTestEnv` drops the signing key and the finished-setup
+// marker the developer's own instance carries.
+loadTestEnv();
 
 const TESTS_DIR = __dirname;
 const INIT_TOKEN = 'integration-init-token';

@@ -82,7 +82,19 @@ function hashFile(filePath) {
  */
 async function processUpload({ db, storageDir, file, ownerId, source, extra, tenantId }) {
   const effectiveTenantId = tenantId || DEFAULT_TENANT_ID;
-  const scope = { tenantId: effectiveTenantId, isSuperadmin: false };
+  // The scope used to read the row back after writing it.
+  //
+  // This is not a permission check — every door that calls this function has
+  // already authorised the write. It is the **writer asking for its own row**,
+  // and the personal-library rule would otherwise hide it: the row is written
+  // as `library_kind = 'personal'` with `owner_user_id = ownerId`, and a scope
+  // without a role sees only company rows. An ingest through a tenant key has
+  // no account behind it at all (`ownerId` is null), so the owner's own view
+  // could not find its own row either.
+  //
+  // The tenant's whole view is exactly the set that contains a row just
+  // inserted under this tenant, so that is the view used here.
+  const scope = { tenantId: effectiveTenantId, isSuperadmin: false, role: 'admin' };
 
   // --- the type gate ----------------------------------------------------
   //

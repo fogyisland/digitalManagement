@@ -406,7 +406,10 @@ function apiKeyRequired(db, requiredScope) {
       }
       // A key speaks for a person. If that account has been removed or
       // disabled, the credential stops working even though the key row itself
-      // was never edited.
+      // was never edited. Its identity is kept for the scope below: a key reads
+      // the library of the account that made it, and one with no owner reads
+      // only the company library.
+      let owner = null;
       if (key.user_id) {
         // The owner is looked up by id alone, then compared: a platform
         // administrator lives on the wildcard tenant (`*`), but a key they
@@ -414,7 +417,7 @@ function apiKeyRequired(db, requiredScope) {
         // `users.tenant_id = key.tenant_id` therefore rejected every key a
         // platform administrator ever made.
         // tenant-lint: allow the key's owner is read by its own id
-        const owner = await db
+        owner = await db
           .prepare('SELECT id, is_active, expires_at, role, tenant_id FROM users WHERE id = ?')
           .get(key.user_id);
         if (!owner || !owner.is_active) {
@@ -454,10 +457,25 @@ function apiKeyRequired(db, requiredScope) {
       req.apiKey = key;
       req.tenant = tenant;
       // A key speaks for exactly one tenant — never for all of them.
-      req.tenantScope = tenantScope(
-        { id: key.id, role: 'api-key', tenant_id: key.tenant_id },
-        tenant,
-      );
+      //
+      // It also speaks for its **owner**: the scope carries the owner's id and
+      // role, because the personal-library rule reads the account, not the
+      // credential. Setting `userId` to the key's own id made every key see a
+      // library belonging to nobody, so a delivery read through a key came
+      // back empty.
+      //
+      // The role is taken as the tenant sees it: a platform administrator's
+      // role would turn the scope into the wildcard, and a key that could read
+      // every tenant is exactly what a key must never be. Inside a key, a
+      // platform administrator reads like the tenant administrator they are.
+      const scopeRole =
+        owner && owner.role !== SUPERADMIN_ROLE ? owner.role : 'admin';
+      req.tenantScope = {
+        tenantId: tenant.id,
+        isSuperadmin: false,
+        userId: owner ? owner.id : null,
+        role: owner ? scopeRole : 'api-key',
+      };
       return next();
     })().catch(next);
   };

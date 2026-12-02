@@ -245,9 +245,9 @@ export default function ApiKeyRow({
             载——所以提示包的是外面那层 span，而不是插在两者中间。 */}
         <Hint title={canDelete ? null : deleteHint}>
           <Popconfirm
-            title="确认撤销？"
-            description="撤销后该 Key 将立即失效。"
-            okText="撤销"
+            title="确认删除？"
+            description="删除后这把 Key 立即失效，并从列表中消失。"
+            okText="删除"
             cancelText="取消"
             okButtonProps={{ danger: true }}
             onConfirm={() => onRevoke(apiKey)}

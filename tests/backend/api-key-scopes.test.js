@@ -54,6 +54,12 @@ const dotenv = require('dotenv');
 
 const { fixtureSchema } = require('./fixture-schema');
 
+const { loadTestEnv } = require('./load-env');
+
+// 数据库来自仓库 `.env`；`INITIALIZED` 必须丢掉——它描述的是开发机自己那台
+// 已完成的实例，而不是夹具要启动的那一台。
+loadTestEnv({ keepSecret: true });
+
 const ROOT = path.resolve(__dirname, '..', '..');
 const SERVER = path.join(ROOT, 'src', 'server', 'server.js');
 
@@ -61,7 +67,7 @@ dotenv.config({ path: path.join(ROOT, '.env') });
 
 const DB_HOST = process.env.DB_HOST || '127.0.0.1';
 const DB_PORT = parseInt(process.env.DB_PORT || '3306', 10);
-const DB_USER = process.env.DB_USER || 'dam';
+const DB_USER = process.env.DB_USER || 'root';
 const DB_PASSWORD = process.env.DB_PASSWORD || '';
 
 /**
@@ -264,10 +270,13 @@ async function main() {
       'tenant-scopes',
       'active',
     ]);
+    // `users.id` is an auto-incrementing integer, so the rows are inserted
+    // without one: a string id (`u-viewer`) is refused by MySQL, and the point
+    // of this fixture is the key door, not the identifiers.
     for (const role of ['viewer', 'editor', 'admin']) {
       await db.query(
-        'INSERT INTO users (id, tenant_id, username, email, password_hash, role) VALUES (?, ?, ?, ?, ?, ?)',
-        [`u-${role}`, 'tenant-scopes', role, `${role}@dam.local`, password, role],
+        'INSERT INTO users (tenant_id, username, email, password_hash, role) VALUES (?, ?, ?, ?, ?)',
+        ['tenant-scopes', role, `${role}@dam.local`, password, role],
       );
     }
     await db.end();
@@ -276,19 +285,29 @@ async function main() {
     const editorToken = await login('editor', 'Probe@123456');
     const adminToken = await login('admin', 'Probe@123456');
 
-    // --- 1) a viewer may not reach the door at all ----------------------
+    // --- 1) a viewer cannot mint straight away --------------------------
     //
-    // The write routes carry role gates now, and minting a key is a write.
-    // The viewer is refused before the clamp is consulted — and the clamp
-    // still stands behind it for whoever *can* reach the door.
+    // The door is open to every signed-in account, because a viewer may
+    // **apply**. What a viewer may not do is walk out with a working key, so
+    // the answer is an application (`202`, `pending`) and never a credential.
     {
       const minted = await mintKey(viewerToken, ['read', 'delete']);
       assert.strictEqual(
         minted.status,
-        403,
-        `a viewer must not reach the key door, got ${minted.status}: ${JSON.stringify(minted.body)}`,
+        202,
+        `a viewer's submission must become an application, got ${minted.status}: ${JSON.stringify(minted.body)}`,
       );
-      console.log('a viewer cannot reach the key door');
+      assert.strictEqual(
+        minted.body.status,
+        'pending',
+        'the application must be pending — a viewer never receives a usable key on the spot',
+      );
+      assert.strictEqual(
+        minted.body.key,
+        undefined,
+        'a pending application must not carry a secret',
+      );
+      console.log('a viewer can only apply, and gets no key back');
     }
 
     // --- 2) an editor may mint, but not one that deletes -----------------

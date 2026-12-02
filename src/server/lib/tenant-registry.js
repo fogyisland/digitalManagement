@@ -65,6 +65,7 @@ const TENANT_OWNED_TABLES = [
   'request_logs',
   'revoked_tokens',
   'tags',
+  'tenant_registrations',
   'token_registry',
   'upload_sessions',
   'users',

@@ -20,6 +20,11 @@ const { spawn } = require('node:child_process');
 const mysql = require('mysql2/promise');
 
 const { fixtureSchema } = require('./fixture-schema');
+const { loadTestEnv } = require('./load-env');
+
+// 数据库来自仓库 `.env`；签名密钥与 `INITIALIZED` 必须丢掉——这个套件走的是
+// 向导，继承开发机自己那台已完成的实例会让每一步都返回 404。
+loadTestEnv();
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const SERVER = path.join(ROOT, 'src', 'server', 'server.js');
@@ -78,7 +83,10 @@ async function stop() {
 
 async function dropSchema() {
   const connection = await mysql.createConnection({
-    host: '127.0.0.1', port: 3306, user: 'dam', password: '',
+    host: process.env.DB_HOST || '127.0.0.1',
+    port: parseInt(process.env.DB_PORT || '3306', 10),
+    user: process.env.DB_USER || 'root',
+    password: process.env.DB_PASSWORD || '',
   });
   try {
     await connection.query(`DROP DATABASE IF EXISTS \`${SCHEMA}\``);
@@ -95,9 +103,15 @@ async function main() {
   fs.writeFileSync(
     envFile,
     [
-      'DB_HOST=127.0.0.1', 'DB_PORT=3306', 'DB_USER=dam', 'DB_PASSWORD=',
-      `DB_NAME=${SCHEMA}`, `STORAGE_DIR=${storage}`, `INIT_TOKEN=${INIT_TOKEN}`,
-      'SEED_SAMPLE_ASSETS=0', 'REQUEST_LOG_ENABLED=0',
+      `DB_HOST=${process.env.DB_HOST || '127.0.0.1'}`,
+      `DB_PORT=${process.env.DB_PORT || '3306'}`,
+      `DB_USER=${process.env.DB_USER || 'root'}`,
+      `DB_PASSWORD=${process.env.DB_PASSWORD || ''}`,
+      `DB_NAME=${SCHEMA}`,
+      `STORAGE_DIR=${storage}`,
+      `INIT_TOKEN=${INIT_TOKEN}`,
+      'SEED_SAMPLE_ASSETS=0',
+      'REQUEST_LOG_ENABLED=0',
     ].join('\n') + '\n',
   );
 
@@ -105,6 +119,15 @@ async function main() {
   base = `http://127.0.0.1:${port}`;
   const env = { ...process.env, ENV_FILE: envFile, PORT: String(port), HOST: '127.0.0.1' };
   delete env.JWT_SECRET;
+  // The fixture is a fresh installation: the developer's finished-setup marker
+  // must not close the wizard this suite walks.
+  delete env.INITIALIZED;
+  // `dotenv` never overwrites an inherited variable, so an inherited
+  // `DB_NAME=dam` would beat the fixture file and the wizard would reach the
+  // wrong schema.
+  for (const key of ['DB_HOST', 'DB_PORT', 'DB_USER', 'DB_PASSWORD', 'DB_NAME']) {
+    delete env[key];
+  }
   child = spawn(process.execPath, [SERVER], { env, cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] });
   let serverLog = '';
   child.stdout.on('data', (chunk) => { serverLog += chunk.toString(); });
@@ -124,7 +147,11 @@ async function main() {
 
   const initHeaders = { 'x-init-token': INIT_TOKEN };
   let answer = await call('POST', '/api/init/database', {
-    host: '127.0.0.1', port: 3306, user: 'dam', password: '', database: SCHEMA,
+    host: process.env.DB_HOST || '127.0.0.1',
+    port: parseInt(process.env.DB_PORT || '3306', 10),
+    user: process.env.DB_USER || 'root',
+    password: process.env.DB_PASSWORD || '',
+    database: SCHEMA,
   }, { headers: initHeaders });
   assert.equal(answer.status, 200, answer.text);
   answer = await call('POST', '/api/init/admin', {

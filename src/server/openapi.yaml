@@ -1325,8 +1325,13 @@ paths:
           $ref: '#/components/responses/NotFound'
     delete:
       tags: [账号与密钥]
-      summary: 吊销 API Key
-      description: 需要 **admin 及以上**的角色。
+      summary: 删除 API Key
+      description: |
+        **本人**可以删自己的 Key，租户管理员可以删本租户任何人的。
+
+        删除是**软删**：这把 Key 立刻失效，并从「我的 Key」列表里消失，
+        但行留在库里——审计要能回答「这把 Key 曾经存在过、谁在什么时候删的」。
+        丢失的明文不会回来，需要就重新申请一把。
       security: [{ bearerAuth: [] }]
       parameters:
         - $ref: '#/components/parameters/Id'
@@ -1550,8 +1555,11 @@ paths:
   /api/v1/mcp/tokens/{id}:
     delete:
       tags: [账号与密钥]
-      summary: 吊销 MCP 令牌
-      description: 需要 **admin 及以上**的角色。
+      summary: 删除 MCP 令牌
+      description: |
+        **本人**可以删自己的令牌，租户管理员可以删本租户任何人的。
+
+        删除后令牌立刻失效，并从列表里消失；行留在库里供审计。
       security: [{ bearerAuth: [] }]
       parameters:
         - $ref: '#/components/parameters/Id'

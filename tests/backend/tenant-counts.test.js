@@ -44,45 +44,70 @@ function countingDb(rows) {
 }
 
 (async () => {
-  // 1. One tenant's counts take one query, not four.
+  // 1. A tenant's numbers are taken in **one** statement — the administrator
+  //    list is a second, deliberate one: it answers a different question
+  //    ("who do I contact?") and cannot be folded into the five subqueries.
   {
     const { db, queries } = countingDb({});
     await tenantCounts(db, 'tenant-a');
     assert.strictEqual(
       queries.length,
-      1,
-      `a tenant's counts must take one query, but ${queries.length} were run: ${queries.join(' | ')}`,
+      2,
+      `a tenant's counts must take one counting query (plus the administrator ` +
+        `list), but ${queries.length} were run: ${queries.join(' | ')}`,
     );
-    console.log('a tenant’s counts take one query, not four');
+    assert.match(
+      queries[0],
+      /COUNT\(\*\) FROM assets[\s\S]*FROM users[\s\S]*FROM categories[\s\S]*FROM tags/,
+      'the five counts must come from a single statement',
+    );
+    console.log('a tenant\u2019s counts take one counting query, not four');
   }
 
   // 2. The counts that the interface shows are the ones that come back.
   {
     const db = {
-      prepare: () => ({
-        all: async () => [
-          { source: 'assets', c: 3 },
-          { source: 'users', c: 2 },
-        ],
+      prepare: (sql) => ({
+        get: async () =>
+          // The counting statement answers one row with the five numbers.
+          sql.includes('storage_bytes')
+            ? { assets: 3, storage_bytes: 1024, users: 2, categories: 13, tags: 8 }
+            : null,
+        all: async () =>
+          // The administrator list is the other statement.
+          sql.includes("role = 'admin'")
+            ? [{ username: 'raymond', email: 'r@example.com', is_active: 1 }]
+            : [],
       }),
     };
     const counts = await tenantCounts(db, 'tenant-a');
     assert.strictEqual(counts.asset_count, 3, 'the asset count must come back');
     assert.strictEqual(counts.user_count, 2, 'the user count must come back');
+    assert.strictEqual(counts.storage_bytes, 1024, 'the storage total must come back');
+    assert.strictEqual(counts.admins.length, 1, 'the administrators come back');
+    assert.strictEqual(counts.admins[0].username, 'raymond', 'with their name');
     console.log('the counts that the interface shows come back');
   }
 
-  // 3. The two counts nobody shows are not computed — they cost a scan each
-  //    and reach no one.
-  assert.ok(
-    !Object.prototype.hasOwnProperty.call(
-      { asset_count: 0, user_count: 0 },
-      'category_count',
-    ),
-    'the counts must not carry keys the serializer drops',
-  );
+  // 3. Every count the serializer shows is computed, and nothing else.
+  {
+    const db = {
+      prepare: () => ({
+        get: async () => ({ assets: 0, storage_bytes: 0, users: 0, categories: 0, tags: 0 }),
+        all: async () => [],
+      }),
+    };
+    const counts = await tenantCounts(db, 'tenant-a');
+    for (const key of ['asset_count', 'storage_bytes', 'user_count', 'category_count', 'tag_count']) {
+      assert.ok(
+        Object.prototype.hasOwnProperty.call(counts, key),
+        `the counts must carry ${key}: the serializer reads it`,
+      );
+    }
+    assert.ok(Array.isArray(counts.admins), 'the administrator list is part of the answer');
+  }
 
-  console.log('tenant counts OK — one query, and only the counts that are shown');
+  console.log('tenant counts OK \u2014 one counting query, and the administrators beside it');
 })().catch((error) => {
   console.error('TEST FAILED:', error && error.stack ? error.stack : error);
   process.exitCode = 1;

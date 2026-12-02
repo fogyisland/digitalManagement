@@ -56,7 +56,7 @@ dotenv.config({ path: path.join(ROOT, '.env') });
 
 const DB_HOST = process.env.DB_HOST || '127.0.0.1';
 const DB_PORT = parseInt(process.env.DB_PORT || '3306', 10);
-const DB_USER = process.env.DB_USER || 'dam';
+const DB_USER = process.env.DB_USER || 'root';
 const DB_PASSWORD = process.env.DB_PASSWORD || '';
 
 /**
@@ -140,12 +140,23 @@ async function freePort() {
  * @param {string} options.schema the schema to run against
  * @param {string} options.storageDir where the files go
  * @param {string} options.jwtSecret the signing key
+ * @param {string} options.envFile a throw-away environment file
  * @returns {Promise<{child: import('node:child_process').ChildProcess, log: () => string}>}
  */
-async function startServer({ schema, storageDir, jwtSecret }) {
+async function startServer({ schema, storageDir, jwtSecret, envFile }) {
+  // The server reads `ENV_FILE` on boot and `dotenv` never overwrites a value
+  // the process already holds — so the fixture file must be the only source,
+  // and the database variables must not be inherited from the developer's
+  // `.env` beside it.
+  const env = { ...process.env };
+  delete env.INITIALIZED;
+  for (const key of ['DB_HOST', 'DB_PORT', 'DB_USER', 'DB_PASSWORD', 'DB_NAME']) {
+    delete env[key];
+  }
   const child = spawn(process.execPath, [SERVER], {
     env: {
-      ...process.env,
+      ...env,
+      ...(envFile ? { ENV_FILE: envFile } : {}),
       PORT: String(port),
       HOST: '127.0.0.1',
       DB_NAME: schema,
@@ -213,6 +224,25 @@ async function main() {
   await createSchema(SCHEMA);
   port = await freePort();
 
+  // 一次性的环境文件：子进程启动时读的是它，仓库 `.env` 里的
+  // `INITIALIZED=true` 不会再把向导关掉。
+  const envFile = path.join(tmpRoot, 'fixture.env');
+  fs.writeFileSync(
+    envFile,
+    [
+      `DB_HOST=${process.env.DB_HOST || '127.0.0.1'}`,
+      `DB_PORT=${process.env.DB_PORT || '3306'}`,
+      `DB_USER=${process.env.DB_USER || 'root'}`,
+      `DB_PASSWORD=${process.env.DB_PASSWORD || ''}`,
+      `DB_NAME=${SCHEMA}`,
+      `STORAGE_DIR=${storageDir}`,
+      'SEED_SAMPLE_ASSETS=0',
+      'REQUEST_LOG_ENABLED=0',
+      '',
+    ].join('\n'),
+    'utf8',
+  );
+
   try {
     // --- 1) the seed writes no account -------------------------------------
     //
@@ -249,14 +279,18 @@ async function main() {
       // The catalogue is not a credential, so it stays: a person needs
       // somewhere to put things.
       const categories = await db
-        .prepare('SELECT COUNT(*) AS c FROM categories WHERE tenant_id = ?')
-        .get([SCHEMA]);
+        .prepare('SELECT parent_id FROM categories WHERE tenant_id = ?')
+        .all([SCHEMA]);
       const tags = await db.prepare('SELECT COUNT(*) AS c FROM tags WHERE tenant_id = ?').get([
         SCHEMA,
       ]);
+      // 默认目录是**两层**：四个媒体类型，每个下面还有用途。只数总数会说
+      // 「4」——那是平面目录的数字，树根本没建起来也会通过。
+      const rootCount = categories.filter((row) => row.parent_id === null).length;
+      report('the seed still creates the four media-type roots', rootCount === 4);
       report(
-        'the seed still creates the starter categories',
-        Number(categories.c) === 4,
+        'the seed still creates the purposes under them',
+        categories.length > rootCount,
       );
       report(
         'the seed still creates the starter tags',
@@ -293,6 +327,7 @@ async function main() {
       schema: SCHEMA,
       storageDir,
       jwtSecret: 'seed-admin-secret',
+      envFile,
     });
     try {
       await waitForHealth(port, empty.child);
@@ -349,6 +384,7 @@ async function main() {
       schema: SCHEMA,
       storageDir,
       jwtSecret: 'seed-admin-secret',
+      envFile,
     });
     try {
       await waitForHealth(port, withAdmin.child);

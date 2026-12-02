@@ -184,6 +184,10 @@ async function bootServer(fixture) {
   process.env.DB_NAME = fixture.dbName;
   process.env.STORAGE_DIR = fixture.storagePath;
   delete process.env.JWT_SECRET;
+  // The finished-setup marker describes the developer's own instance, not this
+  // fixture: inheriting it made `/api/init/status` report a fresh schema as
+  // already set up, and every wizard step answered 404.
+  delete process.env.INITIALIZED;
   process.env.SEED_SAMPLE_ASSETS = '0';
   process.env.ENV_FILE = fixture.envFile;
   process.env.INIT_TOKEN = 'integration-init-token';
@@ -680,7 +684,7 @@ async function main() {
     const reloadEnv = {
       DB_HOST: process.env.DB_HOST || '127.0.0.1',
       DB_PORT: process.env.DB_PORT || '3306',
-      DB_USER: process.env.DB_USER || 'dam',
+      DB_USER: process.env.DB_USER || 'root',
       DB_PASSWORD: process.env.DB_PASSWORD || '',
       DB_NAME: dbName,
     };
@@ -735,11 +739,18 @@ async function main() {
         1,
         'the reload must not add a tenant of its own',
       );
-      const reloadCategories = await reloadDb.prepare('SELECT id FROM categories').all();
+      const reloadCategories = await reloadDb
+        .prepare('SELECT id, parent_id FROM categories')
+        .all();
+      const reloadRoots = reloadCategories.filter((row) => row.parent_id === null);
       assert.strictEqual(
-        reloadCategories.length,
+        reloadRoots.length,
         4,
-        'the reload must finish the boot by seeding the starter categories',
+        'the reload must finish the boot by seeding the four media-type roots',
+      );
+      assert.ok(
+        reloadCategories.length > reloadRoots.length,
+        'the reload must seed the purposes under them too',
       );
       const reloadTags = await reloadDb.prepare('SELECT id FROM tags').all();
       assert.strictEqual(
@@ -812,7 +823,19 @@ async function main() {
       .run([seedTenantId, '种子租户', seedTenantId, 'active']);
 
     await seedDatabase(seedDb, seedStorage, { tenantId: seedTenantId, skipSamples: true });
-    assert.strictEqual(await countFor('categories'), 4, 'the seed must create the four starter categories');
+    // The catalogue is **two levels**: four media-type roots, each with its
+    // purposes under it. Counting the total against 4 would be counting a flat
+    // list that no longer exists.
+    const seededRoots = (
+      await seedDb
+        .prepare('SELECT id FROM categories WHERE tenant_id = ? AND parent_id IS NULL')
+        .all([seedTenantId])
+    ).length;
+    assert.strictEqual(seededRoots, 4, 'the seed must create the four media-type roots');
+    assert.ok(
+      (await countFor('categories')) > seededRoots,
+      'the seed must create the purposes under them',
+    );
     assert.strictEqual(await countFor('tags'), 8, 'the seed must create the eight starter tags');
     assert.strictEqual(
       await countFor('api_keys'),
@@ -822,7 +845,11 @@ async function main() {
 
     // A second seed must not duplicate anything.
     await seedDatabase(seedDb, seedStorage, { tenantId: seedTenantId, skipSamples: true });
-    assert.strictEqual(await countFor('categories'), 4, 'a repeated seed must not duplicate the categories');
+    assert.strictEqual(
+      await countFor('categories'),
+      seededRoots + 9,
+      'a repeated seed must not duplicate the categories (four roots and nine purposes)',
+    );
     assert.strictEqual(await countFor('tags'), 8, 'a repeated seed must not duplicate the tags');
 
     // The two tables are counted separately: a missing tag set is restored
@@ -834,7 +861,15 @@ async function main() {
       8,
       'a missing tag set must be seeded again even though the categories already exist',
     );
-    assert.strictEqual(await countFor('categories'), 4, 'the restored tag seed must not touch the categories');
+    const seedCategories = await seedDb
+      .prepare('SELECT parent_id FROM categories WHERE tenant_id = ?')
+      .all([seedTenantId]);
+    const seedRoots = seedCategories.filter((row) => row.parent_id === null);
+    assert.strictEqual(seedRoots.length, 4, 'the seed writes the four media-type roots');
+    assert.ok(
+      seedCategories.length > seedRoots.length,
+      'the seed writes the purposes under them as well',
+    );
     fs.rmSync(seedStorage, { recursive: true, force: true });
 
     // --- 14) sample images are opt-in --------------------------------------
@@ -869,9 +904,15 @@ async function main() {
     fs.mkdirSync(templateDir, { recursive: true });
     fs.copyFileSync(path.join(__dirname, '..', '..', '.env.example'), templateCopy);
     // `hasConfiguration` looks at the process environment first; the check
-    // is about the file, so the environment must not answer for it.
+    // is about the file, so the environment must not answer for it. The same
+    // is true of `INITIALIZED`: the wizard this suite just walked set it in
+    // the process, and `initializedMarker` reads the process before the file —
+    // so it has to be set aside for the duration of the check, or the copy of
+    // `.env.example` is judged by the completed wizard's answer.
     const templateSecret = process.env.JWT_SECRET;
+    const templateInitialized = process.env.INITIALIZED;
     delete process.env.JWT_SECRET;
+    delete process.env.INITIALIZED;
     try {
       assert.strictEqual(
         hasConfiguration(templateCopy),
@@ -886,6 +927,7 @@ async function main() {
       );
     } finally {
       if (templateSecret !== undefined) process.env.JWT_SECRET = templateSecret;
+      if (templateInitialized !== undefined) process.env.INITIALIZED = templateInitialized;
       fs.rmSync(templateDir, { recursive: true, force: true });
     }
 

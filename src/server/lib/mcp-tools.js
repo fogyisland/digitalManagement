@@ -35,7 +35,7 @@
 const { McpServer } = require('@modelcontextprotocol/sdk/server/mcp.js');
 const z = require('zod/v4');
 const { toAsset, toCategory, toTag } = require('./dto');
-const { listAssets, findAssetById } = require('./assets');
+const { listAssets, findAssetById, buildAssetWhere } = require('./assets');
 const { isAllTenants } = require('./tenant');
 const { toolsForScopes } = require('./mcp-tool-catalogue');
 const mcpWriteTools = require('./mcp-write-tools');
@@ -292,32 +292,26 @@ function createMcpServer(db, principal) {
     },
     async () => {
       try {
-        const assetWhere = [];
-        const assetParams = [];
-        if (!isAllTenants(scope)) {
-          assetWhere.push('a.tenant_id = ?');
-          assetParams.push(scope.tenantId);
-        }
-        // The statistics describe the **library**, and an asset in the trash
-        // is not in the library. Every other read hides it — `list_assets`
-        // does, the HTTP list does — so a count that included it would tell
-        // the client the library is bigger than it is, and would go *up*
-        // every time somebody deleted something.
-        assetWhere.push("a.status != 'deleted'");
-        const whereSql = assetWhere.length ? `WHERE ${assetWhere.join(' AND ')}` : '';
+        // The statistics describe **the library this account can see**, so
+        // they are built from the same visibility rule the listing uses. The
+        // counts used to be a tenant-wide `COUNT(*)`, which meant a member
+        // whose listing showed one row was told the library held everything
+        // in the tenant — including other people's personal files the
+        // listing will not show them. Two doors, two different libraries.
+        const { whereSql, params } = buildAssetWhere(scope, {});
         const total = await db
           .prepare(`SELECT COUNT(*) AS c FROM assets a ${whereSql} -- tenant`)
-          .get(...assetParams);
+          .get(...params);
         const byType = await db
           .prepare(
             `SELECT a.asset_type AS k, COUNT(*) AS c FROM assets a ${whereSql} GROUP BY a.asset_type -- tenant`,
           )
-          .all(...assetParams);
+          .all(...params);
         const byStatus = await db
           .prepare(
             `SELECT a.status AS k, COUNT(*) AS c FROM assets a ${whereSql} GROUP BY a.status -- tenant`,
           )
-          .all(...assetParams);
+          .all(...params);
         return jsonResult({
           total: Number(total.c),
           by_type: Object.fromEntries(byType.map((row) => [row.k, Number(row.c)])),

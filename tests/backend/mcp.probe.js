@@ -33,6 +33,12 @@ const {
   revealMcpToken,
 } = require('../../src/server/lib/mcp-tokens');
 
+const { loadTestEnv } = require('./load-env');
+
+// 数据库与签名密钥来自仓库 .env；INITIALIZED 必须丢掉——它描述的是
+// 开发机自己那台已完成的实例，而不是夹具要启动的那一台。
+loadTestEnv({ keepSecret: true });
+
 const ROOT = path.resolve(__dirname, '..', '..');
 const SERVER = path.join(ROOT, 'src', 'server', 'server.js');
 
@@ -40,7 +46,7 @@ dotenv.config({ path: path.join(ROOT, '.env') });
 
 const DB_HOST = process.env.DB_HOST || '127.0.0.1';
 const DB_PORT = parseInt(process.env.DB_PORT || '3306', 10);
-const DB_USER = process.env.DB_USER || 'dam';
+const DB_USER = process.env.DB_USER || 'root';
 const DB_PASSWORD = process.env.DB_PASSWORD || '';
 
 /**
@@ -310,8 +316,13 @@ async function main() {
         tenant,
         'active',
       ]);
+      // A **company** row: it belongs to the tenant rather than to one person,
+      // so every account of the tenant may read it. With the default
+      // (`personal`) and no owner it would belong to nobody and be invisible
+      // to every member — the tenant-isolation assertion below would then be
+      // reading an empty list for the wrong reason.
       await db.query(
-        'INSERT INTO assets (id, tenant_id, title, filename, original_name, mime_type, file_size, file_hash, asset_type, storage_path, source, status) VALUES (?, ?, ?, ?, ?, ?, 10, ?, \'image\', ?, \'admin\', \'ready\')',
+        "INSERT INTO assets (id, tenant_id, title, filename, original_name, mime_type, file_size, file_hash, asset_type, storage_path, source, status, library_kind) VALUES (?, ?, ?, ?, ?, ?, 10, ?, 'image', ?, 'admin', 'ready', 'company')",
         [
           `a-${tenant}`,
           tenant,
@@ -699,11 +710,18 @@ async function main() {
     // read hides it (`list_assets` does, the HTTP list does), so a count
     // that included it would tell the client the library is bigger than it
     // is — and would go up every time somebody deleted something.
+    //
+    // The counter is the **owner** here, not the viewer: the statistics
+    // describe the library the account can see, and the asset about to be
+    // deleted is the editor's personal upload. A viewer's count does not move
+    // when somebody else's file is trashed — that is the point of the
+    // personal library, and checking it with the editor is what makes the
+    // "moves down" assertion mean something.
     console.log('\n--- the statistics describe the live library ---');
-    const statsBefore = await callTool(viewerToken, 'get_library_stats');
+    const statsBefore = await callTool(editorToken, 'get_library_stats');
     report(
       'the statistics agree with what the listing shows',
-      statsBefore.total === (await callTool(viewerToken, 'list_assets')).total,
+      statsBefore.total === (await callTool(editorToken, 'list_assets')).total,
     );
 
     const deleted = await callTool(adminToken, 'delete_asset', { id: uploaded.asset.id });
@@ -715,7 +733,7 @@ async function main() {
       afterDelete.items.some((asset) => asset.id === uploaded.asset.id),
     );
 
-    const statsAfter = await callTool(viewerToken, 'get_library_stats');
+    const statsAfter = await callTool(editorToken, 'get_library_stats');
     report(
       'a deletion moves the count down',
       statsAfter.total === statsBefore.total - 1,
@@ -726,7 +744,7 @@ async function main() {
     );
     report(
       'the statistics still agree with the listing',
-      statsAfter.total === (await callTool(viewerToken, 'list_assets')).total,
+      statsAfter.total === (await callTool(editorToken, 'list_assets')).total,
     );
 
     // --- the trash has a way back -------------------------------------------

@@ -38,6 +38,12 @@ const path = require('node:path');
 const { spawn } = require('node:child_process');
 
 const { fixtureSchema } = require('./fixture-schema');
+const { loadTestEnv } = require('./load-env');
+
+// The database and the signing key come from the repository's `.env`; the
+// finished-setup marker does not, because it describes the developer's own
+// instance rather than the fixture this suite boots.
+loadTestEnv({ keepSecret: true });
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const SERVER = path.join(ROOT, 'src', 'server', 'server.js');
@@ -64,7 +70,7 @@ async function dropSchema(schema) {
   const connection = await mysql.createConnection({
     host: '127.0.0.1',
     port: parseInt(process.env.DB_PORT || '3306', 10),
-    user: process.env.DB_USER || 'dam',
+    user: process.env.DB_USER || 'root',
     password: process.env.DB_PASSWORD || '',
   });
   try {
