@@ -114,6 +114,31 @@ function buildAssetWhere(scope, query) {
     params.push(scope.tenantId);
   }
 
+  // --- who may see whose assets -------------------------------------------
+  //
+  // A **personal** library belongs to one person. Without this condition a
+  // listing would return every tenant member's personal files to every other
+  // member — the shared-tenant read that made the library look like a company
+  // drive. What a non-administrator sees is therefore the company library
+  // plus their **own** personal rows; a tenant administrator sees the whole
+  // tenant, because they review personal content for promotion.
+  //
+  // The two branches are written out rather than composed, so the tenant lint
+  // can read the condition it is auditing.
+  const restrictedToOwnRows =
+    scope.tenantId !== '*' &&
+    scope.role !== 'admin' &&
+    scope.role !== 'superadmin';
+  if (restrictedToOwnRows) {
+    if (scope.userId) {
+      where.push("(a.library_kind = 'company' OR a.owner_user_id = ?)");
+      params.push(String(scope.userId));
+    } else {
+      // No account behind the scope means no personal library to read.
+      where.push("a.library_kind = 'company'");
+    }
+  }
+
   const q = query.q ? String(query.q).trim() : '';
   if (q) {
     where.push('(a.title LIKE ? OR a.description LIKE ? OR a.original_name LIKE ?)');
@@ -225,14 +250,25 @@ async function findAssetById(db, scope, id) {
     });
   }
   const isSuperadmin = isAllTenants(scope);
-  // A platform administrator's scope covers every tenant, so this branch
-  // deliberately has no tenant condition.
+  const ownRowsOnly =
+    scope.tenantId !== '*' &&
+    scope.role !== 'admin' &&
+    scope.role !== 'superadmin';
   // tenant-lint: allow a superadmin reads across every tenant
   const row = isSuperadmin
     ? await db.prepare(`SELECT ${ASSET_COLUMNS} FROM assets a WHERE a.id = ?`).get(String(id))
     : await db
-        .prepare(`SELECT ${ASSET_COLUMNS} FROM assets a WHERE a.id = ? AND a.tenant_id = ?`)
-        .get(String(id), scope.tenantId);
+        .prepare(
+          `SELECT ${ASSET_COLUMNS} FROM assets a
+            WHERE a.id = ? AND a.tenant_id = ?
+              AND (a.library_kind = 'company' OR a.owner_user_id = ? OR ? = 0)`,
+        )
+        .get(
+          String(id),
+          scope.tenantId,
+          scope.userId ? String(scope.userId) : null,
+          ownRowsOnly ? 1 : 0,
+        );
   return row || null;
 }
 

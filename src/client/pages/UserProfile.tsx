@@ -35,6 +35,7 @@ import {
   ArrowLeftOutlined,
   CodeOutlined,
   DatabaseOutlined,
+  FolderOpenOutlined,
   KeyOutlined,
   LockOutlined,
   SettingOutlined,
@@ -47,6 +48,7 @@ import { useAppStore } from '@/stores/appStore';
 import { ProductLogo, ThemeToggle } from '@/components/ui';
 import { tokens } from '@/theme/tokens';
 import ProfileOverview from './user/Overview';
+import ProfileFiles from './user/Files';
 import ProfileSecurity from './user/Security';
 import ProfileStorage from './user/Storage';
 import ProfileApiKeys from './user/ApiKeys';
@@ -75,6 +77,13 @@ const SECTIONS: UserSection[] = [
     label: '资料',
     icon: <UserOutlined />,
     element: <ProfileOverview />,
+  },
+  {
+    key: 'files',
+    path: `${USER_HOME}/files`,
+    label: '我的文件',
+    icon: <FolderOpenOutlined />,
+    element: <ProfileFiles />,
   },
   {
     key: 'security',

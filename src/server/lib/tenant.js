@@ -249,8 +249,12 @@ async function resolveScope(db, user, tenant, req) {
   }
   // The narrowed scope is an ordinary one-tenant scope: `isSuperadmin` says
   // how far the request reaches, and it no longer reaches past this tenant.
-  // Who the caller *is* is `req.user.role` — the role gates read that.
-  return { scope: { tenantId: target.id, isSuperadmin: false }, tenant: target };
+  // `userId`/`role` still say **who** is asking — a read that decides "my
+  // personal rows or the whole tenant's" needs both halves.
+  return {
+    scope: { tenantId: target.id, isSuperadmin: false, userId: base.userId, role: base.role },
+    tenant: target,
+  };
 }
 
 /**
@@ -268,17 +272,34 @@ async function resolveScope(db, user, tenant, req) {
  * narrowed to it (`resolveScope`), and then `isSuperadmin` is false — the
  * request no longer reaches past that tenant.
  *
+ * `userId` and `role` are carried as well, because a read sometimes has to
+ * know **who is asking**, not only how far they reach: a personal library
+ * belongs to one person, so \"which rows may this account see\" is a question
+ * about the caller. Leaving them out made every personal row visible to the
+ * whole tenant.
+ *
  * @param {{id: string, role: string} | null} user
  * @param {{id: string} | null} tenant
- * @returns {{tenantId: string, isSuperadmin: boolean} | null}
+ * @returns {{tenantId: string, isSuperadmin: boolean, userId: string|null,
+ *            role: string|null} | null}
  */
 function tenantScope(user, tenant) {
   if (!user) return null;
   if (user.role === SUPERADMIN_ROLE) {
-    return { tenantId: ALL_TENANTS, isSuperadmin: true };
+    return {
+      tenantId: ALL_TENANTS,
+      isSuperadmin: true,
+      userId: user.id ?? null,
+      role: user.role,
+    };
   }
   if (!tenant) return null;
-  return { tenantId: tenant.id, isSuperadmin: false };
+  return {
+    tenantId: tenant.id,
+    isSuperadmin: false,
+    userId: user.id ?? null,
+    role: user.role,
+  };
 }
 
 module.exports = {

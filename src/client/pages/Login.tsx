@@ -132,7 +132,16 @@ export default function Login(): JSX.Element {
       // there is no tenant to narrow here.
       message.success(`欢迎回来，${resp.user.display_name || resp.user.username}`);
       const state = location.state as { from?: string } | null;
-      const from = state?.from || '/app';
+      // 默认落点按角色分：
+      //
+      //   - 管理员进工作区（他要管这个租户的资产、分类、成员）；
+      //   - 普通成员进**个人空间**——个人库才是他真正拥有、也只有他能看到
+      //     的东西。把他丢进一个「公司库为空」的工作区，等于让他以为自己
+      //     什么都没有。
+      //
+      // 明确想跳某个页面时（`from`）仍然按 `from` 走。
+      const landsOnPersonal = resp.user.role !== 'admin' && resp.user.role !== 'superadmin';
+      const from = state?.from || (landsOnPersonal ? '/user/files' : '/app');
       navigate(from, { replace: true });
     } catch (e) {
       // The shared response interceptor only rotates tokens and redirects on a

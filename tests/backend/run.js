@@ -62,6 +62,9 @@ const SUITES = [
   // 只读调用者自己的行，配额复用上传门禁那套算法。租户管理员也是用户，
   // 只把资料页给管理员看，其他人就永远看不到自己的用量。
   'profile-scope.test.js',
+  // 个人库只属于个人：列表与单条读取必须用同一条可见性规则，
+  // 否则同租户的人互相看得见对方的个人文件。
+  'personal-library-scope.test.js',
   // The login door is the only door that cannot ask who you are — so it is
   // the only door that has to count. A door with no failure counter has no
   // speed limit, and the credential lookup behind it read every column of

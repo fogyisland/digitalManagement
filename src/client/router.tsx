@@ -123,6 +123,7 @@ export const router = createBrowserRouter([
       // 全部列出——一个 `*` 通配虽然也能工作，但路由清单是前端链接检查的
       // 依据，写清楚之后死链才会被发现。
       { path: '/user/profile', element: lazyPage(UserProfile) },
+      { path: '/user/files', element: lazyPage(UserProfile) },
       { path: '/user/security', element: lazyPage(UserProfile) },
       { path: '/user/storage', element: lazyPage(UserProfile) },
       { path: '/user/api-keys', element: lazyPage(UserProfile) },
