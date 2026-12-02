@@ -69,6 +69,9 @@ const SUITES = [
   // 视图里曾经被连着头部一起藏掉；API Key 的创建曾经要求 editor，
   // viewer 提交会 403。
   'credential-apply.test.js',
+  // 账号属于哪个租户是**事实**，不是选择。普通账号登录时若把 tenantId 清成
+  // null，所有按租户取数的页面都会显示「请先选租户」——而他没有可选的。
+  'tenant-membership.test.js',
   // The login door is the only door that cannot ask who you are — so it is
   // the only door that has to count. A door with no failure counter has no
   // speed limit, and the credential lookup behind it read every column of

@@ -3,7 +3,7 @@ import { persist } from 'zustand/middleware'
 import type { User } from '@/types'
 import { authApi } from '@/api/auth'
 import { getToken, getRefreshToken, setToken, setRefreshToken, isUnauthorized } from '@/api/client'
-import { clearTenantSelection } from './tenantStore'
+import { clearTenantSelection, useTenantStore } from './tenantStore'
 
 interface AuthState {
   user: User | null
@@ -38,10 +38,23 @@ export const useAuthStore = create<AuthState>()(
       setAuth: (user, access, refresh) => {
         setToken(access)
         setRefreshToken(refresh ?? null)
-        // A platform administrator picks the tenant to act in; everybody else
-        // has a tenant of their own, and a leftover selection from a previous
-        // session is not theirs to keep.
-        if (user.role !== 'superadmin') clearTenantSelection()
+        /**
+         * 谁选租户，谁不选。
+         *
+         * - **平台管理员**没有自己的租户，他的请求默认覆盖整个平台，写之前
+         *   必须先选一个。上一段会话留下的选择保留着，让他接着用。
+         * - **其他账号属于且只属于一个租户**。这个归属不是"选择"，是事实，
+         *   所以直接写进去——否则所有读 `tenantId` 的地方（个人工作区的
+         *   API Key、配额、当前租户名）都会拿到 `null`，页面于是显示
+         *   「请先选租户」，而那个人根本没有可选的租户。
+         */
+        if (user.role === 'superadmin') {
+          // Keep whatever they picked; they choose, we do not decide for them.
+        } else {
+          // Not a choice — a fact about the account. Written through the store
+          // so the in-memory copy and the stored one move together.
+          useTenantStore.getState().setTenantId(user.tenant_id ?? null)
+        }
         set({ user })
       },
       setUser: (user) => set({ user }),
@@ -135,6 +148,14 @@ export async function bootstrapAuth(): Promise<void> {
     const fresh = await authApi.me()
     const current = useAuthStore.getState().user
     useAuthStore.getState().setUser(current ? { ...current, ...fresh } : fresh)
+    // A reload restores the session from a stored token, and that path never
+    // went through `setAuth` — so the tenant a member belongs to has to be
+    // re-established here too. Without it, everything that reads `tenantId`
+    // (the personal API-key page, quota, the tenant name) comes back empty
+    // after every refresh.
+    if (fresh.role !== 'superadmin' && fresh.tenant_id) {
+      useTenantStore.getState().setTenantId(fresh.tenant_id)
+    }
   } catch (error: unknown) {
     if (isUnauthorized(error)) {
       useAuthStore.getState().logout()
