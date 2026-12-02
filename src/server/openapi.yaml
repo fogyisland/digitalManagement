@@ -1165,6 +1165,15 @@ paths:
                 description: { type: string, nullable: true, description: 这个 Key 是干什么用的 }
                 expires_at: { type: string, format: date-time }
                 note: { type: string, nullable: true, description: 申请时留给审批人的说明 }
+                mode:
+                  type: string
+                  enum: [create, request]
+                  description: |
+                    `request` 表示走审批：任何人都能提交，由租户管理员批准后
+                    才生成可用 Key。
+
+                    不传则由服务端按角色决定：editor 及以上直接签发，viewer
+                    的提交变成申请——否则最低权限的角色就没有任何入口。
       responses:
         '201':
           description: 签好了（editor 及以上）

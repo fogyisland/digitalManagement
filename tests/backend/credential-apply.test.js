@@ -62,10 +62,15 @@ if (!path.join) throw new Error('unreachable');
     'POST /api-keys must require only a signed-in account: a viewer files an ' +
       'application there, and writeRequired would close that door',
   );
-  // 分流存在：够格的立刻签发，不够格的走申请。
+  // 分流存在：明确要申请就申请，否则够格的立刻签发。
+  assert.ok(
+    /String\(body\.mode \|\| ''\) === 'request'/.test(route),
+    'the create door must honour an explicit `mode: request`: an administrator ' +
+      'may also want a key to go through review',
+  );
   assert.ok(
     /roleLevel\(req\.user\.role\)\s*>=\s*ROLE_LEVELS\.editor/.test(route),
-    'the create door must branch on the role: editor creates now, viewer applies',
+    'the decision must still consider the role: a viewer cannot create directly',
   );
   assert.ok(
     /createKeyRequest\(/.test(route),
@@ -121,12 +126,17 @@ if (!path.join) throw new Error('unreachable');
     'the create handler must tell a filed application apart from a working key, ' +
       'or the applicant will look for a key they were never given',
   );
-  // viewer 看到的是「申请」，不是灰掉的「新建」。
+  // 两个入口都常驻：按角色只留一个，会让另一半用户看不到另一条路。
   assert.ok(
-    /mayGenerate|mayCreateNow/.test(page) && /'申请 API Key'/.test(page),
-    "a viewer must see 申请 API Key, not a disabled 新建 button",
+    /'新建 API Key'/.test(page) && /'申请 API Key'/.test(page),
+    'both doors must be rendered: showing only one per role hid "apply" from ' +
+      'administrators entirely',
   );
-  console.log('the create flow says which of the two happened');
+  assert.ok(
+    /mayCreateNow/.test(page) && /canRequest/.test(page),
+    'each door keeps its own enablement: create needs editor, apply needs a tenant',
+  );
+  console.log('both doors are always on the page');
 }
 
 console.log('credential doors OK — both can be applied for, by anyone who may ask');

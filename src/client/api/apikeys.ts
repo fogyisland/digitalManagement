@@ -52,6 +52,11 @@ export const apiKeysApi = {
     expires_at?: string | null
     description?: string | null
     note?: string | null
+    /**
+     * `request` 表示**走审批**：任何人都能提交，由租户管理员批准。
+     * 不传则由服务端按角色决定——editor 直接签发，viewer 变成申请。
+     */
+    mode?: 'create' | 'request'
   }) => apiPost<ApiKeyCreated>('/api-keys', payload),
 
   /** The applications waiting for a decision (plus the ones already refused). */

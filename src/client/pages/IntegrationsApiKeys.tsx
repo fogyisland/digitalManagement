@@ -22,7 +22,7 @@
 
 import { useEffect, useState } from 'react';
 import { App, Button, Form, Input, Space, Typography } from 'antd';
-import { PlusOutlined } from '@ant-design/icons';
+import { PlusOutlined, SendOutlined } from '@ant-design/icons';
 import dayjs, { type Dayjs } from 'dayjs';
 import { API_KEY_SCOPES, API_KEY_SCOPE_LABELS, apiKeysApi } from '@/api/apikeys';
 import ApiKeyRow from '@/components/integrations/ApiKeyRow';
@@ -99,22 +99,24 @@ export default function IntegrationsApiKeys(props: IntegrationsApiKeysProps): JS
   const isSuperadmin = currentUser?.role === 'superadmin';
 
   /**
-   * 谁能**立刻**拿到 Key，谁只能**申请**。
+   * 两个入口，一直都在。
    *
-   * editor 及以上本来就有写权限，一把 Key 不可能比它的主人更强，所以直接
-   * 签发；viewer 没有创建权限，但同样需要接入——他提交的是申请，由租户
-   * 管理员批准。后端的判断与这里一致（`roleLevel(role) >= editor`）。
+   * 一开始这里按角色**只给一个**：editor 看到「新建」，viewer 看到「申请」。
+   * 结果平台管理员登录进来只看到「新建」——审批那条路对他就等于不存在，
+   * 而管理员恰恰是最需要「走一遍审批」来留痕的人。
    *
-   * 申请**不需要** editor：它要的是「租户已选定」这一道门，因此这里用
-   * `tenantReady` 而不是 `canWrite`——否则 viewer 会看到一个灰掉的申请按钮，
-   * 而那正是这个功能存在的原因。
+   * 现在两个都显示：
+   *
+   *   - **新建**：editor 及以上直接签发。角色不够时它是灰的，提示说要谁来做；
+   *   - **申请**：任何人可提交，由租户管理员批准。它只要求租户已选定。
+   *
+   * `mayCreateNow` 仍用来决定「新建」能不能点，但不再用来隐藏它——一个
+   * 不存在的按钮和一个灰掉的按钮，读起来是两件不同的事。
    */
   const mayCreateNow = currentUser?.role !== 'viewer';
-  const mayApply = !mayCreateNow;
-  const actionLabel = mayCreateNow ? '新建 API Key' : '申请 API Key';
-  /** 这个按钮什么时候能点：创建要 editor，申请只要租户就位。 */
-  const canSubmitAction = mayCreateNow ? canWrite : tenantReady;
-  const actionHint = mayCreateNow ? hint : tenantHint;
+  const canCreate = mayCreateNow && canWrite;
+  /** 申请只要租户就位：它不需要 editor。 */
+  const canRequest = tenantReady;
 
   /** `*` 只有平台超级管理员能勾选；其余权限对所有角色开放。 */
   const scopeOptions = SCOPE_OPTIONS.map((option) =>
@@ -126,6 +128,14 @@ export default function IntegrationsApiKeys(props: IntegrationsApiKeysProps): JS
   const [togglingId, setTogglingId] = useState<string | null>(null);
   const [editing, setEditing] = useState<ApiKey | null>(null);
   const [editOpen, setEditOpen] = useState<boolean>(false);
+  /**
+   * 弹窗这一次是用来**创建**还是**申请**。
+   *
+   * 两个按钮共用同一个表单和同一个弹窗，只有提交方式和文案不同。用状态
+   * 记住「这一次是哪种」，比开两个弹窗省一份重复的表单，也让两边的字段
+   * 不可能漂移。
+   */
+  const [createMode, setCreateMode] = useState<'create' | 'request'>('create');
   const [createForm] = Form.useForm<ApiKeyFormValues>();
   const [editForm] = Form.useForm<ApiKeyFormValues>();
 
@@ -164,17 +174,19 @@ export default function IntegrationsApiKeys(props: IntegrationsApiKeysProps): JS
   };
 
   const onCreateSubmit = async (values: ApiKeyFormValues): Promise<void> => {
+    const isRequest = createMode === 'request';
     try {
       const payload = await apiKeysApi.create({
         name: values.name.trim(),
         scopes: values.scopes,
         description: (values.description ?? '').trim(),
         expires_at: values.expires_at ? values.expires_at.toISOString() : undefined,
+        // 明确告诉服务端走哪条路：申请由审批决定，创建立刻生效。
+        mode: isRequest ? 'request' : 'create',
       });
       closeCreate();
-      // 两种结果，两种说法：编辑器拿到的是**现在就能用**的 Key；查看者
-      // 拿到的是一个**申请**，还没有凭据。把后者也弹「密钥生成成功」，
-      // 会让人以为手里有东西可填。
+      // 两种结果，两种说法：拿到的是**现在就能用**的 Key，还是一个**申请**。
+      // 把后者也弹「密钥生成成功」，会让人以为手里有东西可填。
       if (payload.status === 'pending') {
         message.success('申请已提交，等待租户管理员审批；批准后会显示一次明文 Key。');
       } else {
@@ -182,7 +194,7 @@ export default function IntegrationsApiKeys(props: IntegrationsApiKeysProps): JS
       }
       void onReload();
     } catch (e: unknown) {
-      message.error(describeError(e, mayApply ? '申请 API Key 失败' : '新建 API Key 失败'));
+      message.error(describeError(e, isRequest ? '申请 API Key 失败' : '新建 API Key 失败'));
     }
   };
 
@@ -252,12 +264,12 @@ export default function IntegrationsApiKeys(props: IntegrationsApiKeysProps): JS
   const createModal = (
     <FormModal
       open={createOpen}
-      title={mayCreateNow ? '新建 API Key' : '申请 API Key'}
+      title={createMode === 'request' ? '申请 API Key' : '新建 API Key'}
       form={createForm}
       onCancel={closeCreate}
       onSubmit={onCreateSubmit}
       onValidationError={(e: unknown) => console.warn('[api-keys] create validation failed:', e)}
-      okText={mayCreateNow ? '创建' : '提交申请'}
+      okText={createMode === 'request' ? '提交申请' : '创建'}
       width={520}
     >
       <ApiKeyForm form={createForm} scopeOptions={scopeOptions} />
@@ -310,19 +322,37 @@ export default function IntegrationsApiKeys(props: IntegrationsApiKeysProps): JS
             >
               API Key
             </Title>
-            <Hint title={actionHint}>
-              <Button
-                type="primary"
-                icon={<PlusOutlined />}
-                // 不再是灰的：viewer 点它是**提交申请**，不是创建。灰掉一个
-                // 「申请」按钮等于告诉低权限成员「你没有路可走」。
-                disabled={!canSubmitAction}
-                onClick={onCreateRequest}
-                aria-label={actionLabel}
-              >
-                {actionLabel}
-              </Button>
-            </Hint>
+            {/* 两个入口都常驻。之前按角色只留一个，结果管理员看不到「申请」，
+                审批那条路对他等于不存在。 */}
+            <Space>
+              <Hint title={mayCreateNow ? hint : '创建 API Key 需要 editor 及以上；可以改用「申请」'}>
+                <Button
+                  type="primary"
+                  icon={<PlusOutlined />}
+                  disabled={!canCreate}
+                  onClick={() => {
+                    setCreateMode('create');
+                    onCreateRequest();
+                  }}
+                  aria-label="新建 API Key"
+                >
+                  新建 API Key
+                </Button>
+              </Hint>
+              <Hint title={tenantReady ? '提交后由租户管理员审批' : tenantHint}>
+                <Button
+                  icon={<SendOutlined />}
+                  disabled={!canRequest}
+                  onClick={() => {
+                    setCreateMode('request');
+                    onCreateRequest();
+                  }}
+                  aria-label="申请 API Key"
+                >
+                  申请 API Key
+                </Button>
+              </Hint>
+            </Space>
           </div>
 
           {status === 'loading' && <StateBlock status="loading" rows={3} />}
@@ -341,23 +371,37 @@ export default function IntegrationsApiKeys(props: IntegrationsApiKeysProps): JS
             <StateBlock
               status="empty"
               title="还没有 API Key"
-              description={
-                mayCreateNow
-                  ? '创建一个 API Key，让外部系统可以访问资产。'
-                  : '你还不能自己创建 Key。提交申请，租户管理员批准后就能拿到一把。'
-              }
+              description="新建一把立刻可用，或者提交申请让租户管理员审批。"
               action={
-                <Hint title={actionHint}>
-                  <Button
-                    type="primary"
-                    icon={<PlusOutlined />}
-                    disabled={!canSubmitAction}
-                    onClick={onCreateRequest}
-                    aria-label={actionLabel}
-                  >
-                    {actionLabel}
-                  </Button>
-                </Hint>
+                <Space>
+                  <Hint title={mayCreateNow ? hint : '创建 API Key 需要 editor 及以上'}>
+                    <Button
+                      type="primary"
+                      icon={<PlusOutlined />}
+                      disabled={!canCreate}
+                      onClick={() => {
+                        setCreateMode('create');
+                        onCreateRequest();
+                      }}
+                      aria-label="新建 API Key"
+                    >
+                      新建 API Key
+                    </Button>
+                  </Hint>
+                  <Hint title={tenantReady ? '提交后由租户管理员审批' : tenantHint}>
+                    <Button
+                      icon={<SendOutlined />}
+                      disabled={!canRequest}
+                      onClick={() => {
+                        setCreateMode('request');
+                        onCreateRequest();
+                      }}
+                      aria-label="申请 API Key"
+                    >
+                      申请 API Key
+                    </Button>
+                  </Hint>
+                </Space>
               }
             />
           )}

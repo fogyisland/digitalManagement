@@ -170,9 +170,22 @@ function createApiKeysRouter({ db }) {
       const tenantId = await resolveWriteTenant(db, req.tenantScope);
       const owner = { tenantId, userId: req.user.id, role: req.user.role };
 
-      // Anyone who may write gets the key now; everyone else files a request.
+      // The caller says which door it wants:
+      //
+      //   - `mode: 'request'` — file an application, whoever is asking. An
+      //     administrator may also want to go through review (a second pair of
+      //     eyes, a paper trail), and a viewer has no other way in;
+      //   - otherwise — create now, if the role may. A viewer who sends the
+      //     default still ends up with an application, because refusing would
+      //     leave them with no door at all.
+      //
+      // Without an explicit mode the UI could only offer one of the two, and
+      // whichever role was reading the page saw the other one missing.
+      const wantsRequest = String(body.mode || '') === 'request';
+      // A viewer cannot create, so their submission is always an application.
       const mayCreateNow = roleLevel(req.user.role) >= ROLE_LEVELS.editor;
-      if (!mayCreateNow) {
+      const fileRequest = wantsRequest || !mayCreateNow;
+      if (fileRequest) {
         const row = await createKeyRequest(db, owner, {
           ...input,
           description: body.description,
