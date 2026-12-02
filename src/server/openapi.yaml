@@ -1164,14 +1164,102 @@ paths:
                     enum: [read, upload, write, delete, "*"]
                 description: { type: string, nullable: true, description: 这个 Key 是干什么用的 }
                 expires_at: { type: string, format: date-time }
+                note: { type: string, nullable: true, description: 申请时留给审批人的说明 }
       responses:
         '201':
-          description: 签好了
+          description: 签好了（editor 及以上）
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ApiKeyIssued' }
+        '202':
+          description: |
+            已受理为**申请**（viewer）。响应是 `ApiKey` 加 `status: pending`，
+            **没有** `key` 字段——批准之后才生成可用凭据。
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiKey' }
         '400':
           $ref: '#/components/responses/BadRequest'
+
+  /api/v1/api-keys/requests:
+    get:
+      tags: [账号与密钥]
+      summary: API Key 申请列表
+      description: |
+        `pending`（待审批）与 `rejected`（已拒绝）的申请。
+
+        租户管理员看到全租户的；其他人只看到自己的——用来确认「我交上去了，
+        还在排队」。这些行**不是**凭据：它们无法通过认证。
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: 申请列表
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/ApiKey' }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/v1/api-keys/{id}/approve:
+    post:
+      tags: [账号与密钥]
+      summary: 批准申请
+      description: |
+        批准那一刻才真正生成 Key，并且**只在这里**返回一次明文。
+
+        需要租户管理员（admin 及以上）。审批人可以收窄权限，但不能放宽到
+        超出申请人角色——否则等于替他拿到了他本来没有的权限。
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                scopes:
+                  type: array
+                  description: 收窄后的权限；不传表示按申请时记录的权限。
+                  items:
+                    type: string
+                    enum: [read, upload, write, delete, "*"]
+      responses:
+        '200':
+          description: 已批准，明文 Key 只在这里出现
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiKeyIssued' }
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/v1/api-keys/{id}/reject:
+    post:
+      tags: [账号与密钥]
+      summary: 拒绝申请
+      description: 拒绝不会生成任何凭据。需要租户管理员（admin 及以上）。
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                note: { type: string, nullable: true, description: 给申请人的说明 }
+      responses:
+        '200':
+          description: 已拒绝
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiKey' }
+        '404':
+          $ref: '#/components/responses/NotFound'
 
   /api/v1/api-keys/{id}:
     put:
@@ -3360,6 +3448,15 @@ components:
             enum: [read, upload, write, delete, "*"]
         description: { type: string, nullable: true }
         is_active: { type: boolean }
+        status:
+          type: string
+          enum: [active, pending, rejected]
+          description: |
+            `active` 可用；`pending` 是待审批的申请，不能用于认证；
+            `rejected` 被拒绝。默认 `active`（该列存在之前的行都是这个值）。
+        decided_at: { type: string, nullable: true, description: 申请被决定的时间 }
+        decision_note: { type: string, nullable: true, description: 拒绝时管理员留下的说明 }
+        owner_username: { type: string, nullable: true, description: 持有者的用户名 }
         last_used_at: { type: string, nullable: true }
         expires_at: { type: string, nullable: true }
         created_at: { type: string }

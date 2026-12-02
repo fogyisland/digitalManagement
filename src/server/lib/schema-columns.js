@@ -36,7 +36,19 @@ const USERS_COLUMN_DEFS = [
 
 const TAGS_COLUMN_DEFS = ['description TEXT'];
 
-const API_KEYS_COLUMN_DEFS = ['description TEXT', 'user_id BIGINT UNSIGNED'];
+const API_KEYS_COLUMN_DEFS = [
+  'description TEXT',
+  'user_id BIGINT UNSIGNED',
+  // A key may be **requested** before it is usable: `pending` until a tenant
+  // administrator approves it, `active` once it can authenticate, `rejected`
+  // when it was turned down. Existing rows are `active` — they were minted
+  // under the old immediate-create rule and are already in use.
+  "status VARCHAR(16) NOT NULL DEFAULT 'active'",
+  // Who decided a request, and when. Kept for the audit trail's sake.
+  'decided_by BIGINT UNSIGNED NULL',
+  'decided_at DATETIME NULL',
+  'decision_note TEXT NULL',
+];
 
 const WEBHOOK_ENDPOINTS_COLUMN_DEFS = ['events TEXT', 'user_id BIGINT UNSIGNED'];
 

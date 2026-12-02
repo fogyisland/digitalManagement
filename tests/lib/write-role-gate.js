@@ -87,8 +87,12 @@ export const WRITE_ROUTE_INVENTORY = [
   { method: 'PUT', path: '/categories/:id', level: 'write' },
   { method: 'DELETE', path: '/categories/:id', level: 'delete' },
 
-  // API keys.
-  { method: 'POST', path: '/api-keys', level: 'write' },
+  // API keys. The **create** door answers two ways, so it is listed in the
+  // exemption table below rather than here: an editor is handed a working key,
+  // a viewer's submission becomes an application. The decision routes below
+  // are the administrator's.
+  { method: 'POST', path: '/api-keys/:id/approve', level: 'delete' },
+  { method: 'POST', path: '/api-keys/:id/reject', level: 'delete' },
   { method: 'PUT', path: '/api-keys/:id', level: 'write' },
   { method: 'DELETE', path: '/api-keys/:id', level: 'delete' },
 
@@ -211,6 +215,13 @@ export const OTHERLY_GATED_WRITE_ROUTES = [
     gate: 'authRequired + 本人/本租户归属判定',
   },
   { method: 'POST', path: '/mcp/tokens/resolve', gate: 'superadminRequired' },
+
+  // API Key 创建：两条路，一条自建一条申请。
+  //
+  // editor 及以上直接拿到可用的 Key；viewer 的同一次提交变成**申请**，
+  // 由租户管理员批准。所以这条门禁是「登录 + 路由内按角色分流」——
+  // 挂 `writeRequired` 会把申请这条路对 viewer 关死，而那正是它存在的理由。
+  { method: 'POST', path: '/api-keys', gate: 'authRequired（申请，审批才是门禁）' },
 
   // The setup wizard — open only until the instance is initialized.
   { method: 'POST', path: '/database', gate: '实例未初始化' },

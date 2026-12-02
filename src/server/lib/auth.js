@@ -391,11 +391,19 @@ function apiKeyRequired(db, requiredScope) {
       const key = await db
         .prepare(
           `SELECT id, name, key_prefix, key_hash, scopes, is_active, last_used_at,
-                  expires_at, created_at, tenant_id, user_id
+                  expires_at, created_at, tenant_id, user_id, status
              FROM api_keys WHERE key_hash = ? AND is_active = 1`,
         )
         .get(hash);
       if (!key) return res.status(401).json({ detail: 'Invalid API key' });
+      // A row that is not `active` is an **application**, not a credential:
+      // `pending` waits for an administrator, `rejected` was turned down. It
+      // must never authenticate, even if a placeholder hash were guessed.
+      // Rows created before this column existed have `status = 'active'` by
+      // the column default, so existing keys keep working.
+      if (key.status && key.status !== 'active') {
+        return res.status(401).json({ detail: 'Invalid API key' });
+      }
       // A key speaks for a person. If that account has been removed or
       // disabled, the credential stops working even though the key row itself
       // was never edited.

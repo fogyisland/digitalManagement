@@ -184,6 +184,16 @@ function toApiKey(row) {
     // What the key is for — the human note that tells two keys apart.
     description: row.description ?? null,
     is_active: !!row.is_active,
+    /**
+     * `active` works, `pending` is an application waiting for a decision,
+     * `rejected` was turned down. A key that is not `active` cannot
+     * authenticate, whatever `is_active` says.
+     */
+    status: row.status ?? 'active',
+    /** When a request was decided, and by whom — for the audit trail. */
+    decided_at: row.decided_at ?? null,
+    /** The approver's note on a rejection, shown to the applicant. */
+    decision_note: row.decision_note ?? null,
     last_used_at: row.last_used_at ?? null,
     expires_at: row.expires_at ?? null,
     created_at: row.created_at,

@@ -65,6 +65,10 @@ const SUITES = [
   // 个人库只属于个人：列表与单条读取必须用同一条可见性规则，
   // 否则同租户的人互相看得见对方的个人文件。
   'personal-library-scope.test.js',
+  // 凭据的申请入口必须存在，且低权限的人也能走：MCP 的「申请令牌」在嵌入
+  // 视图里曾经被连着头部一起藏掉；API Key 的创建曾经要求 editor，
+  // viewer 提交会 403。
+  'credential-apply.test.js',
   // The login door is the only door that cannot ask who you are — so it is
   // the only door that has to count. A door with no failure counter has no
   // speed limit, and the credential lookup behind it read every column of

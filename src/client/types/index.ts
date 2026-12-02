@@ -1003,6 +1003,15 @@ export interface ApiKey {
   /** 这个 Key 是干什么用的——「渲染农场用的」「CI 流水线用的」。 */
   description: string | null
   is_active: boolean
+  /**
+   * `active` 可用，`pending` 等待审批，`rejected` 被拒绝。
+   * 不是 `active` 的 Key 无法通过认证。
+   */
+  status?: 'active' | 'pending' | 'rejected'
+  /** 申请被决定的时间。 */
+  decided_at?: string | null
+  /** 拒绝时管理员留下的说明，申请人能看到。 */
+  decision_note?: string | null
   last_used_at: string | null
   expires_at: string | null
   created_at: string
@@ -1016,12 +1025,15 @@ export interface ApiKey {
 export interface ApiKeyCreated {
   id: string
   name: string
-  key: string
+  /** 明文 Key。只有 `status === 'active'` 时才有；待审批的申请没有。 */
+  key?: string
   key_prefix: string
   user_id: number | null
   scopes: ApiKeyScope[]
   description: string | null
   expires_at: string | null
+  /** `active` = 立刻可用；`pending` = 已提交，等租户管理员审批。 */
+  status?: 'active' | 'pending' | 'rejected'
   warning: string
 }
 

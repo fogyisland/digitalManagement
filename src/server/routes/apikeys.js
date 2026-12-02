@@ -4,10 +4,23 @@
  * API key routes.
  *
  * Contract (mirrored by `frontend/src/api/apikeys.ts`):
- *   GET    /api-keys     -> ApiKey[]
- *   POST   /api-keys     {name, scopes[], expires_at?, description?} -> ApiKeyCreated
- *   PUT    /api-keys/:id {name?, scopes[]?, expires_at?, is_active?, description?} -> ApiKey
- *   DELETE /api-keys/:id -> 204   (soft disable — the row is kept for audit)
+ *   GET    /api-keys               -> ApiKey[]   (active keys only)
+ *   POST   /api-keys               {name, scopes[], expires_at?, description?}
+ *                                    -> 201 ApiKeyCreated (editor+ creates now)
+ *                                    -> 202 ApiKeyRequest (viewer files a request)
+ *   GET    /api-keys/requests      -> ApiKey[]   (pending + rejected applications)
+ *   POST   /api-keys/:id/approve   -> ApiKeyCreated (the one-time secret)
+ *   POST   /api-keys/:id/reject    {note?} -> ApiKey
+ *   PUT    /api-keys/:id           {name?, scopes[]?, expires_at?, is_active?, description?} -> ApiKey
+ *   DELETE /api-keys/:id           -> 204   (soft disable — the row is kept for audit)
+ *
+ * Two ways to get a key, because there are two kinds of caller:
+ *
+ *   - an `editor` holds write access already, so a key cannot be stronger than
+ *     they are; they create one immediately;
+ *   - a `viewer` may not create credentials, but still needs to reach the API.
+ *     Their submission becomes a **request** that a tenant administrator
+ *     approves. Without it the lowest role had no door at all.
  *
  * `scopes` is stored as a CSV string in the database and exposed as an
  * array on the wire, so the frontend never has to split it.
@@ -18,16 +31,22 @@
  */
 
 const express = require('express');
-const crypto = require('crypto');
-const { nanoid } = require('nanoid');
 const { authRequired } = require('../lib/auth');
 const { writeRequired, deleteRequired } = require('../lib/role-gate');
 const { toApiKey } = require('../lib/dto');
 const { resolveWriteTenant, SUPERADMIN_ROLE } = require('../lib/tenant');
 const { auditAction } = require('../lib/audit');
 const { asyncHandler } = require('../lib/http');
-const { toMysqlDateTime } = require('../lib/util');
-const { clampScopes, unknownScopes } = require('../lib/api-key-scopes');
+const { ROLE_LEVELS, roleLevel } = require('../lib/api-key-scopes');
+const {
+  PENDING,
+  ACTIVE,
+  parseKeyInput,
+  createActiveKey,
+  createKeyRequest,
+  approveKeyRequest,
+  rejectKeyRequest,
+} = require('../lib/api-key-requests');
 
 /**
  * @param {{db: object}} deps
@@ -55,15 +74,24 @@ function createApiKeysRouter({ db }) {
       //   - everybody else reads only their own.
       const tenantId = await resolveWriteTenant(db, req.tenantScope);
       const columns =
-        'id, name, key_prefix, scopes, description, is_active, last_used_at, expires_at, created_at, user_id';
+        'id, name, key_prefix, scopes, description, is_active, last_used_at, expires_at, created_at, user_id, status, decided_at, decision_note';
       const isTenantAdmin = req.user.role === 'admin' || req.user.role === SUPERADMIN_ROLE;
+      // Pending and rejected rows are **applications**, not credentials: a
+      // list of usable keys must not include them. They are served by the
+      // requests route, which an administrator reviews.
       const rows = isTenantAdmin
         ? await db
-            .prepare(`SELECT ${columns} FROM api_keys WHERE tenant_id = ? ORDER BY created_at DESC`)
+            .prepare(
+              `SELECT ${columns} FROM api_keys
+                WHERE tenant_id = ? AND status = 'active'
+                ORDER BY created_at DESC`,
+            )
             .all(tenantId)
         : await db
             .prepare(
-              `SELECT ${columns} FROM api_keys WHERE tenant_id = ? AND user_id = ? ORDER BY created_at DESC`,
+              `SELECT ${columns} FROM api_keys
+                WHERE tenant_id = ? AND user_id = ? AND status = 'active'
+                ORDER BY created_at DESC`,
             )
             .all(tenantId, req.user.id);
 
@@ -92,9 +120,24 @@ function createApiKeysRouter({ db }) {
     }),
   );
 
+  /**
+   * Create a key, or file a request for one.
+   *
+   * Two doors, one route, because they are the same intention ("I need a
+   * credential") answered by who is asking:
+   *
+   *   - `editor` and above get the key immediately — they already hold write
+   *     access, and a key cannot be stronger than its maker;
+   *   - `viewer` cannot create one, so their submission becomes a **request**
+   *     that a tenant administrator decides. Without this door the lowest role
+   *     had no way to reach the API at all.
+   *
+   * The response says which happened (`status: 'active' | 'pending'`), so the
+   * caller knows whether it holds a working key or a filed application.
+   */
   router.post(
     '/api-keys',
-    writeRequired(db),
+    authRequired(db),
     asyncHandler(async (req, res) => {
       // An API key is an **integration inside one tenant**, created by a
       // person who works there. The platform layer sits above the tenants and
@@ -112,72 +155,180 @@ function createApiKeysRouter({ db }) {
           code: 'API_KEY_NEEDS_TENANT',
         });
       }
-      const { name, scopes, expires_at, description } = req.body || {};
-      if (!name) return res.status(400).json({ detail: 'name required' });
-      // A scope the API does not offer is a typo, and it is refused.
-      const unknown = unknownScopes(scopes);
-      if (unknown.length > 0) {
-        return res.status(400).json({ detail: `Unsupported scopes: ${unknown.join(', ')}` });
-      }
-      // A key may not be stronger than the account that made it.
-      //
-      // The key acts on its own scopes, so a `viewer` that could mint one
-      // carrying `delete` would hold a credential that passes a gate the
-      // viewer itself may not pass. The MCP token is clamped the same way,
-      // so the two doors answer alike.
-      const effectiveScopes = clampScopes(scopes, req.user.role);
 
-      const raw = `dam_${crypto.randomBytes(24).toString('hex')}`;
-      const hash = crypto.createHash('sha256').update(raw).digest('hex');
-      const prefix = raw.slice(0, 12);
-      const id = nanoid();
-
-      // MySQL only accepts `YYYY-MM-DD HH:MM:SS` in a DATETIME column, so
-      // the client's ISO-8601 value has to be converted first.
-      const expiresAt = toMysqlDateTime(expires_at);
-      if (expires_at && !expiresAt) {
-        return res.status(400).json({ detail: 'expires_at must be a valid date' });
+      const body = req.body || {};
+      let input;
+      try {
+        input = parseKeyInput(body);
+      } catch (error) {
+        return res.status(error.status || 400).json({ detail: error.message });
       }
 
       // A key is born inside one concrete tenant — the tenant is never a
       // request field, since a credential that could name its own tenant
-      // would be able to name somebody else's. Everybody else gets it from
-      // their credential; a platform administrator names it in `X-Tenant`.
+      // would be able to name somebody else's.
       const tenantId = await resolveWriteTenant(db, req.tenantScope);
-      await db
-        .prepare(
-          'INSERT INTO api_keys (id, tenant_id, user_id, name, key_prefix, key_hash, scopes, description, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        )
-        .run(
-          id,
-          tenantId,
-          req.user.id,
-          String(name),
-          prefix,
-          hash,
-          effectiveScopes.join(','),
-          description ? String(description) : null,
-          expiresAt,
-        );
+      const owner = { tenantId, userId: req.user.id, role: req.user.role };
 
+      // Anyone who may write gets the key now; everyone else files a request.
+      const mayCreateNow = roleLevel(req.user.role) >= ROLE_LEVELS.editor;
+      if (!mayCreateNow) {
+        const row = await createKeyRequest(db, owner, {
+          ...input,
+          description: body.description,
+          note: body.note,
+        });
+        await auditAction(db, req, {
+          action: 'apikey.requested',
+          resourceType: 'api_key',
+          resourceId: row.id,
+          details: { name: row.name, scopes: row.scopes },
+        });
+        return res.status(202).json({
+          ...toApiKey(row),
+          status: PENDING,
+          warning: '申请已提交，等待租户管理员审批；批准后会显示一次明文 Key。',
+        });
+      }
+
+      const { row, raw } = await createActiveKey(db, owner, {
+        ...input,
+        description: body.description,
+      });
       // The raw key is returned exactly once — it is never stored in clear.
       await auditAction(db, req, {
         action: 'apikey.created',
         resourceType: 'api_key',
-        resourceId: id,
-        details: { name: String(name), scopes: effectiveScopes.join(',') },
+        resourceId: row.id,
+        details: { name: row.name, scopes: row.scopes },
       });
       return res.status(201).json({
-        id,
-        name: String(name),
+        id: row.id,
+        name: row.name,
         key: raw,
-        key_prefix: prefix,
+        key_prefix: row.key_prefix,
         user_id: req.user.id,
-        scopes: effectiveScopes,
-        description: description ? String(description) : null,
-        expires_at: expiresAt,
+        scopes: String(row.scopes || '')
+          .split(',')
+          .filter(Boolean),
+        description: row.description ?? null,
+        expires_at: row.expires_at ?? null,
+        status: ACTIVE,
         warning: 'Save this key now. It will not be shown again.',
       });
+    }),
+  );
+
+  /**
+   * The applications waiting for a decision.
+   *
+   * Administrators of the tenant see them all; everybody else sees their own,
+   * so a viewer can tell that their request is still in the queue instead of
+   * wondering whether the submission went anywhere.
+   */
+  router.get(
+    '/api-keys/requests',
+    authRequired(db),
+    asyncHandler(async (req, res) => {
+      const tenantId = await resolveWriteTenant(db, req.tenantScope);
+      const isTenantAdmin = req.user.role === 'admin' || req.user.role === SUPERADMIN_ROLE;
+      const columns =
+        'id, name, key_prefix, scopes, description, is_active, expires_at, created_at, user_id, status, decided_at, decision_note';
+      const rows = isTenantAdmin
+        ? await db
+            .prepare(
+              `SELECT ${columns} FROM api_keys
+                WHERE tenant_id = ? AND status IN ('pending', 'rejected')
+                ORDER BY created_at DESC`,
+            )
+            .all(tenantId)
+        : await db
+            .prepare(
+              `SELECT ${columns} FROM api_keys
+                WHERE tenant_id = ? AND user_id = ? AND status IN ('pending', 'rejected')
+                ORDER BY created_at DESC`,
+            )
+            .all(tenantId, req.user.id);
+
+      const ownerIds = [...new Set(rows.map((row) => row.user_id).filter(Boolean))];
+      let owners = new Map();
+      if (ownerIds.length > 0) {
+        // tenant-lint: allow the owners are read inside the tenant the rows came from
+        const people = await db
+          .prepare(
+            `SELECT id, username FROM users WHERE tenant_id = ? AND id IN (${ownerIds.map(() => '?').join(', ')})`,
+          )
+          .all(tenantId, ...ownerIds);
+        owners = new Map(people.map((person) => [person.id, person.username]));
+      }
+      return res.json(
+        rows.map((row) =>
+          toApiKey({
+            ...row,
+            owner_username: row.user_id ? owners.get(row.user_id) ?? null : null,
+          }),
+        ),
+      );
+    }),
+  );
+
+  /**
+   * Approve a request: this is the moment the key starts existing.
+   *
+   * The raw value is returned **once**, to the approver, who hands it to the
+   * applicant. It is never stored in clear, so a lost approval means a new
+   * request — the same rule the MCP token follows.
+   */
+  router.post(
+    '/api-keys/:id/approve',
+    deleteRequired(db),
+    asyncHandler(async (req, res) => {
+      const tenantId = await resolveWriteTenant(db, req.tenantScope);
+      const result = await approveKeyRequest(
+        db,
+        req.params.id,
+        { tenantId, userId: req.user.id },
+        { scopes: (req.body || {}).scopes },
+      );
+      if (!result) {
+        return res.status(404).json({ detail: 'No pending request with that id' });
+      }
+      await auditAction(db, req, {
+        action: 'apikey.approved',
+        resourceType: 'api_key',
+        resourceId: result.row.id,
+        details: { name: result.row.name, user_id: result.row.user_id },
+      });
+      return res.json({
+        ...toApiKey(result.row),
+        key: result.raw,
+        warning: '请把明文 Key 交给申请人一次；之后无法再显示。',
+      });
+    }),
+  );
+
+  /** Turn a request down. Nothing usable is ever minted. */
+  router.post(
+    '/api-keys/:id/reject',
+    deleteRequired(db),
+    asyncHandler(async (req, res) => {
+      const tenantId = await resolveWriteTenant(db, req.tenantScope);
+      const row = await rejectKeyRequest(
+        db,
+        req.params.id,
+        { tenantId, userId: req.user.id },
+        (req.body || {}).note || null,
+      );
+      if (!row) {
+        return res.status(404).json({ detail: 'No pending request with that id' });
+      }
+      await auditAction(db, req, {
+        action: 'apikey.rejected',
+        resourceType: 'api_key',
+        resourceId: row.id,
+        details: { name: row.name, note: row.decision_note },
+      });
+      return res.json(toApiKey(row));
     }),
   );
 

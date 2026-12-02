@@ -21,27 +21,16 @@
  */
 
 import { useEffect, useState } from 'react';
-import {
-  App,
-  Alert,
-  Button,
-  Checkbox,
-  DatePicker,
-  Form,
-  Input,
-  Modal,
-  Space,
-  Typography,
-} from 'antd';
-import {
-  CheckCircleOutlined,
-  CopyOutlined,
-  PlusOutlined,
-} from '@ant-design/icons';
+import { App, Button, Form, Input, Space, Typography } from 'antd';
+import { PlusOutlined } from '@ant-design/icons';
 import dayjs, { type Dayjs } from 'dayjs';
 import { API_KEY_SCOPES, API_KEY_SCOPE_LABELS, apiKeysApi } from '@/api/apikeys';
 import ApiKeyRow from '@/components/integrations/ApiKeyRow';
+import ApiKeyRequests from '@/components/integrations/ApiKeyRequests';
+import ApiKeyForm, { type ApiKeyFormValues } from '@/components/integrations/ApiKeyForm';
+import OneTimeKeyModal from '@/components/integrations/OneTimeKeyModal';
 import { useRoleWrite } from '@/hooks/useRoleWrite';
+import { useTenantWrite } from '@/hooks/useTenantWrite';
 import { useAuthStore } from '@/stores/authStore';
 import {
   FormModal,
@@ -70,20 +59,7 @@ const SCOPE_OPTIONS: ReadonlyArray<{ value: ApiKeyScope; label: string }> =
  * 密钥不能比创建它的账号更强大：服务端会把超出角色的权限收紧。
  * 这里只做提示与前端禁用，不改变服务端行为。
  */
-const SCOPE_ROLE_HINT =
-  '提交后服务端会按当前账号角色自动收紧权限：普通成员仅可授予「读取」；' +
-  '编辑可授予「读取 / 上传 / 写入」；租户管理员还可授予「删除」；' +
-  '只有平台超级管理员可授予「全部权限（*）」。超出角色的权限不会生效。';
-
-/** The create and the edit form carry exactly the same fields. */
-interface ApiKeyFormValues {
-  name: string;
-  scopes: ApiKeyScope[];
-  /** 这个 Key 是干什么用的——「渲染农场用的」「CI 流水线用的」。 */
-  description?: string;
-  /** 表单里是 Dayjs 对象；提交时转成 ISO-8601 字符串，留空表示永不过期。 */
-  expires_at?: Dayjs | null;
-}
+/** The create and the edit form carry the same fields — see `ApiKeyForm`. */
 
 /**
  * 服务端把过期时间以 UTC 的 MySQL DATETIME（`YYYY-MM-DD HH:mm:ss`）返回。
@@ -118,8 +94,28 @@ export default function IntegrationsApiKeys(props: IntegrationsApiKeysProps): JS
   // 没选租户时密钥没有落点——后端会拒（`TENANT_REQUIRED`）。撤销密钥是
   // 租户管理员的事。
   const { canWrite, canDelete, hint, deleteHint } = useRoleWrite();
+  const { canWrite: tenantReady, hint: tenantHint } = useTenantWrite();
   const currentUser = useAuthStore((s) => s.user);
   const isSuperadmin = currentUser?.role === 'superadmin';
+
+  /**
+   * 谁能**立刻**拿到 Key，谁只能**申请**。
+   *
+   * editor 及以上本来就有写权限，一把 Key 不可能比它的主人更强，所以直接
+   * 签发；viewer 没有创建权限，但同样需要接入——他提交的是申请，由租户
+   * 管理员批准。后端的判断与这里一致（`roleLevel(role) >= editor`）。
+   *
+   * 申请**不需要** editor：它要的是「租户已选定」这一道门，因此这里用
+   * `tenantReady` 而不是 `canWrite`——否则 viewer 会看到一个灰掉的申请按钮，
+   * 而那正是这个功能存在的原因。
+   */
+  const mayCreateNow = currentUser?.role !== 'viewer';
+  const mayApply = !mayCreateNow;
+  const actionLabel = mayCreateNow ? '新建 API Key' : '申请 API Key';
+  /** 这个按钮什么时候能点：创建要 editor，申请只要租户就位。 */
+  const canSubmitAction = mayCreateNow ? canWrite : tenantReady;
+  const actionHint = mayCreateNow ? hint : tenantHint;
+
   /** `*` 只有平台超级管理员能勾选；其余权限对所有角色开放。 */
   const scopeOptions = SCOPE_OPTIONS.map((option) =>
     option.value === '*' ? { ...option, disabled: !isSuperadmin } : option,
@@ -175,11 +171,18 @@ export default function IntegrationsApiKeys(props: IntegrationsApiKeysProps): JS
         description: (values.description ?? '').trim(),
         expires_at: values.expires_at ? values.expires_at.toISOString() : undefined,
       });
-      setCreatedPayload(payload);
       closeCreate();
+      // 两种结果，两种说法：编辑器拿到的是**现在就能用**的 Key；查看者
+      // 拿到的是一个**申请**，还没有凭据。把后者也弹「密钥生成成功」，
+      // 会让人以为手里有东西可填。
+      if (payload.status === 'pending') {
+        message.success('申请已提交，等待租户管理员审批；批准后会显示一次明文 Key。');
+      } else {
+        setCreatedPayload(payload);
+      }
       void onReload();
     } catch (e: unknown) {
-      message.error(describeError(e, '新建 API Key 失败'));
+      message.error(describeError(e, mayApply ? '申请 API Key 失败' : '新建 API Key 失败'));
     }
   };
 
@@ -249,64 +252,15 @@ export default function IntegrationsApiKeys(props: IntegrationsApiKeysProps): JS
   const createModal = (
     <FormModal
       open={createOpen}
-      title="新建 API Key"
+      title={mayCreateNow ? '新建 API Key' : '申请 API Key'}
       form={createForm}
       onCancel={closeCreate}
       onSubmit={onCreateSubmit}
       onValidationError={(e: unknown) => console.warn('[api-keys] create validation failed:', e)}
-      okText="创建"
+      okText={mayCreateNow ? '创建' : '提交申请'}
       width={520}
     >
-      <Form
-        form={createForm}
-        layout="vertical"
-        preserve={false}
-        initialValues={{ scopes: ['read', 'upload'] }}
-      >
-        <Form.Item
-          name="name"
-          label="名称"
-          rules={[{ required: true, message: '请输入 API Key 名称' }]}
-        >
-          <Input placeholder="例如：AI 内容生成系统" autoFocus />
-        </Form.Item>
-        <Form.Item
-          name="description"
-          label="说明"
-          extra="写清楚这个 Key 是谁在用——「渲染农场」「CI 流水线」。"
-        >
-          <Input.TextArea
-            rows={2}
-            maxLength={500}
-            showCount
-            placeholder="例如：给渲染农场投递素材用"
-          />
-        </Form.Item>
-        <Alert
-          type="info"
-          showIcon
-          message="权限范围说明"
-          description={SCOPE_ROLE_HINT}
-          style={{ marginBottom: tokens.space[3] }}
-        />
-        <Form.Item
-          name="scopes"
-          label="权限范围"
-          extra="「全部权限（*）」仅平台超级管理员可选。"
-          rules={[{ required: true, type: 'array', min: 1, message: '至少选择一项权限' }]}
-        >
-          <Checkbox.Group options={scopeOptions} />
-        </Form.Item>
-        <Form.Item name="expires_at" label="过期时间" extra="留空表示永不过期。">
-          <DatePicker
-            showTime
-            aria-label="过期时间"
-            format="YYYY-MM-DD HH:mm:ss"
-            placeholder="选择过期时间（留空表示永不过期）"
-            style={{ width: '100%' }}
-          />
-        </Form.Item>
-      </Form>
+      <ApiKeyForm form={createForm} scopeOptions={scopeOptions} />
     </FormModal>
   );
 
@@ -321,100 +275,18 @@ export default function IntegrationsApiKeys(props: IntegrationsApiKeysProps): JS
       okText="保存"
       width={520}
     >
-      <Form form={editForm} layout="vertical" preserve={false}>
-        <Form.Item
-          name="name"
-          label="名称"
-          rules={[{ required: true, message: '请输入 API Key 名称' }]}
-        >
-          <Input autoFocus />
-        </Form.Item>
-        <Form.Item
-          name="description"
-          label="说明"
-          extra="写清楚这个 Key 是谁在用——「渲染农场」「CI 流水线」。"
-        >
-          <Input.TextArea rows={2} maxLength={500} showCount />
-        </Form.Item>
-        <Alert
-          type="info"
-          showIcon
-          message="权限范围说明"
-          description={SCOPE_ROLE_HINT}
-          style={{ marginBottom: tokens.space[3] }}
-        />
-        <Form.Item
-          name="scopes"
-          label="权限范围"
-          extra="「全部权限（*）」仅平台超级管理员可选。"
-          rules={[{ required: true, type: 'array', min: 1, message: '至少选择一项权限' }]}
-        >
-          <Checkbox.Group options={scopeOptions} />
-        </Form.Item>
-        <Form.Item name="expires_at" label="过期时间" extra="留空表示永不过期。">
-          <DatePicker
-            showTime
-            aria-label="过期时间"
-            format="YYYY-MM-DD HH:mm:ss"
-            placeholder="选择过期时间（留空表示永不过期）"
-            style={{ width: '100%' }}
-          />
-        </Form.Item>
-        <TextMuted>修改权限范围或过期时间会立即影响该 Key 的调用；密钥本身不可更改。</TextMuted>
-      </Form>
+      <ApiKeyForm form={editForm} scopeOptions={scopeOptions} editing />
     </FormModal>
   );
 
   const createdModal = createdPayload ? (
-    <Modal
+    <OneTimeKeyModal
       title="API Key 创建成功"
-      open
-      onCancel={() => setCreatedPayload(null)}
-      footer={[
-        <Button
-          key="copy"
-          type="primary"
-          icon={<CopyOutlined />}
-          onClick={() => void onCopy(createdPayload.key, 'API Key')}
-        >
-          复制完整 Key
-        </Button>,
-        <Button
-          key="close"
-          icon={<CheckCircleOutlined />}
-          onClick={() => setCreatedPayload(null)}
-        >
-          我已保存，关闭
-        </Button>,
-      ]}
-      width={560}
-    >
-      <Alert
-        type="warning"
-        showIcon
-        message="请立即保存完整 Key"
-        description={createdPayload.warning ?? '出于安全考虑，关闭此弹窗后将无法再次查看完整 Key，只能重新创建。'}
-        style={{ marginBottom: tokens.space[3] }}
-      />
-      {/* Read-only input: the plain key must not be autofilled, spell-checked
-          or picked up as a form field by the browser. */}
-      <Input
-        readOnly
-        spellCheck={false}
-        autoComplete="off"
-        aria-label="完整 API Key，仅在此处显示一次"
-        value={createdPayload.key}
-        style={{
-          fontFamily: tokens.font.mono,
-          fontSize: tokens.fontSize.base,
-          color: tokens.color.text,
-          background: tokens.color.bgAlt,
-          border: `1px solid ${tokens.color.border}`,
-          borderRadius: tokens.radius.md,
-          padding: tokens.space[3],
-        }}
-      />
-    </Modal>
+      value={createdPayload.key ?? ''}
+      warning={createdPayload.warning}
+      onClose={() => setCreatedPayload(null)}
+      onCopy={(text) => void onCopy(text, 'API Key')}
+    />
   ) : null;
 
   return (
@@ -438,15 +310,17 @@ export default function IntegrationsApiKeys(props: IntegrationsApiKeysProps): JS
             >
               API Key
             </Title>
-            <Hint title={hint}>
+            <Hint title={actionHint}>
               <Button
                 type="primary"
                 icon={<PlusOutlined />}
-                disabled={!canWrite}
+                // 不再是灰的：viewer 点它是**提交申请**，不是创建。灰掉一个
+                // 「申请」按钮等于告诉低权限成员「你没有路可走」。
+                disabled={!canSubmitAction}
                 onClick={onCreateRequest}
-                aria-label="新建 API Key"
+                aria-label={actionLabel}
               >
-                新建 API Key
+                {actionLabel}
               </Button>
             </Hint>
           </div>
@@ -467,17 +341,21 @@ export default function IntegrationsApiKeys(props: IntegrationsApiKeysProps): JS
             <StateBlock
               status="empty"
               title="还没有 API Key"
-              description="创建一个 API Key，让外部系统可以访问资产。"
+              description={
+                mayCreateNow
+                  ? '创建一个 API Key，让外部系统可以访问资产。'
+                  : '你还不能自己创建 Key。提交申请，租户管理员批准后就能拿到一把。'
+              }
               action={
-                <Hint title={hint}>
+                <Hint title={actionHint}>
                   <Button
                     type="primary"
                     icon={<PlusOutlined />}
-                    disabled={!canWrite}
+                    disabled={!canSubmitAction}
                     onClick={onCreateRequest}
-                    aria-label="新建 API Key"
+                    aria-label={actionLabel}
                   >
-                    新建 API Key
+                    {actionLabel}
                   </Button>
                 </Hint>
               }
@@ -509,6 +387,8 @@ export default function IntegrationsApiKeys(props: IntegrationsApiKeysProps): JS
       {createModal}
       {editModal}
       {createdModal}
+      {/* 申请列表在凭据列表之后：先给能用的钥匙，再给还没批的申请。 */}
+      <ApiKeyRequests onChanged={() => void onReload()} />
     </>
   );
 }

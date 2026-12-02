@@ -307,8 +307,22 @@ export default function Mcp({ embedded = false }: { embedded?: boolean } = {}): 
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: tokens.space[5] }}>
-      {/* 嵌在个人中心里时，外层已经给出了标题；再加一个会重复。 */}
-      {embedded ? null : (
+      {/* 嵌在个人工作区里时外层给了页面标题，但**申请入口不能跟着消失**：
+          它就在这个头部里，去掉头部等于把「申请令牌」一起藏了。所以嵌入时
+          保留一个只有按钮的头部，标题交给外层。 */}
+      {embedded ? (
+        <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+          <Hint title={null}>
+            <Button
+              type="primary"
+              icon={<PlusOutlined />}
+              onClick={() => setCreateOpen(true)}
+            >
+              申请令牌
+            </Button>
+          </Hint>
+        </div>
+      ) : (
         <PageHeader
           title="MCP 接入"
           subtitle="让 AI 客户端用这个账户的身份读写资产库"

@@ -36,6 +36,13 @@ export const apiKeysApi = {
   /**
    * `POST /api-keys`
    *
+   * Two answers, because there are two kinds of caller:
+   *
+   *   - an `editor` gets a working key back with `status: 'active'`;
+   *   - a `viewer` cannot create one, so the submission becomes an
+   *     application with `status: 'pending'` and no `key` field. A tenant
+   *     administrator decides it.
+   *
    * The plain-text key is returned exactly once — the response field is
    * `key`, not `api_key`.
    */
@@ -44,7 +51,19 @@ export const apiKeysApi = {
     scopes?: ApiKeyScope[]
     expires_at?: string | null
     description?: string | null
+    note?: string | null
   }) => apiPost<ApiKeyCreated>('/api-keys', payload),
+
+  /** The applications waiting for a decision (plus the ones already refused). */
+  requests: () => apiGet<ApiKey[]>('/api-keys/requests'),
+
+  /** Approve an application — the moment the key starts existing. */
+  approve: (id: string, payload?: { scopes?: ApiKeyScope[] }) =>
+    apiPost<ApiKeyCreated>(`/api-keys/${id}/approve`, payload ?? {}),
+
+  /** Turn an application down. Nothing usable is ever minted. */
+  reject: (id: string, note?: string | null) =>
+    apiPost<ApiKey>(`/api-keys/${id}/reject`, { note: note ?? null }),
 
   /** `PUT /api-keys/:id` — `is_active: true` re-enables a revoked key. */
   update: (id: string, payload: ApiKeyUpdatePayload) =>
