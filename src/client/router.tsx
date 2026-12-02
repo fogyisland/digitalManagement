@@ -118,7 +118,7 @@ export const router = createBrowserRouter([
      * 它有自己的左侧导航，和工作区共用收起偏好。
      */
     { path: 'user', element: <Protected />, children: [
-      { index: true, element: <Navigate to="/user/profile" replace /> },
+      { index: true, element: <Navigate to="/user/files" replace /> },
       // 每个领域一条路由。个人中心的外壳按 URL 选内容，所以子路径要在这里
       // 全部列出——一个 `*` 通配虽然也能工作，但路由清单是前端链接检查的
       // 依据，写清楚之后死链才会被发现。
@@ -178,7 +178,7 @@ export const router = createBrowserRouter([
     { path: 'comfy-nodes', element: <Navigate to="/app/comfy-nodes" replace /> },
     { path: 'my-workflows', element: <Navigate to="/app/my-workflows" replace /> },
     { path: 'settings', element: <Navigate to="/app/settings" replace /> },
-    { path: 'profile', element: <Navigate to="/user/profile" replace /> },
+    { path: 'profile', element: <Navigate to="/user/files" replace /> },
     { path: 'users', element: <Navigate to="/app/users" replace /> },
     { path: 'mcp-access', element: <Navigate to="/app/mcp-access" replace /> },
     { path: 'tenants', element: <Navigate to="/platform" replace /> },

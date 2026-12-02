@@ -83,13 +83,14 @@ const ROOT = path.join(__dirname, '..', '..');
 
 {
   const router = fs.readFileSync(path.join(ROOT, 'src/client/router.tsx'), 'utf8');
-  // 个人中心是**独立区域**（/user/*），不是工作区里的一页。它有自己的左侧
-  // 导航：资料、安全、空间、API Key、MCP、工作流、偏好。
+  // 个人工作区是**独立区域**（/user/*），不是工作区里的一页。它有自己的左侧
+  // 导航：我的文件、工作流、空间、资料、安全、API Key、MCP、偏好。
   assert.ok(
-    /path: '\/user\/profile'/.test(router),
-    'the profile page must live under its own /user area',
+    /path: '\/user\/files'/.test(router),
+    'the personal area must have its own /user/files page — the landing page of "my stuff"',
   );
   for (const section of [
+    'profile',
     'security',
     'storage',
     'api-keys',
@@ -106,12 +107,12 @@ const ROOT = path.join(__dirname, '..', '..');
     /path: '\/app\/settings'/.test(router),
     'the tenant settings page must keep its own route',
   );
-  // 工作区里不再有「我的工作流库」：它已经在个人中心。
+  // 工作区里不再有「我的工作流库」：它已经在个人工作区。
   assert.ok(
     !/path: '\/app\/my-workflows', element: lazyPage/.test(router),
     'the workspace must not keep a second copy of the personal workflow page',
   );
-  console.log('profile is its own area, with one route per domain');
+  console.log('the personal workspace is its own area, with one route per domain');
 }
 
 // --- 5. 旧地址仍然工作 ---------------------------------------------------
@@ -126,6 +127,28 @@ const ROOT = path.join(__dirname, '..', '..');
     );
   }
   console.log('old personal URLs redirect into the new area');
+}
+
+// --- 6. 个人工作区复用工作区外壳 -----------------------------------------
+
+{
+  // 两边各自搭一份外壳，迟早会长得不一样：头部高度、留白、账号菜单。
+  // 个人工作区必须**复用**同一套，差别只剩导航项。
+  const page = fs.readFileSync(path.join(ROOT, 'src/client/pages/UserProfile.tsx'), 'utf8');
+  assert.ok(
+    /from '@\/components\/layout\/WorkspaceShell'/.test(page),
+    'the personal workspace must reuse the workspace shell, not re-implement it',
+  );
+  assert.ok(
+    /<WorkspaceShell/.test(page),
+    'the personal workspace must render through WorkspaceShell',
+  );
+  // 它不该再自己搭 Layout/Sider —— 那是外壳的职责。
+  assert.ok(
+    !/Layout\.Sider|<Sider/.test(page),
+    'the personal workspace must not build its own sidebar: that is what the shared shell is for',
+  );
+  console.log('the personal workspace reuses the workspace shell');
 }
 
 console.log('profile scope OK — one person, any role, own rows only');

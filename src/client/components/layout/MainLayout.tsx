@@ -336,13 +336,14 @@ export default function MainLayout(): JSX.Element {
       disabled: true,
     },
     { type: 'divider' },
-    // 个人中心是**独立区域**（`/user/*`），不是工作区的一页：它讲的是
-    // 「我」，工作区讲的是「这个租户」。所以它离开 /app 的布局。
+    // 个人工作区是**独立区域**（`/user/*`），不是工作区里的一页：它讲的是
+    // 「我」，工作区讲的是「这个租户」。所以它离开 /app 的布局，落点是
+    // 我的文件——那里才是真正的「我的东西」。
     {
-      key: 'profile',
+      key: 'personal-workspace',
       icon: <ProfileOutlined />,
-      label: '个人中心',
-      onClick: () => navigate('/user/profile'),
+      label: '个人工作区',
+      onClick: () => navigate('/user/files'),
     },
     // 偏好设置讲的是**租户**配置（存储后端、Webhook），只有管理员能改，
     // 所以只对管理员显示。个人相关的东西不在这页。
@@ -362,15 +363,17 @@ export default function MainLayout(): JSX.Element {
       key: 'mcp',
       icon: <ApiOutlined />,
       label: 'MCP 接入',
-      onClick: () => navigate('/app/mcp-access'),
+      onClick: () => navigate('/user/mcp'),
     },
     // The user table is admin-only — offering the entry to a regular user
     // sent them to a route that bounced straight back to the dashboard.
     ...(isAdmin
       ? [
           {
-            key: 'profile',
-            icon: <ProfileOutlined />,
+            // A distinct key: the entry above already uses `profile`, and two
+            // menu items sharing a key make AntD select both at once.
+            key: 'users',
+            icon: <TeamOutlined />,
             label: '用户管理',
             onClick: () => navigate(`${APP_HOME}/users`),
           },

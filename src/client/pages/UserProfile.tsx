@@ -1,52 +1,48 @@
 /**
- * 个人中心（`/user/profile`）。
+ * 个人工作区（`/user/*`）。
  *
- * ## 为什么它不在工作区里
+ * ## 它和工作区是什么关系
  *
- * 工作区（`/app/*`）回答的是「这个租户的资产」：资产库、任务、分类、审计。
- * 个人中心回答的是「我」：我的账号、我的配额、我的凭据、我的工作流。
+ * 同一个产品、同样的外壳、同样的操作手感，区别只有范围：
  *
- * 这两件事的**读者相同，但所属不同**。把个人内容塞进工作区的侧边栏，会让
- * 「我的 API Key」和「租户的 API Key 列表」看起来是同一层的两件事，而它们
- * 一个是我的、一个是我们所有人的。分开之后，位置本身就说明了归属。
+ *   工作区（`/app`）  —— 这个**租户**的资产：库、任务、分类、审计、成员
+ *   个人工作区（`/user`）—— 这个**人**的东西：我的文件、我的凭据、我的空间
  *
- * ## 为什么是子导航
+ * 所以它复用 `WorkspaceShell`，而不是自己搭一个简化版。之前那一版自己写了
+ * 外壳，结果两侧的头部高度、留白、账号菜单都不一致，走过去像换了个产品。
  *
- * 个人设定包含的东西很多：资料、安全、存储用量、API Key、MCP 令牌、工作流、
- * 界面偏好。全部摊在一页上会变成一条很长的滚动条，谁也不记得东西在哪。
- * 这里按**领域**分成几页，左边是领域，右边是内容——和平台控制台一样的壳，
- * 因为读者已经在那边见过这个形状了。
+ * ## 为什么成员默认进这里
  *
- * ## 路由约定
+ * 个人库是他真正拥有、也只有他能看到的东西。把他丢进一个「公司库为空」的
+ * 工作区，等于让他以为自己什么都没有。
  *
- *   /user/profile      资料（默认）
- *   /user/security     安全（密码、会话）
- *   /user/storage      我的空间（配额与内容）
- *   /user/api-keys     我的 API Key
- *   /user/mcp          我的 MCP 令牌
- *   /user/workflows    我的工作流库
- *   /user/preferences  界面偏好
+ * ## 导航
+ *
+ *   /user/files        我的文件（默认落点）
+ *   /user/profile      资料
+ *   /user/security     安全
+ *   /user/storage      我的空间（配额）
+ *   /user/api-keys     API Key
+ *   /user/mcp          MCP 令牌
+ *   /user/workflows    工作流
+ *   /user/preferences  偏好
  */
 
-import { useEffect, useMemo, useState } from 'react';
-import { Layout, Menu, Typography, type MenuProps } from 'antd';
+import { useMemo } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import {
   ApiOutlined,
-  ArrowLeftOutlined,
+  AppstoreOutlined,
   CodeOutlined,
   DatabaseOutlined,
-  FolderOpenOutlined,
   KeyOutlined,
   LockOutlined,
   SettingOutlined,
   UserOutlined,
 } from '@ant-design/icons';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { useAuthStore } from '@/stores/authStore';
 import { useTenantStore } from '@/stores/tenantStore';
-import { useThemeStore } from '@/stores/themeStore';
-import { useAppStore } from '@/stores/appStore';
-import { ProductLogo, ThemeToggle } from '@/components/ui';
-import { tokens } from '@/theme/tokens';
+import WorkspaceShell, { type ShellNavGroup } from '@/components/layout/WorkspaceShell';
 import ProfileOverview from './user/Overview';
 import ProfileFiles from './user/Files';
 import ProfileSecurity from './user/Security';
@@ -56,224 +52,93 @@ import ProfileMcp from './user/Mcp';
 import ProfileWorkflows from './user/Workflows';
 import ProfilePreferences from './user/Preferences';
 
-const { Sider, Header, Content } = Layout;
-const { Text } = Typography;
-
-/** 个人中心自己的根路径。 */
+/** 个人工作区自己的根路径。 */
 export const USER_HOME = '/user';
 
-interface UserSection {
-  key: string;
-  path: string;
-  label: string;
-  icon: React.ReactNode;
-  element: React.ReactNode;
-}
-
-const SECTIONS: UserSection[] = [
+/**
+ * 导航分组。
+ *
+ * 分组的名字照抄工作区的心智：「内容」是我产出的东西，「账号」是我这个人，
+ * 「设置」是界面与凭据。一个人找东西时先想到的是这三类，不是七个平铺项。
+ */
+const USER_GROUPS: ShellNavGroup[] = [
   {
-    key: 'profile',
-    path: `${USER_HOME}/profile`,
-    label: '资料',
-    icon: <UserOutlined />,
-    element: <ProfileOverview />,
+    key: 'content',
+    label: '内容',
+    entries: [
+      { key: 'files', path: `${USER_HOME}/files`, label: '我的文件', icon: <AppstoreOutlined /> },
+      { key: 'workflows', path: `${USER_HOME}/workflows`, label: '我的工作流', icon: <CodeOutlined /> },
+      { key: 'storage', path: `${USER_HOME}/storage`, label: '我的空间', icon: <DatabaseOutlined /> },
+    ],
   },
   {
-    key: 'files',
-    path: `${USER_HOME}/files`,
-    label: '我的文件',
-    icon: <FolderOpenOutlined />,
-    element: <ProfileFiles />,
+    key: 'account',
+    label: '账号',
+    entries: [
+      { key: 'profile', path: `${USER_HOME}/profile`, label: '资料', icon: <UserOutlined /> },
+      { key: 'security', path: `${USER_HOME}/security`, label: '安全', icon: <LockOutlined /> },
+      { key: 'api-keys', path: `${USER_HOME}/api-keys`, label: 'API Key', icon: <KeyOutlined /> },
+      { key: 'mcp', path: `${USER_HOME}/mcp`, label: 'MCP 令牌', icon: <ApiOutlined /> },
+    ],
   },
   {
-    key: 'security',
-    path: `${USER_HOME}/security`,
-    label: '安全',
-    icon: <LockOutlined />,
-    element: <ProfileSecurity />,
-  },
-  {
-    key: 'storage',
-    path: `${USER_HOME}/storage`,
-    label: '我的空间',
-    icon: <DatabaseOutlined />,
-    element: <ProfileStorage />,
-  },
-  {
-    key: 'api-keys',
-    path: `${USER_HOME}/api-keys`,
-    label: 'API Key',
-    icon: <KeyOutlined />,
-    element: <ProfileApiKeys />,
-  },
-  {
-    key: 'mcp',
-    path: `${USER_HOME}/mcp`,
-    label: 'MCP 令牌',
-    icon: <ApiOutlined />,
-    element: <ProfileMcp />,
-  },
-  {
-    key: 'workflows',
-    path: `${USER_HOME}/workflows`,
-    label: '工作流',
-    icon: <CodeOutlined />,
-    element: <ProfileWorkflows />,
-  },
-  {
-    key: 'preferences',
-    path: `${USER_HOME}/preferences`,
-    label: '偏好',
-    icon: <SettingOutlined />,
-    element: <ProfilePreferences />,
+    key: 'settings',
+    label: '设置',
+    entries: [
+      {
+        key: 'preferences',
+        path: `${USER_HOME}/preferences`,
+        label: '偏好',
+        icon: <SettingOutlined />,
+      },
+    ],
   },
 ];
 
-/** Which section the current URL names. */
-function sectionForPath(pathname: string): UserSection {
-  const match = SECTIONS.find(
-    (entry) => pathname === entry.path || pathname.startsWith(`${entry.path}/`),
-  );
-  return match ?? SECTIONS[0];
-}
+/** 路径 → 页面。`/user/files` 是落点。 */
+const PAGES: Record<string, JSX.Element> = {
+  [`${USER_HOME}/files`]: <ProfileFiles />,
+  [`${USER_HOME}/workflows`]: <ProfileWorkflows />,
+  [`${USER_HOME}/storage`]: <ProfileStorage />,
+  [`${USER_HOME}/profile`]: <ProfileOverview />,
+  [`${USER_HOME}/security`]: <ProfileSecurity />,
+  [`${USER_HOME}/api-keys`]: <ProfileApiKeys />,
+  [`${USER_HOME}/mcp`]: <ProfileMcp />,
+  [`${USER_HOME}/preferences`]: <ProfilePreferences />,
+};
 
 export default function UserProfile(): JSX.Element {
-  const navigate = useNavigate();
   const location = useLocation();
-  const themeMode = useThemeStore((s) => s.mode);
-  const active = useMemo(() => sectionForPath(location.pathname), [location.pathname]);
-
-  /**
-   * The collapsed state is shared with the workspace on purpose: a reader who
-   * collapsed one sidebar expects the other one collapsed too. Two separate
-   * preferences would mean the layout jumps every time they switch between
-   * "my stuff" and "the tenant's stuff".
-   */
-  const storedCollapsed = useAppStore((s) => s.sidebarCollapsed);
-  const setStoredCollapsed = useAppStore((s) => s.setSidebarCollapsed);
-  const [narrow, setNarrow] = useState(false);
-  const collapsed = narrow || storedCollapsed;
-
-  // The workspace's tenant choice does not apply here: everything on these
-  // pages belongs to one person, and `X-Tenant` would only narrow requests
-  // that are already scoped by the token. Leaving the selection alone is
-  // safer than clearing it — the reader comes back to the workspace after.
+  const navigate = useNavigate();
+  const user = useAuthStore((s) => s.user);
   const tenantId = useTenantStore((s) => s.tenantId);
+  const tenants = useTenantStore((s) => s.tenants);
 
-  useEffect(() => {
-    window.scrollTo({ top: 0, behavior: 'auto' });
+  const tenantName = tenants.find((tenant) => tenant.id === tenantId)?.name;
+
+  const page = useMemo(() => {
+    const key = Object.keys(PAGES).find(
+      (path) => location.pathname === path || location.pathname.startsWith(`${path}/`),
+    );
+    return key ? PAGES[key] : PAGES[`${USER_HOME}/files`];
   }, [location.pathname]);
 
-  const menuItems: MenuProps['items'] = SECTIONS.map((entry) => ({
-    key: entry.key,
-    icon: entry.icon,
-    label: entry.label,
-  }));
-
-  const onMenuClick: MenuProps['onClick'] = ({ key }) => {
-    const entry = SECTIONS.find((candidate) => candidate.key === key);
-    if (entry) navigate(entry.path);
-  };
-
   return (
-    <Layout style={{ minHeight: '100vh', background: tokens.color.bg }}>
-      <Sider
-        width={tokens.layout.sidebarWidth}
-        collapsedWidth={0}
-        collapsible
-        collapsed={collapsed}
-        onCollapse={(next) => setNarrow(next)}
-        onBreakpoint={(broken) => setNarrow(broken)}
-        breakpoint="lg"
-        theme={themeMode}
-        trigger={null}
-        style={{
-          background: tokens.color.bgAlt,
-          borderRight: `1px solid ${tokens.color.border}`,
-          position: 'sticky',
-          top: 0,
-          height: '100vh',
-          overflow: 'auto',
-        }}
-      >
-        <div
-          style={{
-            padding: `${tokens.space[4]} ${tokens.space[4]}`,
-            borderBottom: `1px solid ${tokens.color.border}`,
-            display: 'flex',
-            alignItems: 'center',
-            gap: tokens.space[3],
-          }}
-        >
-          <ProductLogo size={30} />
-          <div style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.2, minWidth: 0 }}>
-            <span style={{ fontWeight: tokens.fontWeight.semibold, color: tokens.color.text }}>
-              个人中心
-            </span>
-            <Text style={{ color: tokens.color.textMuted, fontSize: tokens.fontSize.xs }}>
-              {tenantId ? `租户 ${tenantId}` : '我的账号与凭据'}
-            </Text>
-          </div>
-        </div>
-
-        <Menu
-          mode="inline"
-          theme={themeMode}
-          selectedKeys={[active.key]}
-          items={menuItems}
-          onClick={onMenuClick}
-          style={{ background: 'transparent', borderInlineEnd: 'none', paddingTop: tokens.space[3] }}
-        />
-      </Sider>
-
-      <Layout style={{ background: tokens.color.bg }}>
-        <Header
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: tokens.space[3],
-            padding: `0 ${tokens.space[5]}`,
-            height: tokens.layout.topbarHeight,
-            lineHeight: 'normal',
-            background: tokens.color.bgAlt,
-            borderBottom: `1px solid ${tokens.color.border}`,
-            position: 'sticky',
-            top: 0,
-            zIndex: 10,
-          }}
-        >
-          <Text style={{ color: tokens.color.text, fontWeight: tokens.fontWeight.semibold }}>
-            {active.label}
-          </Text>
-          <div style={{ flex: 1 }} />
-          <ThemeToggle />
-          {/* The way back to the workspace. A reader arrives here from the
-              account menu, and the menu does not say how to return. */}
-          <a
-            href="/app"
-            onClick={(event) => {
-              event.preventDefault();
-              navigate('/app');
-            }}
-            style={{
-              color: tokens.color.textMuted,
-              fontSize: tokens.fontSize.sm,
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 4,
-            }}
-          >
-            <ArrowLeftOutlined />
-            返回工作区
-          </a>
-        </Header>
-
-        <Content style={{ padding: tokens.space[5] }}>
-          <div style={{ maxWidth: tokens.layout.contentMaxWidth, margin: '0 auto', width: '100%' }}>
-            {active.element}
-          </div>
-        </Content>
-      </Layout>
-    </Layout>
+    <WorkspaceShell
+      scopeLabel={tenantName ? `个人 · ${tenantName}` : '个人工作区'}
+      groups={USER_GROUPS}
+      // 搜索落在自己的文件里：这个范围的「资产」就是我的文件。
+      onSearch={(keyword) => {
+        const suffix = keyword ? `?q=${encodeURIComponent(keyword)}` : '';
+        navigate(`${USER_HOME}/files${suffix}`);
+      }}
+      homePath={`${USER_HOME}/files`}
+      homeLabel="个人"
+      breadcrumbRoot={
+        user?.username ? { label: user.username, path: `${USER_HOME}/profile` } : undefined
+      }
+    >
+      {page}
+    </WorkspaceShell>
   );
 }

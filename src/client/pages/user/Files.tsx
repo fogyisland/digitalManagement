@@ -20,7 +20,7 @@ import {
   FolderOutlined,
   ReloadOutlined,
 } from '@ant-design/icons';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { assetsApi } from '@/api/assets';
 import { categoriesApi } from '@/api/categories';
 import { useTenantStore } from '@/stores/tenantStore';
@@ -68,6 +68,9 @@ function flattenCategories(input: unknown): Category[] {
 export default function ProfileFiles(): JSX.Element {
   const navigate = useNavigate();
   const { message } = App.useApp();
+  const [searchParams] = useSearchParams();
+  // 顶部栏的搜索框把关键词写进 URL，这里读它——和工作区一个做法。
+  const keyword = searchParams.get('q') ?? '';
 
   const [view, setView] = useState<ViewMode>('grid');
   const [assets, setAssets] = useState<Asset[]>([]);
@@ -92,6 +95,7 @@ export default function ProfileFiles(): JSX.Element {
       // this is the shape of the same rule, not a second one.
       const response = await assetsApi.list({
         library_kind: 'personal',
+        keyword: keyword || undefined,
         page,
         page_size: PAGE_SIZE,
       });
@@ -104,11 +108,16 @@ export default function ProfileFiles(): JSX.Element {
     } finally {
       setLoading(false);
     }
-  }, [page]);
+  }, [page, keyword]);
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  // 关键词变了就回到第一页：留在第 5 页的搜索结果通常什么也没有。
+  useEffect(() => {
+    setPage(1);
+  }, [keyword]);
 
   useEffect(() => {
     let cancelled = false;
@@ -140,6 +149,7 @@ export default function ProfileFiles(): JSX.Element {
       for (let nextPage = 1; nextPage <= MAX_TREE_PAGES; nextPage += 1) {
         const response = await assetsApi.list({
           library_kind: 'personal',
+          keyword: keyword || undefined,
           page: nextPage,
           page_size: 200,
         });
@@ -153,7 +163,7 @@ export default function ProfileFiles(): JSX.Element {
     } finally {
       setTreeLoading(false);
     }
-  }, []);
+  }, [keyword]);
 
   useEffect(() => {
     if (view !== 'tree') {
@@ -257,7 +267,11 @@ export default function ProfileFiles(): JSX.Element {
     <div style={{ display: 'flex', flexDirection: 'column', gap: tokens.space[4] }}>
       <PageHeader
         title="我的文件"
-        subtitle={`个人库里的全部文件 · 共 ${total.toLocaleString()} 个 · 只有你能看到`}
+        subtitle={
+          keyword
+            ? `搜索「${keyword}」· 命中 ${total.toLocaleString()} 个 · 只在你的个人库里找`
+            : `个人库里的全部文件 · 共 ${total.toLocaleString()} 个 · 只有你能看到`
+        }
         extra={
           <Space>
             <Segmented<ViewMode>
