@@ -21,6 +21,7 @@ const Integrations = lazy(() => import('@/pages/Integrations'));
 const ComfyNodes = lazy(() => import('@/pages/ComfyNodes'));
 const MyWorkflows = lazy(() => import('@/pages/MyWorkflows'));
 const Settings = lazy(() => import('@/pages/Settings'));
+const Profile = lazy(() => import('@/pages/Profile'));
 const Users = lazy(() => import('@/pages/Users'));
 const Mcp = lazy(() => import('@/pages/Mcp'));
 const NotFound = lazy(() => import('@/pages/NotFound'));
@@ -130,6 +131,9 @@ export const router = createBrowserRouter([
       { path: '/app/comfy-nodes', element: lazyPage(ComfyNodes) },
       { path: '/app/my-workflows', element: lazyPage(MyWorkflows) },
       { path: '/app/settings', element: lazyPage(Settings) },
+      // 我的资料：任何登录账号都有。租户管理员本身也是用户，
+      // 所以它不能放在管理员专属的路由里。
+      { path: '/app/profile', element: lazyPage(Profile) },
       { element: <AdminOnly />, children: [{ path: '/app/users', element: lazyPage(Users) }] },
       // The tenant list belongs to the platform administrator alone, and it
       // lives on the platform layer — so an old link to it lands there.
@@ -155,6 +159,7 @@ export const router = createBrowserRouter([
     { path: 'comfy-nodes', element: <Navigate to="/app/comfy-nodes" replace /> },
     { path: 'my-workflows', element: <Navigate to="/app/my-workflows" replace /> },
     { path: 'settings', element: <Navigate to="/app/settings" replace /> },
+    { path: 'profile', element: <Navigate to="/app/profile" replace /> },
     { path: 'users', element: <Navigate to="/app/users" replace /> },
     { path: 'mcp-access', element: <Navigate to="/app/mcp-access" replace /> },
     { path: 'tenants', element: <Navigate to="/platform" replace /> },

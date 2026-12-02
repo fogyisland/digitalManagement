@@ -58,6 +58,10 @@ const SUITES = [
   // one the settings page names. A row that said `baidu` while the bytes were
   // on the platform disk made every later read answer 400.
   'day-folder.test.js',
+  // 「我的资料」读的是**一个人**，不是租户配置：路由对所有登录账号开放，
+  // 只读调用者自己的行，配额复用上传门禁那套算法。租户管理员也是用户，
+  // 只把资料页给管理员看，其他人就永远看不到自己的用量。
+  'profile-scope.test.js',
   // The login door is the only door that cannot ask who you are — so it is
   // the only door that has to count. A door with no failure counter has no
   // speed limit, and the credential lookup behind it read every column of

@@ -92,7 +92,7 @@ const NAV_GROUPS: NavGroup[] = [
     key: 'settings',
     label: '设置',
     entries: [
-      { key: 'settings', path: `${APP_HOME}/settings`, label: '偏好', icon: <SettingOutlined /> },
+      { key: 'settings', path: `${APP_HOME}/settings`, label: '租户设置', icon: <SettingOutlined /> },
     ],
   },
 ];
@@ -146,6 +146,9 @@ function matchNavPath(pathname: string): { selectedKey: string; parentKey: strin
 function buildMenuItems(isAdmin: boolean, isSuperadmin: boolean): MenuProps['items'] {
   const items: NonNullable<MenuProps['items']> = [];
   NAV_GROUPS.forEach((group, index) => {
+    // 设置组放的是**租户**配置（存储后端、Webhook），只有管理员能改。
+    // 普通成员没有这一组——他们需要的东西都在「我的资料」里，从账号菜单进。
+    if (group.key === 'settings' && !isAdmin) return;
     if (index > 0) {
       items.push({ type: 'divider' });
     }
@@ -213,6 +216,12 @@ function buildBreadcrumb(pathname: string): { label: string; path: string }[] {
   if (root === `${APP_HOME}/library` && segments.length > 1) {
     trail.push({ label: '资产库', path: `${APP_HOME}/library` });
     trail.push({ label: '资产详情', path: pathname });
+    return trail;
+  }
+
+  // 我的资料不在侧边栏里（它从账号菜单进），但面包屑仍要说出它是哪一页。
+  if (root === `${APP_HOME}/profile`) {
+    trail.push({ label: '我的资料', path: `${APP_HOME}/profile` });
     return trail;
   }
 
@@ -336,12 +345,25 @@ export default function MainLayout(): JSX.Element {
       disabled: true,
     },
     { type: 'divider' },
+    // 我的资料：每个人的第一入口。租户管理员也是用户，所以这里不分角色。
     {
-      key: 'settings',
-      icon: <SettingOutlined />,
-      label: '偏好设置',
-      onClick: () => navigate(`${APP_HOME}/settings`),
+      key: 'profile',
+      icon: <ProfileOutlined />,
+      label: '我的资料',
+      onClick: () => navigate(`${APP_HOME}/profile`),
     },
+    // 偏好设置讲的是**租户**配置（存储后端、Webhook），只有管理员能改，
+    // 所以只对管理员显示。个人相关的东西不在这页。
+    ...(isAdmin
+      ? [
+          {
+            key: 'settings',
+            icon: <SettingOutlined />,
+            label: '租户设置',
+            onClick: () => navigate(`${APP_HOME}/settings`),
+          },
+        ]
+      : []),
     // The MCP tokens belong to the account itself, so every account gets the
     // entry — it is the account's own credential to manage.
     {

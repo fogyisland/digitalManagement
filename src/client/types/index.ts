@@ -248,6 +248,44 @@ export interface User {
   created_at: string
 }
 
+/**
+ * `GET /auth/profile` —— 调用者**自己**的资料：账号、个人内容和个人配额。
+ *
+ * 这不是管理员接口：租户管理员本身也是用户，也有个人库和个人配额。
+ */
+export interface UserProfile extends User {
+  content: ProfileContent
+  quota: ProfileQuota
+}
+
+/** 一个人的内容，按库的统计方式计数。 */
+export interface ProfileContent {
+  /** 名下资产总数（含回收站）。 */
+  assets: number
+  /** 回收站里的数量。 */
+  trashed_assets: number
+  /** 个人库中的数量。 */
+  personal_assets: number
+  /** 已进入公司库的数量。 */
+  company_assets: number
+  /** 占用字节（不含回收站）。 */
+  storage_bytes: number
+  /** 可用 API Key 数。 */
+  api_keys: number
+  /** MCP 令牌数。 */
+  mcp_tokens: number
+  /** 个人工作流数。 */
+  workflows: number
+}
+
+/** 配额数字；`null` 表示不限。 */
+export interface ProfileQuota {
+  tenant_used_bytes: number
+  tenant_quota_bytes: number | null
+  user_used_bytes: number
+  user_quota_bytes: number | null
+}
+
 /** `POST /users` 的请求体。 */
 export interface UserCreatePayload {
   username: string

@@ -29,6 +29,7 @@ const { issueTokenPair, revokeToken, revokeUserSessions, isRevoked, bearerToken,
 const { resolveTenantFromUser, loadTenant, SUPERADMIN_ROLE } = require('../lib/tenant');
 const { toUser } = require('../lib/dto');
 const { asyncHandler } = require('../lib/http');
+const { profileFor } = require('../lib/profile');
 const { submitRegistration, statusForApplicant } = require('../lib/tenant-registration');
 const { notifyAdmins } = require('../lib/mailer');
 const {
@@ -423,6 +424,25 @@ function createAuthRouter({ db }) {
       .get(req.user.id, req.user.tenant_id);
     if (!row) return res.status(404).json({ detail: 'User not found' });
     return res.json(toUser(row));
+  }));
+
+  /**
+   * The caller's own profile: their account, their content and their
+   * allowance.
+   *
+   * This is deliberately **not** an admin route. A tenant administrator is a
+   * person too — they have a personal library and a personal quota — and a
+   * page that only an administrator can open would leave everyone else with no
+   * way to see their own usage. It reads nothing but the caller's own rows.
+   */
+  router.get('/auth/profile', authRequired(db), asyncHandler(async (req, res) => {
+    const profile = await profileFor(db, req.user);
+    if (!profile || !profile.user) return res.status(404).json({ detail: 'User not found' });
+    return res.json({
+      ...toUser(profile.user),
+      content: profile.content,
+      quota: profile.quota,
+    });
   }));
 
   router.post('/auth/change-password', authRequired(db), asyncHandler(async (req, res) => {

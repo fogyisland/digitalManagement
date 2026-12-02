@@ -7,6 +7,7 @@ import type {
   TenantRegistrationStatusView,
   TokenPair,
   User,
+  UserProfile,
 } from '@/types'
 
 /**
@@ -19,6 +20,7 @@ import type {
  *   POST /auth/refresh          {refresh_token}               -> TokenPair
  *   POST /auth/logout           (Bearer)                      -> 204
  *   GET  /auth/me               (Bearer)                      -> User
+ *   GET  /auth/profile          (Bearer)                      -> UserProfile
  *   POST /auth/change-password  {old_password, new_password}  -> 204
  *   POST /auth/tenant-register  (public)                      -> TenantRegisterResponse
  *   POST /auth/tenant-registration/status (public, token)     -> TenantRegistrationStatusView
@@ -80,6 +82,14 @@ export const authApi = {
 
   /** `GET /auth/me` */
   me: () => apiGet<User>('/auth/me'),
+
+  /**
+   * `GET /auth/profile` — the caller's **own** account, content and quota.
+   *
+   * Not an admin route: a tenant administrator is a person too, and everybody
+   * else needs a way to see their own usage.
+   */
+  profile: () => apiGet<UserProfile>('/auth/profile'),
 
   /** `POST /auth/change-password` — the new password must be ≥ 6 characters. */
   changePassword: (old_password: string, new_password: string) =>

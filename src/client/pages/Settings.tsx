@@ -1,38 +1,45 @@
 /**
- * Settings — password, personal info, system info and the tenant's storage
- * backend. Shared `PageHeader` / `Panel` components own the visual language.
+ * 租户设置（`/app/settings`）。
+ *
+ * ## 这一页讲的是**租户**，不是人
+ *
+ * 这里的每一项都会被同一租户的所有人共享：存储后端决定文件写到哪里，
+ * Webhook 端点决定事件推给谁。所以它只有租户管理员能进（平台管理员同样能进，
+ * 他要替租户配置）。
+ *
+ * 属于**个人**的东西——账号、密码、个人配额、个人内容的统计——在
+ * 「我的资料」（`/app/profile`）里。把两者混在一起会让人以为密码是租户的，
+ * 而配额是整租户的；这两件事都不成立。
+ *
+ * 资产清单索引是个例外：它读的是这个租户的整个库，所以留在租户侧。
  */
+
 import { useEffect, useState, type ReactNode } from 'react';
-import { App, Button, Form, Input, Space, Table, Typography } from 'antd';
-import { KeyOutlined, LockOutlined, ApiOutlined, DatabaseOutlined } from '@ant-design/icons';
+import { App, Button, Space, Table, Typography } from 'antd';
+import { ApiOutlined, DatabaseOutlined } from '@ant-design/icons';
 import { assetsApi } from '@/api/assets';
-import { authApi } from '@/api/auth';
 import { useApi } from '@/api/hooks';
 import { settingsApi } from '@/api/settings';
 import { useAuthStore } from '@/stores/authStore';
 import { useTenantStore } from '@/stores/tenantStore';
-import { PageHeader, Panel, Pill, resolveDataStatus } from '@/components/ui';
+import { PageHeader, Panel, resolveDataStatus } from '@/components/ui';
 import StorageBackendPanel from '@/components/settings/StorageBackendPanel';
 import { assetTypeLabel } from '@/components/library/labels';
 import IntegrationsWebhooks from './IntegrationsWebhooks';
-import type {
-  AssetManifestEntry,
-  AssetManifestPage,
-  WebhookEndpoint,
-} from '@/types';
+import type { AssetManifestEntry, AssetManifestPage, WebhookEndpoint } from '@/types';
 import { tokens } from '@/theme/tokens';
 import { describeError } from '@/utils/errors';
 import { formatDate } from '@/utils/format';
 
 const { Text } = Typography;
 
+/** How many manifest rows one page of the index holds. */
 const MANIFEST_PAGE_SIZE = 20;
 
-interface PasswordFormValues {
-  old_password: string;
-  new_password: string;
-  confirm: string;
-}
+const LABEL_STYLE: React.CSSProperties = {
+  color: tokens.color.textMuted,
+  fontSize: tokens.fontSize.sm,
+};
 
 const MONO_CODE_STYLE: React.CSSProperties = {
   fontFamily: tokens.font.mono,
@@ -40,19 +47,11 @@ const MONO_CODE_STYLE: React.CSSProperties = {
   color: tokens.color.text,
   background: tokens.color.bgAlt,
   border: `1px solid ${tokens.color.border}`,
-  padding: '1px 6px',
   borderRadius: tokens.radius.sm,
+  padding: '2px 6px',
 };
 
-const LABEL_STYLE: React.CSSProperties = {
-  color: tokens.color.textMuted,
-  fontSize: tokens.fontSize.sm,
-};
-
-/**
- * A labelled read-only value. The page shows a dozen of these; writing the
- * label/value pair out by hand each time is where the spacing drifts.
- */
+/** A label/value row. */
 function Field({
   label,
   children,
@@ -80,20 +79,13 @@ function Field({
   );
 }
 
-function roleTone(role: string | undefined): 'danger' | 'accent' | 'neutral' {
-  if (role === 'admin') return 'danger';
-  if (role === 'editor') return 'accent';
-  return 'neutral';
-}
-
 export default function Settings(): JSX.Element {
   const { message } = App.useApp();
   const user = useAuthStore((s) => s.user);
   const tenantId = useTenantStore((s) => s.tenantId);
   const tenants = useTenantStore((s) => s.tenants);
   const loadTenants = useTenantStore((s) => s.loadTenants);
-  const [pwForm] = Form.useForm<PasswordFormValues>();
-  const [loading, setLoading] = useState(false);
+
   // Webhook endpoints are the tenant's, not a person's: they describe where
   // this tenant's events are delivered. The list is read here, next to the
   // storage backend, because both are tenant configuration. With no tenant
@@ -109,6 +101,7 @@ export default function Settings(): JSX.Element {
     isEmpty: webhooks.length === 0,
   });
   const [webhookCreateOpen, setWebhookCreateOpen] = useState(false);
+
   // The address the instance answers at. The platform administrator sets it;
   // everybody else reads it, because the links shown here have to work where
   // they are pasted, not only in the browser that asked for them.
@@ -117,6 +110,7 @@ export default function Settings(): JSX.Element {
   // first means we do not know, the second means we know it is empty. The
   // page says which one it is.
   const [accessDomain, setAccessDomain] = useState<string | null>(null);
+
   // The manifest index is read on demand: loading a whole library unprompted
   // is expensive, so the reader asks for it and then pages through it.
   const [manifestPage, setManifestPage] = useState<AssetManifestPage | null>(null);
@@ -184,29 +178,6 @@ export default function Settings(): JSX.Element {
     }
   };
 
-  const onChangePassword = async (): Promise<void> => {
-    let values: PasswordFormValues;
-    try {
-      values = await pwForm.validateFields();
-    } catch {
-      // AntD has already marked the offending fields.
-      return;
-    }
-    setLoading(true);
-    try {
-      await authApi.changePassword(values.old_password, values.new_password);
-      message.success('密码已更新');
-      pwForm.resetFields();
-    } catch (e: unknown) {
-      // The interceptor does **not** toast — it only rotates a token or
-      // sends the user to the login page. Without this catch the refusal
-      // would reach the event loop and the reader would see nothing at all.
-      message.error(describeError(e, '修改密码失败'));
-    } finally {
-      setLoading(false);
-    }
-  };
-
   // The instance's own address when one is set, and the address the browser
   // arrived at otherwise.
   const baseUrl = accessDomain || window.location.origin;
@@ -214,165 +185,27 @@ export default function Settings(): JSX.Element {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: tokens.space[5] }}>
       <PageHeader
-        title="设置"
-        subtitle="个人账号、密码与系统信息"
+        title="租户设置"
+        subtitle={
+          isSuperadmin && !tenantId
+            ? '这是整租户共享的配置 · 先在左上角选择一个租户'
+            : `这是整租户共享的配置${currentTenantName ? ` · ${currentTenantName}` : ''} · 个人账号与配额在「我的资料」`
+        }
       />
 
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))',
-          gap: tokens.space[4],
-          alignItems: 'start',
-        }}
-      >
-        {/* 修改密码 */}
-        <Panel
-          as="section"
-          title={
-            <Space size="small" align="center">
-              <LockOutlined style={{ color: tokens.color.accent }} />
-              <span style={{ color: tokens.color.text }}>修改密码</span>
-            </Space>
-          }
-        >
-          <Form<PasswordFormValues> form={pwForm} layout="vertical">
-            <Form.Item
-              name="old_password"
-              label={<span style={LABEL_STYLE}>当前密码</span>}
-              rules={[{ required: true }]}
-            >
-              <Input.Password autoComplete="current-password" />
-            </Form.Item>
-            <Form.Item
-              name="new_password"
-              label={<span style={LABEL_STYLE}>新密码</span>}
-              rules={[{ required: true, min: 6 }]}
-            >
-              <Input.Password autoComplete="new-password" />
-            </Form.Item>
-            <Form.Item
-              name="confirm"
-              label={<span style={LABEL_STYLE}>确认新密码</span>}
-              dependencies={['new_password']}
-              rules={[
-                { required: true },
-                ({ getFieldValue }) => ({
-                  validator(_, value: string | undefined) {
-                    if (!value || getFieldValue('new_password') === value) {
-                      return Promise.resolve();
-                    }
-                    return Promise.reject(new Error('两次密码不一致'));
-                  },
-                }),
-              ]}
-            >
-              <Input.Password autoComplete="new-password" />
-            </Form.Item>
-            <Button
-              type="primary"
-              onClick={() => void onChangePassword()}
-              loading={loading}
-              block
-            >
-              更新密码
-            </Button>
-          </Form>
-        </Panel>
+      {/* 存储后端：文件写到哪里，全租户共享 */}
+      <StorageBackendPanel />
 
-        {/* 个人信息 */}
-        <Panel
-          as="section"
-          title={
-            <Space size="small" align="center">
-              <KeyOutlined style={{ color: tokens.color.accent }} />
-              <span style={{ color: tokens.color.text }}>个人信息</span>
-            </Space>
-          }
-        >
-          <Field label="用户名" mono>
-            {user?.username ?? '—'}
-          </Field>
-          <Field label="邮箱">{user?.email ?? '—'}</Field>
-          <Field label="显示名">{user?.display_name || '—'}</Field>
-          <Field label="角色">
-            <Pill
-              value={user?.role ?? '—'}
-              tone={roleTone(user?.role)}
-              mono
-            />
-          </Field>
-          {isSuperadmin && (
-            <Field label="当前租户" mono={!currentTenantName}>
-              {currentTenantName ?? tenantId ?? '全部租户'}
-            </Field>
-          )}
-          <Field label="最近登录" mono>
-            {user?.last_login_at || '—'}
-          </Field>
-          <Field label="注册时间" mono>
-            {user?.created_at || '—'}
-          </Field>
-        </Panel>
-
-        {/* 系统信息 */}
-        <Panel
-          as="section"
-          title={
-            <Space size="small" align="center">
-              <ApiOutlined style={{ color: tokens.color.accent }} />
-              <span style={{ color: tokens.color.text }}>系统信息</span>
-            </Space>
-          }
-        >
-          <Field label="系统名称">数字资产管理系统</Field>
-          <Field label="版本" mono>
-            v1.0.0
-          </Field>
-          <Field label="访问域名" mono>
-            {accessDomain === null ? (
-              <Text style={{ color: tokens.color.danger, fontSize: tokens.fontSize.sm }}>
-                读取失败（无法确认是否已设置）
-              </Text>
-            ) : (
-              accessDomain || '未设置（按请求推导）'
-            )}
-          </Field>
-          <Field label="API 基础地址">
-            <span style={MONO_CODE_STYLE}>{baseUrl}/api</span>
-          </Field>
-          <Field label="管理 API">
-            <span style={MONO_CODE_STYLE}>/api/v1/*</span>
-          </Field>
-          <Field label="公开投递">
-            <span style={MONO_CODE_STYLE}>/api/public/v1/*</span>
-          </Field>
-          <Field label="接口文档">
-            <a href="/docs" target="_blank" rel="noreferrer" style={{ color: tokens.color.accent }}>
-              Swagger UI
-            </a>
-            <span style={{ color: tokens.color.textMuted, margin: '0 6px' }}>·</span>
-            <a href="/redoc" target="_blank" rel="noreferrer" style={{ color: tokens.color.accent }}>
-              ReDoc
-            </a>
-            <span style={{ color: tokens.color.textMuted, margin: '0 6px' }}>·</span>
-            <a
-              href="/openapi.json"
-              target="_blank"
-              rel="noreferrer"
-              style={{ color: tokens.color.accent }}
-            >
-              规范
-            </a>
-          </Field>
-          <Field label="存储">
-            <span style={MONO_CODE_STYLE}>./storage</span>
-            <span style={{ color: tokens.color.textMuted, marginLeft: tokens.space[2] }}>
-              本地文件系统
-            </span>
-          </Field>
-        </Panel>
-      </div>
+      {/* Webhook 端点：事件推给谁，全租户共享 */}
+      <IntegrationsWebhooks
+        endpoints={webhooks}
+        status={webhooksStatus}
+        error={webhooksState.error}
+        onReload={() => webhooksState.reload()}
+        createOpen={webhookCreateOpen}
+        onCreateRequest={() => setWebhookCreateOpen(true)}
+        onCreateClose={() => setWebhookCreateOpen(false)}
+      />
 
       {/* 资产清单索引 — GET /manifest, loaded on demand and paged locally. */}
       <Panel
@@ -380,7 +213,7 @@ export default function Settings(): JSX.Element {
         title={
           <Space size="small" align="center">
             <DatabaseOutlined style={{ color: tokens.color.accent }} />
-            <span style={{ color: tokens.color.text }}>资产清单索引</span>
+            <span style={{ color: tokens.color.text }}>本租户资产清单索引</span>
           </Space>
         }
       >
@@ -508,20 +341,53 @@ export default function Settings(): JSX.Element {
         ) : null}
       </Panel>
 
-      <StorageBackendPanel />
-
-      {/* Webhook 端点属于租户，不属于某个人：事件一改，全租户的推送都跟着变。
-          所以它和存储后端一样放在「偏好」里，而不是「集成」——
-          「集成」只放个人用来对接的凭据。 */}
-      <IntegrationsWebhooks
-        endpoints={webhooks}
-        status={webhooksStatus}
-        error={webhooksState.error}
-        onReload={() => webhooksState.reload()}
-        createOpen={webhookCreateOpen}
-        onCreateRequest={() => setWebhookCreateOpen(true)}
-        onCreateClose={() => setWebhookCreateOpen(false)}
-      />
+      {/* 实例信息：地址、接口，租户里的每个人都要知道往哪连 */}
+      <Panel
+        as="section"
+        title={
+          <Space size="small" align="center">
+            <ApiOutlined style={{ color: tokens.color.accent }} />
+            <span style={{ color: tokens.color.text }}>实例信息</span>
+          </Space>
+        }
+      >
+        <Field label="访问域名" mono>
+          {accessDomain === null ? (
+            <Text style={{ color: tokens.color.danger, fontSize: tokens.fontSize.sm }}>
+              读取失败（无法确认是否已设置）
+            </Text>
+          ) : (
+            accessDomain || '未设置（按请求推导）'
+          )}
+        </Field>
+        <Field label="API 基础地址">
+          <span style={MONO_CODE_STYLE}>{baseUrl}/api</span>
+        </Field>
+        <Field label="管理 API">
+          <span style={MONO_CODE_STYLE}>/api/v1/*</span>
+        </Field>
+        <Field label="公开投递">
+          <span style={MONO_CODE_STYLE}>/api/public/v1/*</span>
+        </Field>
+        <Field label="接口文档">
+          <a href="/docs" target="_blank" rel="noreferrer" style={{ color: tokens.color.accent }}>
+            Swagger UI
+          </a>
+          <span style={{ color: tokens.color.textMuted, margin: '0 6px' }}>·</span>
+          <a href="/redoc" target="_blank" rel="noreferrer" style={{ color: tokens.color.accent }}>
+            ReDoc
+          </a>
+          <span style={{ color: tokens.color.textMuted, margin: '0 6px' }}>·</span>
+          <a
+            href="/openapi.json"
+            target="_blank"
+            rel="noreferrer"
+            style={{ color: tokens.color.accent }}
+          >
+            规范
+          </a>
+        </Field>
+      </Panel>
     </div>
   );
 }

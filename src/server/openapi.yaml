@@ -415,6 +415,26 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
 
+  /api/v1/auth/profile:
+    get:
+      tags: [认证]
+      summary: 我自己的资料
+      description: |
+        当前账号的**个人**资料：账号本身、个人内容统计和个人配额。
+
+        这不是管理员接口——租户管理员本身也是普通用户，也有个人库和个人配额；
+        只让管理员能看自己的用量，等于让其他人无法知道自己用了多少。
+        它只读调用者自己的行。
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: 当前账号的个人资料
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Profile' }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
   /api/v1/auth/tenants:
     get:
       tags: [认证]
@@ -3167,6 +3187,38 @@ components:
         tenant_id: { type: string, nullable: true }
         last_login_at: { type: string, nullable: true }
         created_at: { type: string }
+
+    Profile:
+      type: object
+      description: 当前账号的**个人**资料（不是管理员接口）。
+      properties:
+        id: { type: string }
+        username: { type: string }
+        email: { type: string, nullable: true }
+        display_name: { type: string, nullable: true }
+        role: { type: string, enum: [superadmin, admin, editor, viewer] }
+        status: { type: string, enum: [active, disabled] }
+        tenant_id: { type: string, nullable: true }
+        content:
+          type: object
+          description: 这个人的内容，按库的统计方式计数。
+          properties:
+            assets: { type: integer, description: 名下资产总数（含回收站） }
+            trashed_assets: { type: integer, description: 回收站里的数量 }
+            personal_assets: { type: integer, description: 个人库中的数量 }
+            company_assets: { type: integer, description: 已进入公司库的数量 }
+            storage_bytes: { type: integer, description: 占用字节（不含回收站） }
+            api_keys: { type: integer, description: 可用 API Key 数 }
+            mcp_tokens: { type: integer, description: MCP 令牌数 }
+            workflows: { type: integer, description: 个人工作流数 }
+        quota:
+          type: object
+          description: 配额；`null` 表示不限。
+          properties:
+            tenant_used_bytes: { type: integer }
+            tenant_quota_bytes: { type: integer, nullable: true }
+            user_used_bytes: { type: integer }
+            user_quota_bytes: { type: integer, nullable: true }
 
     UserPage:
       type: object
