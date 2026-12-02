@@ -84,10 +84,27 @@ interface IntegrationsApiKeysProps {
   onCreateRequest: () => void;
   /** The page closed the create modal. */
   onCreateClose: () => void;
+  /**
+   * 个人工作区的用法：只有「申请」，没有「新建」。
+   *
+   * 凭据归个人，但**发放是管理员的事**。同一个组件放两个入口，会让
+   * 「申请」和「发放」看起来是同一个人做的决定；换个页面放，职责就写在
+   * 位置上了。
+   */
+  requestOnly?: boolean;
 }
 
 export default function IntegrationsApiKeys(props: IntegrationsApiKeysProps): JSX.Element {
-  const { apiKeys, status, error, onReload, createOpen, onCreateRequest, onCreateClose } = props;
+  const {
+    apiKeys,
+    status,
+    error,
+    onReload,
+    createOpen,
+    onCreateRequest,
+    onCreateClose,
+    requestOnly = false,
+  } = props;
   const { message } = App.useApp();
 
   // 写入要过两道门：角色够不够格（写要 editor 及以上），以及平台管理员
@@ -99,23 +116,20 @@ export default function IntegrationsApiKeys(props: IntegrationsApiKeysProps): JS
   const isSuperadmin = currentUser?.role === 'superadmin';
 
   /**
-   * 两个入口，一直都在。
+   * 这个页面放哪种入口，由**它属于谁**决定，不由角色决定。
    *
-   * 一开始这里按角色**只给一个**：editor 看到「新建」，viewer 看到「申请」。
-   * 结果平台管理员登录进来只看到「新建」——审批那条路对他就等于不存在，
-   * 而管理员恰恰是最需要「走一遍审批」来留痕的人。
+   *   - 工作区的「集成」= 这个租户的管理界面：**发放**凭据。只有「新建」。
+   *     管理员在这里批准待审申请，也可以直接给某人建一把。
+   *   - 个人工作区 = 我的东西：**请求**凭据。只有「申请」。
    *
-   * 现在两个都显示：
-   *
-   *   - **新建**：editor 及以上直接签发。角色不够时它是灰的，提示说要谁来做；
-   *   - **申请**：任何人可提交，由租户管理员批准。它只要求租户已选定。
-   *
-   * `mayCreateNow` 仍用来决定「新建」能不能点，但不再用来隐藏它——一个
-   * 不存在的按钮和一个灰掉的按钮，读起来是两件不同的事。
+   * 一开始两个按钮都摆着，结果是两种身份看起来在做同一件事。分开之后，
+   * 「申请」和「发放」是两个地方、两个决定，页面本身就在说明职责。
    */
-  const mayCreateNow = currentUser?.role !== 'viewer';
-  const canCreate = mayCreateNow && canWrite;
-  /** 申请只要租户就位：它不需要 editor。 */
+  const showCreate = !requestOnly;
+  const showRequest = requestOnly;
+
+  /** 新建要 editor；申请只要租户就位。 */
+  const canCreate = canWrite;
   const canRequest = tenantReady;
 
   /** `*` 只有平台超级管理员能勾选；其余权限对所有角色开放。 */
@@ -322,36 +336,41 @@ export default function IntegrationsApiKeys(props: IntegrationsApiKeysProps): JS
             >
               API Key
             </Title>
-            {/* 两个入口都常驻。之前按角色只留一个，结果管理员看不到「申请」，
-                审批那条路对他等于不存在。 */}
+            {/* 这个页面只放一种入口：
+                租户管理界面发放（新建），个人工作区请求（申请）。 */}
             <Space>
-              <Hint title={mayCreateNow ? hint : '创建 API Key 需要 editor 及以上；可以改用「申请」'}>
-                <Button
-                  type="primary"
-                  icon={<PlusOutlined />}
-                  disabled={!canCreate}
-                  onClick={() => {
-                    setCreateMode('create');
-                    onCreateRequest();
-                  }}
-                  aria-label="新建 API Key"
-                >
-                  新建 API Key
-                </Button>
-              </Hint>
-              <Hint title={tenantReady ? '提交后由租户管理员审批' : tenantHint}>
-                <Button
-                  icon={<SendOutlined />}
-                  disabled={!canRequest}
-                  onClick={() => {
-                    setCreateMode('request');
-                    onCreateRequest();
-                  }}
-                  aria-label="申请 API Key"
-                >
-                  申请 API Key
-                </Button>
-              </Hint>
+              {showCreate ? (
+                <Hint title={hint}>
+                  <Button
+                    type="primary"
+                    icon={<PlusOutlined />}
+                    disabled={!canCreate}
+                    onClick={() => {
+                      setCreateMode('create');
+                      onCreateRequest();
+                    }}
+                    aria-label="新建 API Key"
+                  >
+                    新建 API Key
+                  </Button>
+                </Hint>
+              ) : null}
+              {showRequest ? (
+                <Hint title={tenantReady ? '提交后由租户管理员在工作区的「集成」页审批' : tenantHint}>
+                  <Button
+                    type="primary"
+                    icon={<SendOutlined />}
+                    disabled={!canRequest}
+                    onClick={() => {
+                      setCreateMode('request');
+                      onCreateRequest();
+                    }}
+                    aria-label="申请 API Key"
+                  >
+                    申请 API Key
+                  </Button>
+                </Hint>
+              ) : null}
             </Space>
           </div>
 
@@ -371,36 +390,49 @@ export default function IntegrationsApiKeys(props: IntegrationsApiKeysProps): JS
             <StateBlock
               status="empty"
               title="还没有 API Key"
-              description="新建一把立刻可用，或者提交申请让租户管理员审批。"
+              description={
+                showRequest
+                  ? '提交申请，租户管理员批准后会显示一次明文 Key。'
+                  : '新建一把，立刻可用。'
+              }
               action={
                 <Space>
-                  <Hint title={mayCreateNow ? hint : '创建 API Key 需要 editor 及以上'}>
-                    <Button
-                      type="primary"
-                      icon={<PlusOutlined />}
-                      disabled={!canCreate}
-                      onClick={() => {
-                        setCreateMode('create');
-                        onCreateRequest();
-                      }}
-                      aria-label="新建 API Key"
+                  {showCreate ? (
+                    <Hint title={hint}>
+                      <Button
+                        type="primary"
+                        icon={<PlusOutlined />}
+                        disabled={!canCreate}
+                        onClick={() => {
+                          setCreateMode('create');
+                          onCreateRequest();
+                        }}
+                        aria-label="新建 API Key"
+                      >
+                        新建 API Key
+                      </Button>
+                    </Hint>
+                  ) : null}
+                  {showRequest ? (
+                    <Hint
+                      title={
+                        tenantReady ? '提交后由租户管理员在工作区的「集成」页审批' : tenantHint
+                      }
                     >
-                      新建 API Key
-                    </Button>
-                  </Hint>
-                  <Hint title={tenantReady ? '提交后由租户管理员审批' : tenantHint}>
-                    <Button
-                      icon={<SendOutlined />}
-                      disabled={!canRequest}
-                      onClick={() => {
-                        setCreateMode('request');
-                        onCreateRequest();
-                      }}
-                      aria-label="申请 API Key"
-                    >
-                      申请 API Key
-                    </Button>
-                  </Hint>
+                      <Button
+                        type="primary"
+                        icon={<SendOutlined />}
+                        disabled={!canRequest}
+                        onClick={() => {
+                          setCreateMode('request');
+                          onCreateRequest();
+                        }}
+                        aria-label="申请 API Key"
+                      >
+                        申请 API Key
+                      </Button>
+                    </Hint>
+                  ) : null}
                 </Space>
               }
             />
@@ -431,8 +463,9 @@ export default function IntegrationsApiKeys(props: IntegrationsApiKeysProps): JS
       {createModal}
       {editModal}
       {createdModal}
-      {/* 申请列表在凭据列表之后：先给能用的钥匙，再给还没批的申请。 */}
-      <ApiKeyRequests onChanged={() => void onReload()} />
+      {/* 申请列表在凭据列表之后：先给能用的钥匙，再给还没批的申请。
+          个人工作区里只看自己的申请，且没有审批按钮——审批在租户一侧。 */}
+      <ApiKeyRequests onChanged={() => void onReload()} ownOnly={requestOnly} />
     </>
   );
 }

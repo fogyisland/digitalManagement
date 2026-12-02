@@ -39,12 +39,22 @@ const { Text } = Typography;
 export interface ApiKeyRequestsProps {
   /** 申请变化后让父级刷新列表。 */
   onChanged: () => void;
+  /**
+   * 只在个人工作区：只显示**自己**的申请，不出现审批按钮。
+   *
+   * 审批属于租户一侧。租户管理员本人也可能有这个页面（他也是用户），
+   * 如果这里给他审批权，等于把「租户管理」搬进了「我的东西」。
+   */
+  ownOnly?: boolean;
 }
 
-export default function ApiKeyRequests({ onChanged }: ApiKeyRequestsProps): JSX.Element {
+export default function ApiKeyRequests({
+  onChanged,
+  ownOnly = false,
+}: ApiKeyRequestsProps): JSX.Element {
   const { message } = App.useApp();
   const user = useAuthStore((s) => s.user);
-  const isTenantAdmin = user?.role === 'admin' || user?.role === 'superadmin';
+  const isTenantAdmin = !ownOnly && (user?.role === 'admin' || user?.role === 'superadmin');
 
   const [requests, setRequests] = useState<ApiKey[] | null>(null);
   const [error, setError] = useState<Error | null>(null);
@@ -56,14 +66,14 @@ export default function ApiKeyRequests({ onChanged }: ApiKeyRequestsProps): JSX.
     setLoading(true);
     setError(null);
     try {
-      setRequests(await apiKeysApi.requests());
+      setRequests(await apiKeysApi.requests({ ownOnly }));
     } catch (e: unknown) {
       setError(e instanceof Error ? e : new Error(String(e)));
       setRequests([]);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [ownOnly]);
 
   useEffect(() => {
     void load();

@@ -38,6 +38,7 @@ const { resolveWriteTenant, SUPERADMIN_ROLE } = require('../lib/tenant');
 const { auditAction } = require('../lib/audit');
 const { asyncHandler } = require('../lib/http');
 const { ROLE_LEVELS, roleLevel } = require('../lib/api-key-scopes');
+const { maySeeWholeTenant } = require('../lib/requests');
 const {
   PENDING,
   ACTIVE,
@@ -244,7 +245,10 @@ function createApiKeysRouter({ db }) {
     authRequired(db),
     asyncHandler(async (req, res) => {
       const tenantId = await resolveWriteTenant(db, req.tenantScope);
-      const isTenantAdmin = req.user.role === 'admin' || req.user.role === SUPERADMIN_ROLE;
+      // 默认按角色决定范围（管理员看全租户，其他人只看自己）。
+      // `scope=own` 强制只看自己——个人工作区用它，因为那里讲的是「我的
+      // 申请」，不是「本租户的申请」。规则本身在 `lib/requests.js`。
+      const isTenantAdmin = maySeeWholeTenant(req.user.role, req.query);
       const columns =
         'id, name, key_prefix, scopes, description, is_active, expires_at, created_at, user_id, status, decided_at, decision_note';
       const rows = isTenantAdmin
@@ -357,7 +361,11 @@ function createApiKeysRouter({ db }) {
         .prepare('SELECT * FROM api_keys WHERE id = ? AND tenant_id = ?')
         .get(req.params.id, tenantId);
       if (!key) return res.status(404).json({ detail: 'Not found' });
-      if (req.user.role !== 'superadmin' && key.user_id !== req.user.id) {
+      // The same rule as revoking: a tenant administrator manages the people
+      // and credentials of their own tenant, so they may edit a member's key.
+      const mayManageOthers =
+        req.user.role === SUPERADMIN_ROLE || req.user.role === 'admin';
+      if (!mayManageOthers && key.user_id !== req.user.id) {
         return res.status(403).json({ detail: 'This key belongs to another account' });
       }
       const { name, scopes, expires_at, is_active, description } = req.body || {};
@@ -431,7 +439,18 @@ function createApiKeysRouter({ db }) {
         .prepare('SELECT id, user_id FROM api_keys WHERE id = ? AND tenant_id = ?')
         .get(req.params.id, tenantId);
       if (!key) return res.status(404).json({ detail: 'Not found' });
-      if (req.user.role !== 'superadmin' && key.user_id !== req.user.id) {
+      // 谁能撤销别人的 Key：
+      //
+      //   - 平台管理员：跨租户，本来就管所有租户；
+      //   - **租户管理员**：他负责这个租户的人和他们的接入。一把 Key 能删
+      //     内容，发现「谁在乱用」是他的职责，所以他要能停掉它；
+      //   - 其他人：只能撤自己的。
+      //
+      // 原来这里只放过平台管理员和 Key 本人，租户管理员点删除会收到「这个
+      // Key 属于另一个账号」——他明明在管理自己的租户。
+      const mayRevokeOthers =
+        req.user.role === SUPERADMIN_ROLE || req.user.role === 'admin';
+      if (!mayRevokeOthers && key.user_id !== req.user.id) {
         return res.status(403).json({ detail: 'This key belongs to another account' });
       }
       await db

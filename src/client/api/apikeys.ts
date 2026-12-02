@@ -60,7 +60,8 @@ export const apiKeysApi = {
   }) => apiPost<ApiKeyCreated>('/api-keys', payload),
 
   /** The applications waiting for a decision (plus the ones already refused). */
-  requests: () => apiGet<ApiKey[]>('/api-keys/requests'),
+  requests: (options?: { ownOnly?: boolean }) =>
+    apiGet<ApiKey[]>(options?.ownOnly ? '/api-keys/requests?scope=own' : '/api-keys/requests'),
 
   /** Approve an application — the moment the key starts existing. */
   approve: (id: string, payload?: { scopes?: ApiKeyScope[] }) =>

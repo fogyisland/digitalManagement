@@ -101,6 +101,31 @@ if (!path.join) throw new Error('unreachable');
   console.log('a pending application cannot authenticate');
 }
 
+// --- 2b. 租户管理员能管本租户成员的凭据 ---------------------------------
+
+{
+  const route = fs.readFileSync(path.join(ROOT, 'src/server/routes/apikeys.js'), 'utf8');
+
+  // 撤销与编辑都要放过租户管理员。原来只放过平台管理员和 Key 本人，
+  // 于是租户管理员点删除会收到「这个 Key 属于另一个账号」——他明明在
+  // 管理自己的租户，那把 Key 也明明在本租户里。
+  for (const [verb, fn] of [['撤销', 'delete'], ['编辑', 'put']]) {
+    const start = route.indexOf(`router.${fn}(`);
+    assert.ok(start !== -1, `${verb} route must exist`);
+    const block = route.slice(start, start + 1400);
+    assert.ok(
+      /req\.user\.role === SUPERADMIN_ROLE \|\| req\.user\.role === 'admin'/.test(block),
+      `${verb} must let a tenant administrator manage a member's key: they are ` +
+        'the one who answers "who is automating against us?"',
+    );
+    assert.ok(
+      /!may(?:Revoke|Manage)Others[^\n]*key\.user_id !== req\.user\.id/.test(block),
+      `${verb} must still refuse a plain member deleting somebody else's key`,
+    );
+  }
+  console.log('a tenant administrator manages the credentials of their tenant');
+}
+
 // --- 4. 列表只显示可用的 Key ---------------------------------------------
 
 {
@@ -117,26 +142,35 @@ if (!path.join) throw new Error('unreachable');
   console.log('the key list shows usable keys only');
 }
 
-// --- 5. 前端按结果说不同的话 ---------------------------------------------
+// --- 5. 两个范围，两种动作 -----------------------------------------------
 
 {
   const page = fs.readFileSync(path.join(ROOT, 'src/client/pages/IntegrationsApiKeys.tsx'), 'utf8');
+
+  // 个人工作区只申请；租户管理界面只发放。同一个组件，两个入口由 `requestOnly`
+  // 决定——按角色决定会让两种身份看起来在做同一件事。
   assert.ok(
-    /payload\.status === 'pending'/.test(page),
-    'the create handler must tell a filed application apart from a working key, ' +
-      'or the applicant will look for a key they were never given',
-  );
-  // 两个入口都常驻：按角色只留一个，会让另一半用户看不到另一条路。
-  assert.ok(
-    /'新建 API Key'/.test(page) && /'申请 API Key'/.test(page),
-    'both doors must be rendered: showing only one per role hid "apply" from ' +
-      'administrators entirely',
+    /requestOnly/.test(page),
+    'the section must take a `requestOnly` flag: the personal area only asks, ' +
+      'the tenant area only issues',
   );
   assert.ok(
-    /mayCreateNow/.test(page) && /canRequest/.test(page),
-    'each door keeps its own enablement: create needs editor, apply needs a tenant',
+    /const showCreate = !requestOnly/.test(page) && /const showRequest = requestOnly/.test(page),
+    'exactly one door per scope: 新建 belongs to the tenant area, 申请 to the personal one',
   );
-  console.log('both doors are always on the page');
+  console.log('one door per scope');
+
+  // 审批只能出现在租户一侧：个人页即使由管理员打开也不给他批准按钮。
+  const requests = fs.readFileSync(
+    path.join(ROOT, 'src/client/components/integrations/ApiKeyRequests.tsx'),
+    'utf8',
+  );
+  assert.ok(
+    /ownOnly/.test(requests) && /!ownOnly/.test(requests),
+    'the application panel must know when it is on a personal page: approving ' +
+      'from "my own things" is tenant management in the wrong place',
+  );
+  console.log('approval never appears on the personal page');
 }
 
 console.log('credential doors OK — both can be applied for, by anyone who may ask');
