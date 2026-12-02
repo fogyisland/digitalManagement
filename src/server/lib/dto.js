@@ -174,6 +174,9 @@ function toApiKey(row) {
     key_masked: `${row.key_prefix}************************`,
     // The account this credential speaks for — the access layer is personal.
     user_id: row.user_id ?? null,
+    // Who that account is, so an administrator reading the tenant's keys can
+    // tell whose key they are looking at instead of a bare id.
+    owner_username: row.owner_username ?? null,
     scopes: String(row.scopes || '')
       .split(',')
       .map((scope) => scope.trim())
@@ -233,6 +236,10 @@ function toTag(row) {
     id: row.id,
     name: row.name,
     slug: row.slug,
+    // Which tenant owns this tag. A platform administrator reading across
+    // every tenant sees several tags with the same name; this tells them
+    // apart.
+    tenant_id: row.tenant_id ?? null,
     color: row.color ?? null,
     description: row.description ?? null,
     usage_count: row.usage_count ?? 0,

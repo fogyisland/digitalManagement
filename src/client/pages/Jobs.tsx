@@ -133,6 +133,11 @@ interface JobRowProps {
   onCopy: (text: string, label: string) => Promise<void>;
 }
 
+// The badge is its own surface: it paints a saturated colour and puts the
+// label on top. The label therefore follows `onAccent` — the colour that is
+// meant to sit on a filled control — not the page's body text. In light mode
+// the body text is nearly black, so reusing it turned the badge into dark
+// text on a mid-tone pink.
 const JOB_BADGE_STYLE: React.CSSProperties = {
   width: 36,
   height: 36,
@@ -141,7 +146,7 @@ const JOB_BADGE_STYLE: React.CSSProperties = {
   alignItems: 'center',
   justifyContent: 'center',
   background: tokens.color.jobBadge,
-  color: tokens.color.text,
+  color: tokens.color.onAccent,
   fontFamily: tokens.font.mono,
   fontSize: 11,
   fontWeight: 600,

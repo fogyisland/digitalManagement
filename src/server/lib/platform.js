@@ -104,6 +104,27 @@ async function platformStats(db) {
     if (key in backendCounts) backendCounts[key] = Number(row.c);
   }
 
+  // Per-tenant scale: how many people work in it, and how many of those people
+  // hold a live credential. The platform administrator answers "who is this
+  // tenant?" with these two numbers, so they are counted together in one pass
+  // rather than one query per tenant.
+  //
+  // `users` counts accounts, not administrators: a tenant with one admin and
+  // nine editors has ten. `api_keys_active` counts keys that can still be
+  // used — a revoked key is a row kept for audit, not a credential.
+  // tenant-lint: allow the platform overview counts every tenant's people
+  const tenantScale = await db
+    .prepare(
+      `SELECT t.id, t.name, t.slug, t.status,
+              (SELECT COUNT(*) FROM users u WHERE u.tenant_id = t.id) AS users,
+              (SELECT COUNT(*) FROM users u WHERE u.tenant_id = t.id AND u.is_active = 1) AS users_active,
+              (SELECT COUNT(*) FROM api_keys k WHERE k.tenant_id = t.id) AS api_keys,
+              (SELECT COUNT(*) FROM api_keys k WHERE k.tenant_id = t.id AND k.is_active = 1) AS api_keys_active
+         FROM tenants t
+        ORDER BY t.created_at ASC, t.name ASC`,
+    )
+    .all();
+
   return {
     imports_24h: Number(totals.imports_24h),
     import_bytes_24h: Number(totals.import_bytes_24h),
@@ -119,6 +140,17 @@ async function platformStats(db) {
     workflows: Number(totals.workflows),
     workflow_bytes: Number(totals.workflow_bytes),
     storage_backends: backendCounts,
+    // One row per tenant: the scale numbers the overview lists.
+    tenant_scale: tenantScale.map((row) => ({
+      id: row.id,
+      name: row.name,
+      slug: row.slug,
+      status: row.status,
+      users: Number(row.users || 0),
+      users_active: Number(row.users_active || 0),
+      api_keys: Number(row.api_keys || 0),
+      api_keys_active: Number(row.api_keys_active || 0),
+    })),
     top_tenants: topTenants.map((row) => ({
       id: row.id,
       name: row.name,

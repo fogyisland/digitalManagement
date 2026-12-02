@@ -47,6 +47,15 @@ type ColorPalette = {
   accentWash: string;
   dangerWash: string;
   focusRing: string;
+  /**
+   * Text and icons of a control that cannot be used right now.
+   *
+   * It has to stay **readable**: a greyed-out button that says "新增子分类"
+   * still has to show the plus, or the operator reads an empty cell. AntD's
+   * default is `rgba(0,0,0,0.25)`, which on a white panel is about 1.9:1 —
+   * below the 3:1 an icon needs, which is exactly how the plus disappeared.
+   */
+  textDisabled: string;
 };
 
 type ShadowPalette = {
@@ -84,6 +93,9 @@ const DARK_COLOR: ColorPalette = {
   accentWash: 'rgba(245, 165, 36, 0.14)',
   dangerWash: 'rgba(248, 81, 73, 0.14)',
   focusRing: '#f5a524',
+  // `#7a828e` is at least 4.1:1 on every dark surface — dimmer than live
+  // text, still legible as a disabled icon or label.
+  textDisabled: '#7a828e',
 };
 
 const LIGHT_COLOR: ColorPalette = {
@@ -116,6 +128,11 @@ const LIGHT_COLOR: ColorPalette = {
   accentWash: 'rgba(168, 71, 0, 0.12)',
   dangerWash: 'rgba(207, 34, 46, 0.12)',
   focusRing: '#a84700',
+  // A disabled control has to stay readable on both palettes: `#646b76` is at
+  // least 4.6:1 on every light surface the app uses — including the raised
+  // `#eaeef3` that disabled buttons sit on, where the lighter `#6e7781` fell
+  // to 3.9:1.
+  textDisabled: '#646b76',
 };
 
 const DARK_SHADOW: ShadowPalette = {

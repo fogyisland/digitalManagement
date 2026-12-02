@@ -29,7 +29,12 @@ interface ProviderValues {
   baidu_prefix: string;
 }
 
-const LABEL = { color: tokens.color.textMuted, fontSize: tokens.fontSize.sm } as const;
+// The label style is read inside the component, not cached here: a module-level
+// constant keeps whatever palette was live when the module first loaded, so in
+// light mode every field label would still be the dark theme's colour.
+function labelStyle(): React.CSSProperties {
+  return { color: tokens.color.textMuted, fontSize: tokens.fontSize.sm };
+}
 
 /** The name an operator reads for a backend. */
 const BACKEND_LABELS: Record<StorageSettings['storage_backend'], string> = {
@@ -144,7 +149,7 @@ export default function StorageBackendPanel(): JSX.Element {
         </Space>
       }
     >
-      <Text style={LABEL}>新写入的文件存在哪里；四选一，切换不会搬运已有文件。</Text>
+      <Text style={labelStyle()}>新写入的文件存在哪里；四选一，切换不会搬运已有文件。</Text>
       {backend !== 'local' && settings && !settings.backend_configured ? (
         <div style={{ marginTop: tokens.space[2] }}>
           <Text style={{ color: tokens.color.comfyui, fontSize: tokens.fontSize.sm }}>
@@ -169,28 +174,28 @@ export default function StorageBackendPanel(): JSX.Element {
       <Form form={form} layout="vertical" style={{ marginTop: tokens.space[4] }}>
         {backend === 's3' ? (
           <>
-            <Form.Item name="s3_endpoint" label={<span style={LABEL}>服务端地址</span>}>
+            <Form.Item name="s3_endpoint" label={<span style={labelStyle()}>服务端地址</span>}>
               <Input placeholder="https://oss-cn-hangzhou.aliyuncs.com" />
             </Form.Item>
-            <Form.Item name="s3_bucket" label={<span style={LABEL}>Bucket</span>}>
+            <Form.Item name="s3_bucket" label={<span style={labelStyle()}>Bucket</span>}>
               <Input placeholder="my-dam-assets" />
             </Form.Item>
-            <Form.Item name="s3_region" label={<span style={LABEL}>Region</span>}>
+            <Form.Item name="s3_region" label={<span style={labelStyle()}>Region</span>}>
               <Input placeholder="us-east-1" />
             </Form.Item>
-            <Form.Item name="s3_prefix" label={<span style={LABEL}>对象键前缀</span>}>
+            <Form.Item name="s3_prefix" label={<span style={labelStyle()}>对象键前缀</span>}>
               <Input placeholder="dam" />
             </Form.Item>
-            <Form.Item name="s3_access_key" label={<span style={LABEL}>Access Key</span>}>
+            <Form.Item name="s3_access_key" label={<span style={labelStyle()}>Access Key</span>}>
               <Input placeholder={settings?.s3_access_key_set ? '已配置，留空表示不改' : '输入 Access Key'} />
             </Form.Item>
-            <Form.Item name="s3_secret_key" label={<span style={LABEL}>Secret Key</span>}>
+            <Form.Item name="s3_secret_key" label={<span style={labelStyle()}>Secret Key</span>}>
               <Input.Password
                 placeholder={settings?.s3_secret_key_set ? '已配置，留空表示不改' : '输入 Secret Key'}
                 autoComplete="new-password"
               />
             </Form.Item>
-            <Form.Item name="s3_path_style" label={<span style={LABEL}>路径风格（MinIO 开启）</span>} valuePropName="checked">
+            <Form.Item name="s3_path_style" label={<span style={labelStyle()}>路径风格（MinIO 开启）</span>} valuePropName="checked">
               <Switch />
             </Form.Item>
           </>
@@ -198,22 +203,22 @@ export default function StorageBackendPanel(): JSX.Element {
 
         {backend === 'azure' ? (
           <>
-            <Form.Item name="azure_account" label={<span style={LABEL}>存储账户</span>}>
+            <Form.Item name="azure_account" label={<span style={labelStyle()}>存储账户</span>}>
               <Input placeholder="mydamstorage" />
             </Form.Item>
-            <Form.Item name="azure_container" label={<span style={LABEL}>Container</span>}>
+            <Form.Item name="azure_container" label={<span style={labelStyle()}>Container</span>}>
               <Input placeholder="assets" />
             </Form.Item>
-            <Form.Item name="azure_key" label={<span style={LABEL}>账户密钥</span>}>
+            <Form.Item name="azure_key" label={<span style={labelStyle()}>账户密钥</span>}>
               <Input.Password
                 placeholder={settings?.azure_key_set ? '已配置，留空表示不改' : '输入 Shared Key'}
                 autoComplete="new-password"
               />
             </Form.Item>
-            <Form.Item name="azure_suffix" label={<span style={LABEL}>服务后缀</span>}>
+            <Form.Item name="azure_suffix" label={<span style={labelStyle()}>服务后缀</span>}>
               <Input placeholder="blob.core.windows.net" />
             </Form.Item>
-            <Form.Item name="azure_prefix" label={<span style={LABEL}>Blob 前缀</span>}>
+            <Form.Item name="azure_prefix" label={<span style={labelStyle()}>Blob 前缀</span>}>
               <Input placeholder="dam" />
             </Form.Item>
           </>
@@ -221,28 +226,28 @@ export default function StorageBackendPanel(): JSX.Element {
 
         {backend === 'baidu' ? (
           <>
-            <Form.Item name="baidu_app_name" label={<span style={LABEL}>应用名称（/apps 下的目录名）</span>}>
+            <Form.Item name="baidu_app_name" label={<span style={labelStyle()}>应用名称（/apps 下的目录名）</span>}>
               <Input placeholder="数字资产管理" />
             </Form.Item>
-            <Form.Item name="baidu_app_key" label={<span style={LABEL}>AppKey</span>}>
+            <Form.Item name="baidu_app_key" label={<span style={labelStyle()}>AppKey</span>}>
               <Input placeholder="开放平台应用的 AppKey" />
             </Form.Item>
-            <Form.Item name="baidu_app_secret" label={<span style={LABEL}>SecretKey</span>}>
+            <Form.Item name="baidu_app_secret" label={<span style={labelStyle()}>SecretKey</span>}>
               <Input.Password
                 placeholder={settings?.baidu_app_secret_set ? '已配置，留空表示不改' : '输入 SecretKey'}
                 autoComplete="new-password"
               />
             </Form.Item>
-            <Form.Item name="baidu_refresh_token" label={<span style={LABEL}>Refresh Token</span>}>
+            <Form.Item name="baidu_refresh_token" label={<span style={labelStyle()}>Refresh Token</span>}>
               <Input.Password
                 placeholder={settings?.baidu_refresh_token_set ? '已配置，留空表示不改' : 'OAuth 授权后得到的 refresh_token'}
                 autoComplete="new-password"
               />
             </Form.Item>
-            <Form.Item name="baidu_prefix" label={<span style={LABEL}>应用内目录前缀</span>}>
+            <Form.Item name="baidu_prefix" label={<span style={labelStyle()}>应用内目录前缀</span>}>
               <Input placeholder="tenant-a" />
             </Form.Item>
-            <Text style={LABEL}>
+            <Text style={labelStyle()}>
               百度网盘只能写入 /apps/应用名 下的目录；下载由服务端换取短期链接后代理，不会把令牌交给浏览器。
             </Text>
           </>

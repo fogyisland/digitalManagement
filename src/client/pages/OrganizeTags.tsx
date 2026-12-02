@@ -259,6 +259,24 @@ export default function OrganizeTags(props: OrganizeTagsProps): JSX.Element {
                     }}
                   />
                   <span style={{ color: tokens.color.text, fontWeight: 500 }}>{tag.name}</span>
+                  {/* Same reason as the category tree: across every tenant
+                      the same tag name appears once per tenant. */}
+                  {tag.tenant_id ? (
+                    <span
+                      style={{
+                        fontFamily: tokens.font.mono,
+                        fontSize: 11,
+                        color: tokens.color.textMuted,
+                        background: tokens.color.bgAlt,
+                        border: `1px solid ${tokens.color.border}`,
+                        padding: '0 4px',
+                        borderRadius: tokens.radius.sm,
+                      }}
+                      title={`属于租户 ${tag.tenant_id}`}
+                    >
+                      {tag.tenant_id}
+                    </span>
+                  ) : null}
                   <span title="使用次数" style={{ marginLeft: 'auto' }}>
                     <Pill value={tag.usage_count} tone="accent" />
                   </span>

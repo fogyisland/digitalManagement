@@ -457,6 +457,27 @@ export interface PlatformStats {
     assets: number
     storage_bytes: number
   }>
+  /**
+   * 每个租户的规模：多少人、其中多少个启用，多少把 API Key、其中多少把可用。
+   * 平台管理员用它回答「这个租户是谁、里头有多少人」。
+   */
+  tenant_scale: PlatformTenantScale[]
+}
+
+/** 总览里的一行租户规模。 */
+export interface PlatformTenantScale {
+  id: string
+  name: string
+  slug: string
+  status: string
+  /** 该租户的账号总数。 */
+  users: number
+  /** 其中启用的账号数。 */
+  users_active: number
+  /** 该租户签发过的 API Key 总数（含已撤销）。 */
+  api_keys: number
+  /** 其中仍然可用的 API Key 数。 */
+  api_keys_active: number
 }
 
 /** 平台层看到的账号——跨租户。 */
@@ -882,6 +903,8 @@ export interface Tag {
   id: string
   name: string
   slug: string
+  /** 所属租户；平台管理员跨租户查看时用它区分同名标签。 */
+  tenant_id: string | null
   color: string | null
   description: string | null
   usage_count: number
@@ -933,6 +956,11 @@ export interface ApiKey {
   key_masked: string
   /** 持有这个 Key 的个人账号 id；接入层归个人。 */
   user_id: number | null
+  /**
+   * 该账号的用户名。租户管理员能看到本租户所有人的 Key，需要知道每一把
+   * 是谁的；普通成员只看得到自己的。
+   */
+  owner_username: string | null
   scopes: ApiKeyScope[]
   /** 这个 Key 是干什么用的——「渲染农场用的」「CI 流水线用的」。 */
   description: string | null

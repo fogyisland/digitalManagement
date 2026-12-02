@@ -18,7 +18,7 @@
 const express = require('express');
 const { adminRequired } = require('../lib/auth');
 const { asyncHandler } = require('../lib/http');
-const { resolveWriteTenant } = require('../lib/tenant');
+const { resolveWriteTenant, isAllTenants } = require('../lib/tenant');
 const { auditAction } = require('../lib/audit');
 const storageBackend = require('../lib/storage-backend');
 
@@ -97,6 +97,33 @@ function createStorageSettingsRouter({ db }) {
   }
 
   router.get('/storage-settings', requireAdmin, asyncHandler(async (req, res) => {
+    // Reading the configuration is not a write. A platform administrator
+    // looking at 偏好设置 before choosing a tenant gets the platform's own
+    // default instead of a 400 that reads like a broken page.
+    if (isAllTenants(req.tenantScope)) {
+      return res.json({
+        storage_backend: 'local',
+        effective_backend: 'local',
+        backend_configured: true,
+        s3_endpoint: '',
+        s3_bucket: '',
+        s3_region: 'us-east-1',
+        s3_prefix: '',
+        s3_path_style: false,
+        s3_access_key_set: false,
+        s3_secret_key_set: false,
+        azure_account: '',
+        azure_container: '',
+        azure_suffix: 'blob.core.windows.net',
+        azure_prefix: '',
+        azure_key_set: false,
+        baidu_app_name: '',
+        baidu_app_key: '',
+        baidu_prefix: '',
+        baidu_app_secret_set: false,
+        baidu_refresh_token_set: false,
+      });
+    }
     const tenantId = await resolveWriteTenant(db, req.tenantScope);
     const row = await readRow(tenantId);
     if (!row) return res.status(404).json({ detail: 'Tenant not found' });

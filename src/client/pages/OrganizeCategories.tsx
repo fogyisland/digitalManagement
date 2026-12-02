@@ -96,6 +96,25 @@ function renderCategoryTitle(
       <Space size={6} style={{ minWidth: 0 }}>
         <FolderOutlined style={{ color: tokens.color.accent }} aria-hidden />
         <span style={{ color: tokens.color.text }}>{cat.name}</span>
+        {/* A platform administrator reading across every tenant sees one
+            `图片` per tenant. Without the tenant this list is a wall of
+            duplicates that cannot be told apart. */}
+        {cat.tenant_id ? (
+          <span
+            style={{
+              fontFamily: tokens.font.mono,
+              fontSize: 11,
+              color: tokens.color.textMuted,
+              background: tokens.color.bgAlt,
+              border: `1px solid ${tokens.color.border}`,
+              padding: '0 4px',
+              borderRadius: tokens.radius.sm,
+            }}
+            title={`属于租户 ${cat.tenant_id}`}
+          >
+            {cat.tenant_id}
+          </span>
+        ) : null}
         {cat.description ? (
           <span style={{ color: tokens.color.textMuted, fontSize: 12 }}>
             · {cat.description}

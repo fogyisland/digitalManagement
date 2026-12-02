@@ -33,6 +33,14 @@ export function buildDamTheme(mode: ThemeMode) {
       colorTextSecondary: tokens.color.textMuted,
       colorTextTertiary: tokens.color.textMuted,
       colorTextPlaceholder: tokens.color.textMuted,
+      // A disabled control still has to be *visible*: its icon is the thing
+      // that says a row can be acted on. AntD's default is
+      // `rgba(0,0,0,0.25)` — about 1.9:1 on a white panel — so the "+" on a
+      // category row reads as an empty cell in light mode.
+      colorTextDisabled: tokens.color.textDisabled,
+      colorTextQuaternary: tokens.color.textDisabled,
+      colorIcon: tokens.color.textMuted,
+      colorIconHover: tokens.color.text,
 
       colorFillSecondary: tokens.color.bgAlt,
       colorFillTertiary: tokens.color.bgAlt,

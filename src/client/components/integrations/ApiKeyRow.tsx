@@ -4,6 +4,7 @@ import {
   DeleteOutlined,
   EditOutlined,
   KeyOutlined,
+  UserOutlined,
 } from '@ant-design/icons';
 import { API_KEY_SCOPE_LABELS } from '@/api/apikeys';
 import { Hint, Pill, type PillTone } from '@/components/ui';
@@ -150,6 +151,23 @@ export default function ApiKeyRow({
             flexWrap: 'wrap',
           }}
         >
+          {/* Whose key this is. A tenant administrator sees every key in the
+              tenant, so a row without an owner is a row they cannot act on. */}
+          {apiKey.owner_username ? (
+            <span
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 4,
+                color: tokens.color.textMuted,
+                fontSize: tokens.fontSize.sm,
+              }}
+              title={`属于账号 ${apiKey.owner_username}`}
+            >
+              <UserOutlined aria-hidden />
+              {apiKey.owner_username}
+            </span>
+          ) : null}
           <span
             style={{
               fontFamily: tokens.font.mono,

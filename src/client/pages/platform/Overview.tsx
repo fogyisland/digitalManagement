@@ -171,6 +171,11 @@ export default function Overview(): JSX.Element {
               hint={stats ? `${stats.active_accounts_24h} 个 24 小时内登录过` : undefined}
             />
             <Stat
+              label="API Key"
+              value={n(stats?.api_keys_active)}
+              hint="仍可用的接入凭据"
+            />
+            <Stat
               label="资产"
               value={n(stats?.assets)}
               hint={stats ? `回收站里 ${n(stats.trashed_assets)} 个` : undefined}
@@ -286,6 +291,83 @@ export default function Overview(): JSX.Element {
                   width: 140,
                   render: (value: number) => (
                     <Text style={{ fontFamily: tokens.font.mono }}>{formatBytes(value)}</Text>
+                  ),
+                },
+              ]}
+            />
+          </Panel>
+
+          <Panel title="租户规模">
+            <Table
+              rowKey="id"
+              size="small"
+              loading={loading}
+              dataSource={stats?.tenant_scale ?? []}
+              pagination={false}
+              locale={{ emptyText: '还没有租户' }}
+              columns={[
+                {
+                  title: '租户',
+                  dataIndex: 'name',
+                  render: (value: string, row) => (
+                    <div style={{ display: 'flex', flexDirection: 'column' }}>
+                      <Text style={{ color: tokens.color.text }}>{value}</Text>
+                      <Text
+                        style={{
+                          color: tokens.color.textMuted,
+                          fontFamily: tokens.font.mono,
+                          fontSize: tokens.fontSize.xs,
+                        }}
+                      >
+                        {row.slug}
+                      </Text>
+                    </div>
+                  ),
+                },
+                {
+                  title: '状态',
+                  dataIndex: 'status',
+                  width: 90,
+                  render: (value: string) => (
+                    <Text style={{ color: tokens.color.textMuted }}>{value}</Text>
+                  ),
+                },
+                {
+                  // Both numbers matter: a tenant with 3 accounts where 2 are
+                  // disabled is not the same as one with 3 live accounts.
+                  title: '用户',
+                  dataIndex: 'users',
+                  width: 110,
+                  render: (value: number, row) => (
+                    <Text style={{ fontFamily: tokens.font.mono }}>
+                      {value}
+                      {row.users !== row.users_active ? (
+                        <Text
+                          style={{ color: tokens.color.textMuted, fontSize: tokens.fontSize.xs }}
+                        >
+                          {' '}
+                          (启用 {row.users_active})
+                        </Text>
+                      ) : null}
+                    </Text>
+                  ),
+                },
+                {
+                  title: 'API Key',
+                  dataIndex: 'api_keys',
+                  width: 130,
+                  render: (value: number, row) => (
+                    <Text style={{ fontFamily: tokens.font.mono }}>
+                      {value}
+                      {row.api_keys !== row.api_keys_active ? (
+                        <Text
+                          style={{ color: tokens.color.textMuted, fontSize: tokens.fontSize.xs }}
+                        >
+                          {' '}
+                          (可用 {row.api_keys_active})
+                        </Text>
+                      ) : null}
+                    </Text>
                   ),
                 },
               ]}

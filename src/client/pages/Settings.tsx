@@ -7,13 +7,19 @@ import { App, Button, Form, Input, Space, Table, Typography } from 'antd';
 import { KeyOutlined, LockOutlined, ApiOutlined, DatabaseOutlined } from '@ant-design/icons';
 import { assetsApi } from '@/api/assets';
 import { authApi } from '@/api/auth';
+import { useApi } from '@/api/hooks';
 import { settingsApi } from '@/api/settings';
 import { useAuthStore } from '@/stores/authStore';
 import { useTenantStore } from '@/stores/tenantStore';
-import { PageHeader, Panel, Pill } from '@/components/ui';
+import { PageHeader, Panel, Pill, resolveDataStatus } from '@/components/ui';
 import StorageBackendPanel from '@/components/settings/StorageBackendPanel';
 import { assetTypeLabel } from '@/components/library/labels';
-import type { AssetManifestEntry, AssetManifestPage } from '@/types';
+import IntegrationsWebhooks from './IntegrationsWebhooks';
+import type {
+  AssetManifestEntry,
+  AssetManifestPage,
+  WebhookEndpoint,
+} from '@/types';
 import { tokens } from '@/theme/tokens';
 import { describeError } from '@/utils/errors';
 import { formatDate } from '@/utils/format';
@@ -88,6 +94,21 @@ export default function Settings(): JSX.Element {
   const loadTenants = useTenantStore((s) => s.loadTenants);
   const [pwForm] = Form.useForm<PasswordFormValues>();
   const [loading, setLoading] = useState(false);
+  // Webhook endpoints are the tenant's, not a person's: they describe where
+  // this tenant's events are delivered. The list is read here, next to the
+  // storage backend, because both are tenant configuration. With no tenant
+  // chosen there is nothing to read — `null` skips the request instead of
+  // asking for a list the server would refuse.
+  const hasTenant = Boolean(tenantId);
+  const webhooksState = useApi<WebhookEndpoint[]>(hasTenant ? '/webhooks' : null);
+  const webhooks = webhooksState.data ?? [];
+  const webhooksStatus = resolveDataStatus({
+    loading: webhooksState.loading,
+    error: webhooksState.error,
+    hasData: webhooksState.data !== undefined,
+    isEmpty: webhooks.length === 0,
+  });
+  const [webhookCreateOpen, setWebhookCreateOpen] = useState(false);
   // The address the instance answers at. The platform administrator sets it;
   // everybody else reads it, because the links shown here have to work where
   // they are pasted, not only in the browser that asked for them.
@@ -488,6 +509,19 @@ export default function Settings(): JSX.Element {
       </Panel>
 
       <StorageBackendPanel />
+
+      {/* Webhook 端点属于租户，不属于某个人：事件一改，全租户的推送都跟着变。
+          所以它和存储后端一样放在「偏好」里，而不是「集成」——
+          「集成」只放个人用来对接的凭据。 */}
+      <IntegrationsWebhooks
+        endpoints={webhooks}
+        status={webhooksStatus}
+        error={webhooksState.error}
+        onReload={() => webhooksState.reload()}
+        createOpen={webhookCreateOpen}
+        onCreateRequest={() => setWebhookCreateOpen(true)}
+        onCreateClose={() => setWebhookCreateOpen(false)}
+      />
     </div>
   );
 }

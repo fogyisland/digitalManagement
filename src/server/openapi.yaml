@@ -3534,6 +3534,20 @@ components:
         bytes_in_24h: { type: integer }
         bytes_out_24h: { type: integer }
         errors_24h: { type: integer }
+        tenant_scale:
+          type: array
+          description: 每个租户的规模（用户数与 API Key 数）
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              name: { type: string }
+              slug: { type: string }
+              status: { type: string }
+              users: { type: integer, description: 账号总数 }
+              users_active: { type: integer, description: 其中启用的账号数 }
+              api_keys: { type: integer, description: 签发过的 Key 总数（含已撤销） }
+              api_keys_active: { type: integer, description: 仍可用的 Key 数 }
 
     PlatformAccount:
       type: object

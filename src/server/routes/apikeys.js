@@ -23,7 +23,7 @@ const { nanoid } = require('nanoid');
 const { authRequired } = require('../lib/auth');
 const { writeRequired, deleteRequired } = require('../lib/role-gate');
 const { toApiKey } = require('../lib/dto');
-const { isAllTenants, resolveWriteTenant, SUPERADMIN_ROLE } = require('../lib/tenant');
+const { resolveWriteTenant, SUPERADMIN_ROLE } = require('../lib/tenant');
 const { auditAction } = require('../lib/audit');
 const { asyncHandler } = require('../lib/http');
 const { toMysqlDateTime } = require('../lib/util');
@@ -40,21 +40,55 @@ function createApiKeysRouter({ db }) {
     '/api-keys',
     authRequired(db),
     asyncHandler(async (req, res) => {
-      const scope = req.tenantScope;
+      // An API key belongs to **one tenant**, always. The platform layer has no
+      // library of its own, so "every tenant's keys in one list" is not a
+      // meaningful view — it mixes credentials that have nothing to do with
+      // each other. A platform administrator reads a tenant's keys by naming
+      // that tenant (X-Tenant), which is the same rule the rest of the console
+      // follows.
+      //
+      // Within the tenant:
+      //
+      //   - an **administrator** reads every key, because they answer "who is
+      //     automating against us?" and a key that deletes content is exactly
+      //     what they have to be able to see and take back;
+      //   - everybody else reads only their own.
+      const tenantId = await resolveWriteTenant(db, req.tenantScope);
       const columns =
         'id, name, key_prefix, scopes, description, is_active, last_used_at, expires_at, created_at, user_id';
-      // tenant-lint: allow a superadmin reads across every tenant
-      const rows = isAllTenants(scope)
-        ? await db.prepare(`SELECT ${columns} FROM api_keys ORDER BY created_at DESC`).all()
-        : // A credential belongs to the person who made it. A tenant
-          // administrator manages people and their content, not other
-          // people's keys; only the platform layer reads across accounts.
-          await db
+      const isTenantAdmin = req.user.role === 'admin' || req.user.role === SUPERADMIN_ROLE;
+      const rows = isTenantAdmin
+        ? await db
+            .prepare(`SELECT ${columns} FROM api_keys WHERE tenant_id = ? ORDER BY created_at DESC`)
+            .all(tenantId)
+        : await db
             .prepare(
               `SELECT ${columns} FROM api_keys WHERE tenant_id = ? AND user_id = ? ORDER BY created_at DESC`,
             )
-            .all(scope.tenantId, req.user.id);
-      return res.json(rows.map(toApiKey));
+            .all(tenantId, req.user.id);
+
+      // The owner's name is what turns a row of prefixes into "whose key is
+      // this". It is read in one query, not one per key, and only inside the
+      // tenant the rows came from.
+      const ownerIds = [...new Set(rows.map((row) => row.user_id).filter(Boolean))];
+      let owners = new Map();
+      if (ownerIds.length > 0) {
+        // tenant-lint: allow the owners are read inside the tenant the rows came from
+        const people = await db
+          .prepare(
+            `SELECT id, username FROM users WHERE tenant_id = ? AND id IN (${ownerIds.map(() => '?').join(', ')})`,
+          )
+          .all(tenantId, ...ownerIds);
+        owners = new Map(people.map((person) => [person.id, person.username]));
+      }
+      return res.json(
+        rows.map((row) =>
+          toApiKey({
+            ...row,
+            owner_username: row.user_id ? owners.get(row.user_id) ?? null : null,
+          }),
+        ),
+      );
     }),
   );
 

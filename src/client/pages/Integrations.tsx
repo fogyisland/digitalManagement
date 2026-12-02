@@ -1,61 +1,56 @@
 /**
- * Integrations — API Key + Webhook management (Task 17).
+ * Integrations — the credentials one person uses to reach this instance.
  *
- * Single-page workspace merging the legacy ApiKeys + Webhook UIs.
+ * API keys only. A key is **personal**: it speaks for the account that made
+ * it, and its scopes say what it may do. Webhook endpoints are the opposite —
+ * they belong to the tenant and are configured once for everybody — so they
+ * moved to 偏好设置 (Settings) with the rest of the tenant configuration.
  *
- *   - Top section: API keys (list / create / revoke / copy masked).
- *     POST /api-keys returns the raw key exactly once; the UI surfaces
- *     it inside the post-create modal with copy + acknowledge.
- *   - Bottom section: Webhook endpoints (list / create / edit / toggle).
- *     The backend exposes GET/POST/PUT/DELETE on /webhooks. DELETE is a
- *     soft-disable (is_active=0); PUT can edit the name, the URL and the
- *     event subscription, and can re-enable a disabled endpoint.
- *     POST /webhooks returns the signing secret exactly once.
+ * `POST /api-keys` returns the raw key exactly once, so the create modal shows
+ * it with copy + acknowledge and never again; the row only keeps the masked
+ * form.
  *
- * Both sections are pure subcomponents (`IntegrationsApiKeys`,
- * `IntegrationsWebhooks`) so this orchestrator file stays under the 500-line
- * cap and each section is independently readable. Data fetching goes
- * through `useApi`; mutations go through the per-resource API modules
- * (`@/api/apikeys`, `@/api/webhooks`).
- *
- * The create modals live inside the sections (they own the form state), so
- * this page keeps the single source of truth for *which* modal is open and
- * drives it with a controlled flag — a tick counter used to be shared
- * between the two components, which made the contract implicit.
+ * The section is a pure subcomponent (`IntegrationsApiKeys`) so this
+ * orchestrator file stays under the 500-line cap. Data fetching goes through
+ * `useApi`; mutations go through `@/api/apikeys`.
  */
 
 import { useState } from 'react';
+import { Empty } from 'antd';
 import { useApi } from '@/api/hooks';
 import { PageHeader, resolveDataStatus } from '@/components/ui';
-import type { ApiKey, WebhookEndpoint } from '@/types';
+import { useAuthStore } from '@/stores/authStore';
+import { useTenantStore } from '@/stores/tenantStore';
+import type { ApiKey } from '@/types';
 import { tokens } from '@/theme/tokens';
 import IntegrationsApiKeys from './IntegrationsApiKeys';
-import IntegrationsWebhooks from './IntegrationsWebhooks';
-
-/** Which section owns the "create" modal. */
-type CreateKind = 'apikey' | 'webhook';
 
 /**
- * The header shows the row counts — while the request is in flight (or
- * failed) the real number is unknown, so it shows a placeholder instead of
- * a misleading `0`.
+ * The header shows the row count — while the request is in flight (or failed)
+ * the real number is unknown, so it shows a placeholder instead of a
+ * misleading `0`.
  */
 function countText(status: 'loading' | 'empty' | 'error' | 'ready', count: number): string {
   return status === 'loading' || status === 'error' ? '…' : String(count);
 }
 
 export default function Integrations(): JSX.Element {
-  const apiKeysState = useApi<ApiKey[]>('/api-keys');
-  const webhooksState = useApi<WebhookEndpoint[]>('/webhooks');
+  const role = useAuthStore((s) => s.user?.role);
+  // A key lives inside one tenant, so this list is always one tenant's. In the
+  // platform layer with no tenant chosen there is nothing meaningful to fetch:
+  // passing `null` skips the request entirely rather than asking for a list
+  // the server would refuse.
+  const tenantId = useTenantStore((s) => s.tenantId);
+  const hasTenant = Boolean(tenantId);
+  const apiKeysState = useApi<ApiKey[]>(hasTenant ? '/api-keys' : null);
 
   /**
-   * The two sections own their create modals, so the page only decides
-   * which one is open and hands the answer down as a controlled flag.
+   * The section owns its create modal, so the page only decides whether it is
+   * open and hands the answer down as a controlled flag.
    */
-  const [createKind, setCreateKind] = useState<CreateKind | null>(null);
+  const [createOpen, setCreateOpen] = useState(false);
 
   const apiKeys = apiKeysState.data ?? [];
-  const webhooks = webhooksState.data ?? [];
 
   const apiKeysStatus = resolveDataStatus({
     loading: apiKeysState.loading,
@@ -64,41 +59,34 @@ export default function Integrations(): JSX.Element {
     isEmpty: apiKeys.length === 0,
   });
 
-  const webhooksStatus = resolveDataStatus({
-    loading: webhooksState.loading,
-    error: webhooksState.error,
-    hasData: webhooksState.data !== undefined,
-    isEmpty: webhooks.length === 0,
-  });
+  // A tenant administrator sees every key in the tenant; everybody else sees
+  // their own. The subtitle says which, because the same list means different
+  // things depending on who is reading it.
+  const seesEveryone = role === 'admin' || role === 'superadmin';
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: tokens.space[5] }}>
       <PageHeader
         title="集成"
-        subtitle={`管理 API Key 与 Webhook 端点 · API Key ${countText(apiKeysStatus, apiKeys.length)} 个 · Webhook ${countText(webhooksStatus, webhooks.length)} 个`}
+        subtitle={`${seesEveryone ? '本租户成员申请的' : '我的'} API Key ${countText(apiKeysStatus, apiKeys.length)} 个 · Webhook 端点已移到「偏好」设置`}
       />
 
-      {/* === API Keys section === */}
-      <IntegrationsApiKeys
-        apiKeys={apiKeys}
-        status={apiKeysStatus}
-        error={apiKeysState.error}
-        onReload={() => apiKeysState.reload()}
-        createOpen={createKind === 'apikey'}
-        onCreateRequest={() => setCreateKind('apikey')}
-        onCreateClose={() => setCreateKind(null)}
-      />
-
-      {/* === Webhooks section === */}
-      <IntegrationsWebhooks
-        endpoints={webhooks}
-        status={webhooksStatus}
-        error={webhooksState.error}
-        onReload={() => webhooksState.reload()}
-        createOpen={createKind === 'webhook'}
-        onCreateRequest={() => setCreateKind('webhook')}
-        onCreateClose={() => setCreateKind(null)}
-      />
+      {hasTenant ? (
+        <IntegrationsApiKeys
+          apiKeys={apiKeys}
+          status={apiKeysStatus}
+          error={apiKeysState.error}
+          onReload={() => apiKeysState.reload()}
+          createOpen={createOpen}
+          onCreateRequest={() => setCreateOpen(true)}
+          onCreateClose={() => setCreateOpen(false)}
+        />
+      ) : (
+        <Empty
+          description="平台管理员请先在左上角选择一个租户 · API Key 属于具体租户，不跨租户汇总"
+          style={{ padding: tokens.space[6] }}
+        />
+      )}
     </div>
   );
 }
