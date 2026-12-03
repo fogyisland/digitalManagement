@@ -365,12 +365,32 @@ export const integrationChecks = [
         'an API key must keep the description it was changed to',
       );
 
-      // A second key, used only to prove that DELETE disables a key — the
-      // first one stays active for the delivery check below.
+      // A second key, used only to prove that DELETE takes a key out of
+      // circulation — the first one stays active for the delivery check below.
+      //
+      // The list deliberately shows only **usable** credentials
+      // (`apikeys.js`: `status = 'active' AND is_active = 1`), so a revoked key
+      // leaves it rather than appearing disabled: listing it would tell the
+      // reader they still hold a credential they no longer have. The row itself
+      // survives, because the audit trail has to be able to answer "this key
+      // existed, and who took it back when".
+      //
+      // This used to expect the opposite — a revoked key still in the list with
+      // `is_active === false`, which is what the route did before the list was
+      // narrowed. Both halves are checked: gone from the list, still in the
+      // table. Checking only the first would not tell a soft disable apart from
+      // a hard delete.
       const disposable = await ctx.apiKeysApi.create({ name: 'contract-key-disposable' });
       await ctx.apiKeysApi.revoke(disposable.id);
       const revoked = (await ctx.apiKeysApi.list()).find((key) => key.id === disposable.id);
-      assert.equal(revoked.is_active, false, 'DELETE must disable the key, not erase it');
+      assert.equal(revoked, undefined, 'a revoked key must leave the list of usable credentials');
+      const revokedRow = await queryTestDb(
+        ctx.dbName,
+        'SELECT is_active FROM api_keys WHERE id = ?',
+        [disposable.id],
+      );
+      assert.equal(revokedRow.length, 1, 'DELETE must disable the key, not erase it');
+      assert.equal(Number(revokedRow[0].is_active), 0, 'the row must stay, disabled, for the audit trail');
 
       ctx.state.apiKey = created;
     },

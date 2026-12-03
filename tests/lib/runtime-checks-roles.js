@@ -49,14 +49,13 @@ const ACCOUNT_PASSWORD = 'Contract@789';
 const WRITE_ROUTES = [
   { method: 'POST', path: '/api/v1/tags', body: { name: 'role-probe-tag' } },
   { method: 'POST', path: '/api/v1/categories', body: { name: 'role-probe-category' } },
-  { method: 'POST', path: '/api/v1/api-keys', body: { name: 'role-probe-key' } },
   { method: 'POST', path: '/api/v1/webhooks', body: { name: 'role-probe-hook', url: 'https://example.test/hook' } },
   { method: 'POST', path: '/api/v1/upload/init', body: { filename: 'role-probe.bin', file_size: 4 } },
-  // Applying for an MCP token is deliberately not here: every signed-in
-  // account may ask for a credential. The gate is the platform administrator's
-  // approval, not the application. The viewer check below asserts the other
-  // side of that contract — that the application succeeds and carries no
-  // clear token.
+  // Applying for a credential is deliberately not here: every signed-in
+  // account may ask for one. The gate is the administrator's approval, not
+  // the application. That is true of **both** credential families —
+  // `/mcp/tokens` and `/api-keys` — and both are asserted separately below:
+  // the application succeeds, it is pending, and it carries no clear secret.
 ];
 
 /**
@@ -67,9 +66,15 @@ const DELETE_ROUTES = [
   { method: 'DELETE', path: '/api/v1/assets/role-probe-missing' },
   { method: 'DELETE', path: '/api/v1/tags/role-probe-missing' },
   { method: 'DELETE', path: '/api/v1/categories/role-probe-missing' },
-  { method: 'DELETE', path: '/api/v1/api-keys/role-probe-missing' },
-  // Revoking an MCP token is not on this list: a token belongs to the account
-  // that issued it, and its owner may cut it off. The owner check is below.
+  // `DELETE /api-keys/:id` is deliberately not here. The door opens at login
+  // (`authRequired`), because **a member may delete their own key** — the
+  // gate is ownership, not role. A probe id nobody owns therefore answers 404
+  // before the ownership check ever runs, which is why this entry used to fail
+  // with `404 !== 403`. The real rule is asserted below: a member cannot
+  // delete a key that belongs to somebody else.
+  //
+  // Revoking an MCP token is not on this list either: a token belongs to the
+  // account that issued it, and its owner may cut it off.
 ];
 
 /**
@@ -174,6 +179,24 @@ export const roleChecks = [
         assert.equal(applied.body.status, 'pending', 'a new application must be pending');
         assert.ok(!('token' in applied.body), 'an application must not carry a clear token');
 
+        // The API-key family says the same thing in the same words: a viewer
+        // may apply, the answer is a pending application, and no clear key
+        // comes back. `202` rather than the MCP family's `201` — this route
+        // distinguishes "filed an application" from "minted a key".
+        //
+        // This assertion used to be missing: `POST /api/v1/api-keys` sat in
+        // `WRITE_ROUTES` above and was expected to answer 403, which is what
+        // the route did before applications existed. The MCP family was
+        // updated when the behaviour changed and this one was not, so the
+        // whole suite went red on a guardrail nobody had broken.
+        const keyApplied = await rawRequest(ctx.origin, 'POST', '/api/v1/api-keys', {
+          headers: { Authorization: `Bearer ${token}` },
+          body: { name: 'contract-role-viewer-key' },
+        });
+        assert.equal(keyApplied.status, 202, `a viewer must be able to apply for a key — ${keyApplied.status}`);
+        assert.equal(keyApplied.body.status, 'pending', 'a new application must be pending');
+        assert.ok(!('key' in keyApplied.body), 'an application must not carry a clear key');
+
         for (const route of WRITE_ROUTES) {
           const status = await statusOf(ctx, token, route);
           assert.equal(
@@ -191,6 +214,26 @@ export const roleChecks = [
             `a viewer must not be able to ${route.method} ${route.path} — it answered ${status}`,
           );
         }
+
+        // A key is its owner's credential, so `DELETE /api-keys/:id` opens at
+        // login and **ownership** is the gate. The rule worth guarding is
+        // therefore "a member cannot delete somebody else's key" — not "a
+        // viewer cannot delete anything", which is what the probe id on
+        // `DELETE_ROUTES` used to assert and what the route never promised.
+        const owner = await signInAs(ctx, 'contract-role-key-owner', 'editor');
+        const minted = await rawRequest(ctx.origin, 'POST', '/api/v1/api-keys', {
+          headers: { Authorization: `Bearer ${owner}` },
+          body: { name: 'contract-role-owner-key' },
+        });
+        assert.equal(minted.status, 201, `an editor must be able to mint a key — it answered ${minted.status}`);
+        const stolen = await rawRequest(ctx.origin, 'DELETE', `/api/v1/api-keys/${minted.body.id}`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        assert.equal(
+          stolen.status,
+          403,
+          `a viewer must not be able to delete another account's key — it answered ${stolen.status}`,
+        );
       } finally {
         await removeCreatedAccounts(ctx);
       }
