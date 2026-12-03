@@ -58,6 +58,10 @@ const SUITES = [
   // one the settings page names. A row that said `baidu` while the bytes were
   // on the platform disk made every later read answer 400.
   'day-folder.test.js',
+  // ComfyUI 节点：一个 node_key 在一个租户里只有一行（重复宣告是刷新，不是新增），
+  // 心跳写的是 UTC、读的也是 UTC。这个模块原先**一条测试都没有**——路由表扫描
+  // 和前端的静态检查都不读它的逻辑，所以它每个分支坏掉，套件都还是绿的。
+  'comfy-nodes.test.js',
   // 「我的资料」读的是**一个人**，不是租户配置：路由对所有登录账号开放，
   // 只读调用者自己的行，配额复用上传门禁那套算法。租户管理员也是用户，
   // 只把资料页给管理员看，其他人就永远看不到自己的用量。
