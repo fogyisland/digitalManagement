@@ -170,9 +170,18 @@ async function resolveMcpPrincipal(db, presented, req) {
   if (!row || row.status !== 'approved') return null;
 
   const user = await db
-    .prepare('SELECT id, username, role, is_active, tenant_id FROM users WHERE id = ? AND tenant_id = ?')
+    .prepare('SELECT id, username, role, is_active, expires_at, tenant_id FROM users WHERE id = ? AND tenant_id = ?')
     .get([row.user_id, row.tenant_id]);
   if (!user || !user.is_active) return null;
+  // An account past its expiry stops at **every** door, not only at sign-in:
+  // a token issued before the expiry would otherwise outlive it. `mcp_tokens`
+  // has no expiry column of its own (`lib/schema.js`), so the account's own
+  // expiry is the only lifetime control this credential has — and it is
+  // enforced by the login door (`routes/auth.js`), the session door and the
+  // API-key door (`lib/auth.js`) alike. This door was the one that ignored it,
+  // which left a time-limited account holding a live, unattended, full-scope
+  // AI-client credential after its expiry.
+  if (user.expires_at && new Date(user.expires_at) <= new Date()) return null;
 
   const tenant = await resolveTenantFromUser(db, user);
   if (!tenant) return null;

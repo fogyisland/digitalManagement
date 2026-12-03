@@ -163,11 +163,34 @@ function clampScopes(value, role) {
   return defaults.length > 0 ? defaults : allowed;
 }
 
+/**
+ * The scopes a key may actually use, given its owner's **current** role.
+ *
+ * The rule is applied when a key is minted and when it is edited, but that is
+ * not enough: a role can change afterwards, and the key would keep authority
+ * its owner no longer has. So the door applies it again on every request.
+ *
+ * This is an intersection, never a widening — a scope the role no longer
+ * allows is dropped and nothing is ever added. A key whose every scope is out
+ * of reach still reads: `read` is what every signed-in account can do, and a
+ * credential that answers 403 to everything is one nobody can diagnose.
+ *
+ * @param {unknown} stored the key's stored scopes (array or CSV)
+ * @param {unknown} role the owner's role, as it is right now
+ * @returns {string[]} the scopes the key may use
+ */
+function effectiveScopes(stored, role) {
+  const allowed = scopesForRole(role);
+  const usable = requestedScopes(stored).filter((scope) => allowed.includes(scope));
+  return usable.length > 0 ? usable : ['read'];
+}
+
 module.exports = {
   API_KEY_SCOPES,
   DEFAULT_API_KEY_SCOPES,
   ROLE_LEVELS,
   clampScopes,
+  effectiveScopes,
   requestedScopes,
   roleLevel,
   scopesForRole,

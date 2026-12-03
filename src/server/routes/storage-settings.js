@@ -21,6 +21,7 @@ const { asyncHandler } = require('../lib/http');
 const { resolveWriteTenant, isAllTenants } = require('../lib/tenant');
 const { auditAction } = require('../lib/audit');
 const storageBackend = require('../lib/storage-backend');
+const s3 = require('../lib/s3');
 
 const COLUMNS = [
   'storage_backend',
@@ -143,9 +144,25 @@ function createStorageSettingsRouter({ db }) {
     const pick = (name, fallback) => (body[name] === undefined ? fallback : String(body[name] || '').trim());
     const secret = (name, fallback) => (body[name] === undefined ? fallback : String(body[name] || ''));
 
+    const s3Endpoint = pick('s3_endpoint', current.s3_endpoint);
+    // The endpoint is the server's own outbound request, so it is checked
+    // before it is **stored**, not only when the connection test runs. A tenant
+    // administrator passes `adminRequired`, and an endpoint pointing at
+    // `169.254.169.254`, `127.0.0.1` or an internal service would otherwise be
+    // written to the tenant row and then fetched on every upload. The same
+    // guard `lib/net.js` gives the "import by URL" feature and the webhook
+    // door, with the same opt-out for an object store on a private network.
+    if (s3Endpoint) {
+      try {
+        await s3.assertPublicEndpoint(s3Endpoint);
+      } catch (error) {
+        return res.status(error.status || 400).json({ detail: error.message });
+      }
+    }
+
     const next = [
       backend,
-      pick('s3_endpoint', current.s3_endpoint),
+      s3Endpoint,
       pick('s3_bucket', current.s3_bucket),
       pick('s3_region', current.s3_region) || 'us-east-1',
       pick('s3_prefix', current.s3_prefix),

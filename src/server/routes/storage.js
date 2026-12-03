@@ -145,8 +145,18 @@ function createStorageRouter({ db }) {
    * @returns {Promise<object|null>}
    */
   async function findAsset(id) {
+    // `storage_backend` is what makes the invariant below true: the row names
+    // the backend that holds the bytes, so a tenant that switched since the
+    // file was written still reads it from where it actually is. Leaving the
+    // column out made `asset.storage_backend` undefined, the read fell back to
+    // the tenant's *current* setting, and every file written before the switch
+    // answered 404. The write path (`lib/assets.js`) and the delete path
+    // (`lib/asset-writes.js`) both record it; only this one did not.
     return db
-      .prepare('SELECT id, tenant_id, storage_path, thumbnail_path, mime_type, original_name FROM assets WHERE id = ?')
+      .prepare(
+        'SELECT id, tenant_id, storage_path, thumbnail_path, mime_type, original_name, storage_backend ' +
+          'FROM assets WHERE id = ?',
+      )
       .get(String(id));
   }
 

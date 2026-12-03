@@ -24,6 +24,7 @@ const {
   SUPERADMIN_ROLE,
 } = require('./tenant');
 const { DEFAULT_TENANT_ID } = require('./tenant-schema');
+const { effectiveScopes, requestedScopes } = require('./api-key-scopes');
 
 /**
  * Issue a fresh access/refresh token pair for a user.
@@ -437,10 +438,12 @@ function apiKeyRequired(db, requiredScope) {
       if (expiresAt && expiresAt < new Date()) {
         return res.status(401).json({ detail: 'API key expired' });
       }
-      const scopes = String(key.scopes || '')
-        .split(',')
-        .map((scope) => scope.trim())
-        .filter(Boolean);
+      // The key's authority follows its owner's **current** role — see
+      // `effectiveScopes`. An ownerless key keeps its stored scopes.
+      const scopes =
+        owner && owner.role !== SUPERADMIN_ROLE
+          ? effectiveScopes(key.scopes, owner.role)
+          : requestedScopes(key.scopes);
       if (requiredScope && !scopes.includes(requiredScope) && !scopes.includes('*')) {
         return res.status(403).json({ detail: `Missing scope: ${requiredScope}` });
       }

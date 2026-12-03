@@ -9,6 +9,7 @@
  */
 
 const crypto = require('node:crypto');
+const { assertPublicUrl, privateTargetsAllowed } = require('./net');
 
 const ALGORITHM = 'AWS4-HMAC-SHA256';
 const UNSIGNED = 'UNSIGNED-PAYLOAD';
@@ -35,6 +36,30 @@ function encodeKey(key) {
 
 function normalizeEndpoint(endpoint) {
   return String(endpoint || '').trim().replace(/\/+$/, '');
+}
+
+/**
+ * Refuse a storage endpoint that points into this instance's own network.
+ *
+ * The endpoint is the server's own outbound request, so it gets the same
+ * treatment the "import by URL" feature (`lib/net.js`) and the webhook door
+ * (`lib/webhook.js`) already get: the host is resolved and every address is
+ * checked. Without it a tenant administrator — `POST /storage-settings/test`
+ * is guarded by `adminRequired`, which a tenant admin passes — could point the
+ * connection test at `169.254.169.254`, `127.0.0.1` or an internal service and
+ * read the answer back.
+ *
+ * An operator who genuinely runs an object store on a private network opts
+ * out with the same switch the webhook door uses
+ * (`WEBHOOK_ALLOW_PRIVATE_TARGETS=1`).
+ *
+ * @param {string} endpoint
+ * @returns {Promise<void>}
+ * @throws {Error & {status: number}}
+ */
+async function assertPublicEndpoint(endpoint) {
+  if (privateTargetsAllowed()) return;
+  await assertPublicUrl(normalizeEndpoint(endpoint));
 }
 
 /**
@@ -191,6 +216,9 @@ async function deleteObject(config, key) {
 
 /** Verify credentials by listing the bucket (GET ?list-type=2&max-keys=1). */
 async function testConnection(config) {
+  // The endpoint is caller-supplied configuration, so it is checked before the
+  // request leaves the process.
+  await assertPublicEndpoint(config.endpoint);
   const now = new Date();
   const date = amzDate(now);
   const dateStamp = date.slice(0, 8);
@@ -208,7 +236,12 @@ async function testConnection(config) {
     headers: { host, ...extra, Authorization: auth },
   });
   if (!response.ok) {
-    throw new Error(`S3 connection failed (${response.status}): ${(await response.text()).slice(0, 200)}`);
+    // The upstream body is deliberately **not** echoed. It is the answer from
+    // whatever the endpoint points at, and handing its first 200 bytes back
+    // turned this door into a reader for anything the instance can reach — an
+    // S3 error document, an internal service's response, a metadata endpoint's
+    // token. The status alone tells the operator what they need to know.
+    throw new Error(`S3 connection failed (${response.status})`);
   }
   return true;
 }
@@ -219,6 +252,9 @@ module.exports = {
   deleteObject,
   testConnection,
   encodeKey,
+  // Exposed so the settings route can refuse an inward endpoint before it is
+  // ever stored, not only when the connection test runs.
+  assertPublicEndpoint,
   // Exposed for the signature test: the canonical string is what AWS and every
   // S3-compatible provider must agree on.
   canonicalQuery,

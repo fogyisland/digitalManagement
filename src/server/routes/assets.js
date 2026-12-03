@@ -232,6 +232,7 @@ function createAssetsRouter({ db, uploader }) {
       tenantId,
       jobId,
       ownerId: req.user.id,
+      scope: req.tenantScope,
       storageBackend: (await storageConfigFor(db, tenantId)).storage_backend,
       title: body.title || null,
       prompt: body.prompt || null,
@@ -421,8 +422,11 @@ function createAssetsRouter({ db, uploader }) {
  * can be rendered without special cases.
  *
  * @param {object} db
- * @param {{jobId: string, ownerId: string, title: string|null, prompt: string|null,
- *          seed: number|null|undefined, model_name: string|null, metadata: unknown|null}} input
+ * @param {{jobId: string, ownerId: string, scope: object, title: string|null,
+ *          prompt: string|null, seed: number|null|undefined, model_name: string|null,
+ *          metadata: unknown|null}} input `scope` is the caller's own tenant
+ *          scope — the row is read back with it, so the read can never see
+ *          more than the caller already may.
  * @returns {Promise<any>} the created asset row
  */
 async function createPlaceholderAsset(db, input) {
@@ -450,10 +454,16 @@ async function createPlaceholderAsset(db, input) {
   const fileHash = crypto.createHash('sha256').update(`comfyui-placeholder:${input.jobId}`).digest('hex');
   await db
     .prepare(
+      // 23 columns, 23 placeholders, 23 arguments — the three lists have to be
+      // the same length. `storage_backend` joined the columns and the
+      // arguments; the placeholder list kept an extra `?`, so MySQL answered
+      // `ER_WRONG_VALUE_COUNT_ON_ROW` and every placeholder registration was a
+      // 500. The contract check catches it — it was hidden behind an earlier
+      // failure in the same run.
       `INSERT INTO assets (id, tenant_id, title, filename, original_name, mime_type, file_size, file_hash, asset_type,
        storage_path, thumbnail_path, uploaded_by, owner_user_id, library_kind, storage_backend,
        source, status, source_tool, prompt, seed, model_name, job_id, metadata_json)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
     id,
@@ -480,7 +490,11 @@ async function createPlaceholderAsset(db, input) {
     input.jobId,
     input.metadata ? metadataText(input.metadata) : null,
   );
-  return await findAssetById(db, { tenantId, isSuperadmin: false }, id);
+  // Read the row back with a scope that can see it. The placeholder is
+  // `library_kind = 'personal'`, so a scope with neither `userId` nor `role`
+  // hits the personal-library rule in `findAssetById` and answers null — the
+  // caller then read `.id` off it and the route was a 500.
+  return await findAssetById(db, input.scope, id);
 }
 
 module.exports = createAssetsRouter;
