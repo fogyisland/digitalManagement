@@ -405,6 +405,148 @@ class PushAttributionTest(unittest.TestCase):
         self.assertEqual(metadata["steps"], 12)
 
 
+class AccessSuccessTest(unittest.TestCase):
+    """「DAM 接入」的成功路径。
+
+    ## 为什么这条以前没人测
+
+    原有两条用例只走**失败**分支（缺地址、缺 Token）。成功路径——真正发注册
+    请求、读回平台给的地址、把 node_key 写进状态文件——从来没有被跑到。那一段
+    正好是「下次运行还记得自己是谁」的全部依据：它坏了，节点每次运行都会在平台
+    上变成一台新机器，而任何一条失败断言都还是绿的。
+
+    这里用一台会应答的服务器走完整路径，然后检查三件事：
+    平台被告知了什么、返回的地址被采用、状态文件里留下了身份。
+    """
+
+    def setUp(self):
+        import tempfile
+
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        os.environ["DAM_STATE"] = os.path.join(self.directory.name, "state.json")
+        for key in ("DAM_API_URL", "DAM_API_KEY", "DAM_CONFIG"):
+            os.environ.pop(key, None)
+
+    def test_the_access_node_registers_and_remembers_its_identity(self):
+        import threading
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+
+        captured = {}
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self):  # noqa: N802
+                length = int(self.headers.get("Content-Length") or 0)
+                captured["path"] = self.path
+                captured["body"] = json.loads(self.rfile.read(length))
+                payload = json.dumps(
+                    {
+                        "node_id": "node-row-1",
+                        "node_key": captured["body"]["node_key"],
+                        # The platform's own answer wins over the address we
+                        # dialled, so it must be adopted.
+                        "platform_url": "https://dam.example.com",
+                        "storage": {"label": "平台存储"},
+                    }
+                ).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+
+            def log_message(self, *_args):
+                pass
+
+        server = HTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            from dam_node.node import DAMNodeAccess
+
+            url = f"http://127.0.0.1:{server.server_address[1]}"
+            resolved_url, token, node_id, status = DAMNodeAccess().access(
+                platform_url=url, token="dam_test_key", node_name="工作站 A"
+            )
+        finally:
+            server.shutdown()
+            server.server_close()
+
+        self.assertEqual(captured["path"], "/api/ingest/v1/nodes/register")
+        self.assertEqual(captured["body"]["name"], "工作站 A")
+        self.assertEqual(captured["body"]["version"], "2.0.0", "the package version is reported")
+        self.assertTrue(captured["body"]["node_key"], "the node must announce an identity")
+        # `platform` comes from the host; empty is acceptable off-ComfyUI.
+        self.assertIn("platform", captured["body"])
+
+        self.assertEqual(resolved_url, "https://dam.example.com", "the platform's answer wins")
+        self.assertEqual(token, "dam_test_key")
+        self.assertEqual(node_id, "node-row-1")
+        self.assertIn("已接入", status)
+        self.assertIn("平台存储", status, "the storage note is part of the status line")
+
+        # The identity has to survive the run, or the next run is a new node.
+        from dam_node.state import load_state
+
+        state = load_state()
+        self.assertEqual(state.node_key, captured["body"]["node_key"])
+        self.assertEqual(state.node_id, "node-row-1")
+        self.assertEqual(state.platform_url, "https://dam.example.com")
+
+    def test_a_second_run_reuses_the_remembered_identity(self):
+        """同一台机器跑两次，不能变成两台。"""
+        import threading
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+
+        seen = []
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self):  # noqa: N802
+                length = int(self.headers.get("Content-Length") or 0)
+                body = json.loads(self.rfile.read(length))
+                seen.append(body["node_key"])
+                payload = json.dumps({"node_id": "node-row-1"}).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+
+            def log_message(self, *_args):
+                pass
+
+        server = HTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            from dam_node.node import DAMNodeAccess
+
+            url = f"http://127.0.0.1:{server.server_address[1]}"
+            for _ in range(2):
+                DAMNodeAccess().access(platform_url=url, token="dam_test_key")
+        finally:
+            server.shutdown()
+            server.server_close()
+
+        self.assertEqual(len(seen), 2, "two runs, two registrations")
+        self.assertEqual(seen[0], seen[1], "but the same identity both times")
+
+
+class ComfyUiVersionTest(unittest.TestCase):
+    """在 ComfyUI 之外导入时必须干净地降级。
+
+    这个包要在 ComfyUI 里跑，也要在没有 ComfyUI 的机器上被测试和 import。
+    版本探测一旦抛异常，节点装到一半就会在 `import` 阶段炸掉——而那与功能
+    无关，纯粹是「顺手取个版本号」。
+    """
+
+    def test_no_comfy_means_an_empty_version_not_a_crash(self):
+        from dam_node.node import _comfyui_version
+
+        # 测试环境没有 comfy，这正是要覆盖的情形。
+        self.assertEqual(_comfyui_version(), "")
+
+
 class StorageNoteTest(unittest.TestCase):
     """The node says where its files will land.
 
