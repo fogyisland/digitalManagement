@@ -355,8 +355,7 @@ const BASE_SCHEMA_SQL = [
   created_at ${TIMESTAMP}
 ) ENGINE=InnoDB ${CHARSET}`,
 
-  // Personal workflow JSON, submitted with photos by a ComfyUI node and owned
-  // by the person whose API key announced it.
+  // Personal workflow JSON from a ComfyUI node; the plaza columns are explained in `schema-columns.js`.
   `CREATE TABLE IF NOT EXISTS personal_workflows (
   id ${ID} NOT NULL PRIMARY KEY,
   ${TENANT_ID_COLUMN},
@@ -366,6 +365,10 @@ const BASE_SCHEMA_SQL = [
   file_path VARCHAR(255) NOT NULL,
   file_size BIGINT NOT NULL DEFAULT 0,
   storage_backend VARCHAR(16) NOT NULL DEFAULT 'local',
+  model_name VARCHAR(191),
+  is_public TINYINT(1) NOT NULL DEFAULT 0,
+  published_at DATETIME NULL,
+  source_workflow_id VARCHAR(64) NULL,
   created_at ${TIMESTAMP},
   UNIQUE KEY ${tenantUniqueKeyName('personal_workflows', 'job_id')} (tenant_id, job_id)
 ) ENGINE=InnoDB ${CHARSET}`,

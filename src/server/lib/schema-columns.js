@@ -82,7 +82,21 @@ const TENANTS_COLUMN_DEFS = [
   'baidu_prefix VARCHAR(191)',
 ];
 
-const PERSONAL_WORKFLOW_COLUMN_DEFS = ["storage_backend VARCHAR(16) NOT NULL DEFAULT 'local'"];
+const PERSONAL_WORKFLOW_COLUMN_DEFS = [
+  "storage_backend VARCHAR(16) NOT NULL DEFAULT 'local'",
+  // The model the workflow was run with. It is stored on the row rather than
+  // joined from the assets it produced, so the plaza can search on it without
+  // a join — and a workflow whose photos were deleted still says what it is.
+  'model_name VARCHAR(191)',
+  // Published to the tenant's workflow plaza. Public means every member of the
+  // **same tenant** may read it and copy it into their own library; it never
+  // crosses a tenant boundary, which is what keeps the tenant scope intact.
+  'is_public TINYINT(1) NOT NULL DEFAULT 0',
+  // When it was published, for the plaza's ordering. Null while private.
+  'published_at DATETIME NULL',
+  // Set on a copy made from the plaza, so a fork can say where it came from.
+  'source_workflow_id VARCHAR(64) NULL',
+];
 
 const TENANT_REGISTRATION_COLUMN_DEFS = ['status_token_hash VARCHAR(64)'];
 

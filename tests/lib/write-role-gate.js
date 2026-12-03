@@ -181,6 +181,13 @@ export const OTHERLY_GATED_WRITE_ROUTES = [
   // Sends a test message; it carries no state change beyond the mail itself.
   { method: 'POST', path: '/platform/settings/test-email', gate: 'superadminRequired' },
 
+  // The workflow plaza's own doors. Neither asks about a role: who may publish
+  // is "are you the owner", and who may pull is "may you read it". A ComfyUI
+  // node holds a key and not a session, so both doors take either credential
+  // and the ownership question is answered inside the route.
+  { method: 'PUT', path: '/workflows/:id/public', gate: 'authRequiredOrApiKey + 所有者归属判定' },
+  { method: 'POST', path: '/workflows/:id/fork', gate: 'authRequiredOrApiKey + 可读归属判定' },
+
   // The credentials door — a viewer may sign in, refresh, sign out and
   // change its own password. It is the account's own business.
   { method: 'POST', path: '/auth/login', gate: '公开（凭据）' },

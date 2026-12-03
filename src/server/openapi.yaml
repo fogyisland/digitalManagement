@@ -1960,7 +1960,18 @@ paths:
       description: |
         ComfyUI 节点在上传照片时一并提交的 workflow JSON。个人只看自己的；
         租户管理员看本租户下所有人的；平台管理员看全部。
-      security: [{ bearerAuth: [] }]
+
+        API Key 也读得了这扇门（节点手里只有 Key）。它读**自己归属账号**的库，
+        不继承管理员的整租户宽读 —— 宽读是一个人在浏览器里做的决定，不是脚本
+        该继承的东西。
+      security:
+        - bearerAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: q
+          in: query
+          description: 按名称或模型名模糊搜索；留空则不过滤。
+          schema: { type: string }
       responses:
         '200':
           description: 工作流记录
@@ -1975,19 +1986,134 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
 
+  /api/v1/workflows/plaza:
+    get:
+      tags: [集成]
+      summary: 工作流广场
+      description: |
+        本租户内已经公开的工作流，按公开时间倒序分页。
+
+        「公开」只在本租户内有效：这扇门和别的读接口一样带 `tenant_id`，
+        广场从不跨租户。没有归属账号的 Key 只看得到广场，看不到任何人的私库。
+      security:
+        - bearerAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: q
+          in: query
+          description: 按名称或模型名模糊搜索；留空则不过滤。
+          schema: { type: string }
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1, default: 1 }
+          description: 页码，从 1 开始。
+        - name: page_size
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+          description: 每页条数，最多 100。
+      responses:
+        '200':
+          description: 一页公开的工作流
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/Workflow' }
+                  total: { type: integer }
+                  page: { type: integer }
+                  page_size: { type: integer }
+                  total_pages: { type: integer }
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
   /api/v1/workflows/{id}:
     parameters:
       - { name: id, in: path, required: true, schema: { type: string } }
     get:
       tags: [集成]
       summary: 读取一条工作流记录
-      security: [{ bearerAuth: [] }]
+      description: |
+        自己的一行、租户管理员看本租户任意一行，或者本租户内任意一条**已公开**的。
+        别人的私库读不到，答案是 404 而不是 403 —— 不让任何人拿这扇门探测 id 存不存在。
+      security:
+        - bearerAuth: []
+        - apiKeyAuth: []
       responses:
         '200':
           description: 记录
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Workflow' }
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/v1/workflows/{id}/public:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    put:
+      tags: [集成]
+      summary: 公开或收回自己的一条工作流
+      description: |
+        所有者自己的决定：公开之后同租户的任何人可读、可拉取；收回之后只有自己看得到。
+
+        所有者写在 UPDATE 的条件里，所以一把不属于所有者的 Key 改不动任何东西，
+        答案同样是 404。没有归属账号的 Key 答 403。
+      security:
+        - bearerAuth: []
+        - apiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [is_public]
+              properties:
+                is_public: { type: boolean, description: true 公开到本租户广场，false 收回 }
+      responses:
+        '200':
+          description: 更新后的记录
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Workflow' }
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/v1/workflows/{id}/fork:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    post:
+      tags: [集成]
+      summary: 把一条读得到的工作流拉进自己的个人库
+      description: |
+        拉取是**另存一份**：新的一行归拉取的人，他可以改名、再次公开、拿它推新的产出，
+        做什么都不碰原件。
+
+        只对读得到的行有效（自己的、或者本租户已公开的）。拉自己的会答 400 ——
+        那不是拉取，那是复制自己。没有归属账号的 Key 答 403；平台管理员没有自己的
+        个人库，答 400。
+      security:
+        - bearerAuth: []
+        - apiKeyAuth: []
+      responses:
+        '201':
+          description: 新建的记录
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Workflow' }
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
 
@@ -3697,6 +3823,21 @@ components:
         storage_backend: { type: string, enum: [local, s3, azure, baidu] }
         file_url: { type: string, format: uri, description: 签名下载地址 }
         created_at: { type: string }
+        model_name:
+          type: string
+          nullable: true
+          description: 节点推上来时记下的模型名；广场按它和名称一起搜。
+        is_public:
+          type: boolean
+          description: 是否已公开到本租户的工作流广场。
+        published_at:
+          type: string
+          nullable: true
+          description: 最近一次公开的时间；从未公开过则为 null。
+        source_workflow_id:
+          type: string
+          nullable: true
+          description: 这条是从哪条工作流拉过来的；自己推的则为 null。
 
     Webhook:
       type: object

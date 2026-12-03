@@ -5,10 +5,19 @@
  * produced. This page lists those JSON records: a person sees their own, a
  * tenant administrator sees everyone in the tenant and may promote a job's
  * photos into the shared company asset library.
+ *
+ * It is also where a person **publishes** one of their own workflows to the
+ * tenant's plaza. Publishing is the owner's decision — no administrator is
+ * asked — and taking it back is the same button.
  */
 import { useCallback, useEffect, useState } from 'react';
 import { App, Button, Space, Table, Typography } from 'antd';
-import { CloudDownloadOutlined, ReloadOutlined, StarOutlined } from '@ant-design/icons';
+import {
+  CloudDownloadOutlined,
+  GlobalOutlined,
+  ReloadOutlined,
+  StarOutlined,
+} from '@ant-design/icons';
 import { workflowsApi } from '@/api/workflows';
 import { assetsApi } from '@/api/assets';
 import { useAuthStore } from '@/stores/authStore';
@@ -28,6 +37,7 @@ export default function MyWorkflows({ embedded = false }: { embedded?: boolean }
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<Error | undefined>();
   const [promoting, setPromoting] = useState<string | null>(null);
+  const [publishing, setPublishing] = useState<string | null>(null);
   /** The personal photos each workflow produced, keyed by job id. */
   const [photosByJob, setPhotosByJob] = useState<Record<string, Asset[]>>({});
 
@@ -77,6 +87,23 @@ export default function MyWorkflows({ embedded = false }: { embedded?: boolean }
       message.error(describeError(e, '晋升工作流产出失败'));
     } finally {
       setPromoting(null);
+    }
+  };
+
+  const onTogglePublic = async (workflow: Workflow): Promise<void> => {
+    setPublishing(workflow.id);
+    try {
+      const updated = await workflowsApi.setPublic(workflow.id, !workflow.is_public);
+      message.success(
+        updated.is_public
+          ? `「${workflow.name}」已公开到工作流广场`
+          : `「${workflow.name}」已从工作流广场撤下`,
+      );
+      await load();
+    } catch (e: unknown) {
+      message.error(describeError(e, '修改公开状态失败'));
+    } finally {
+      setPublishing(null);
     }
   };
 
@@ -148,6 +175,16 @@ export default function MyWorkflows({ embedded = false }: { embedded?: boolean }
                 ),
               },
               {
+                title: '广场',
+                dataIndex: 'is_public',
+                width: 90,
+                render: (value: boolean) => (
+                  <Text style={{ color: value ? tokens.color.accent : tokens.color.textMuted }}>
+                    {value ? '已公开' : '未公开'}
+                  </Text>
+                ),
+              },
+              {
                 title: '提交时间',
                 dataIndex: 'created_at',
                 width: 160,
@@ -191,12 +228,24 @@ export default function MyWorkflows({ embedded = false }: { embedded?: boolean }
               {
                 title: '操作',
                 key: 'actions',
-                width: 220,
+                width: 300,
                 render: (_value, row) => (
                   <Space size="small">
                     <a href={row.file_url} target="_blank" rel="noreferrer">
                       <CloudDownloadOutlined /> 下载 JSON
                     </a>
+                    {/* 只有自己的那条能公开：别人的记录出现在这里是因为
+                        管理员在看本租户，那不是他能替别人做的决定。 */}
+                    {row.user_id != null && String(row.user_id) === String(user?.id) ? (
+                      <Button
+                        size="small"
+                        icon={<GlobalOutlined />}
+                        loading={publishing === row.id}
+                        onClick={() => void onTogglePublic(row)}
+                      >
+                        {row.is_public ? '取消公开' : '公开'}
+                      </Button>
+                    ) : null}
                     {isAdmin ? (
                       <Button
                         size="small"

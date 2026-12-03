@@ -387,7 +387,9 @@ function toPage(items, total, page, pageSize) {
  * @param {Record<string, any>|null|undefined} row
  * @returns {{id: string, tenant_id: string|null, user_id: number|null,
  *            job_id: string, name: string, file_size: number,
- *            file_url: string, created_at: string}|null}
+ *            file_url: string, created_at: string, is_public: boolean,
+ *            published_at: string|null, model_name: string|null,
+ *            source_workflow_id: string|null}|null}
  */
 function toWorkflow(row) {
   if (!row) return null;
@@ -401,6 +403,12 @@ function toWorkflow(row) {
     storage_backend: row.storage_backend || 'local',
     file_url: storageUrl(row.file_path, row.tenant_id),
     created_at: row.created_at,
+    // The plaza's three facts. `is_public` is a MySQL TINYINT, so it is
+    // turned into a real boolean here rather than handed over as 0/1.
+    is_public: Boolean(row.is_public),
+    published_at: row.published_at ?? null,
+    model_name: row.model_name ?? null,
+    source_workflow_id: row.source_workflow_id ?? null,
   };
 }
 

@@ -25,6 +25,7 @@
  *   /user/api-keys     API Key
  *   /user/mcp          MCP 令牌
  *   /user/workflows    工作流
+ *   /user/plaza        工作流广场（租户里公开的工作流）
  *   /user/preferences  偏好
  */
 
@@ -35,6 +36,7 @@ import {
   AppstoreOutlined,
   CodeOutlined,
   DatabaseOutlined,
+  GlobalOutlined,
   KeyOutlined,
   LockOutlined,
   SettingOutlined,
@@ -50,6 +52,7 @@ import ProfileStorage from './user/Storage';
 import ProfileApiKeys from './user/ApiKeys';
 import ProfileMcp from './user/Mcp';
 import ProfileWorkflows from './user/Workflows';
+import WorkflowPlaza from './user/WorkflowPlaza';
 import ProfilePreferences from './user/Preferences';
 
 /** 个人工作区自己的根路径。 */
@@ -68,6 +71,7 @@ const USER_GROUPS: ShellNavGroup[] = [
     entries: [
       { key: 'files', path: `${USER_HOME}/files`, label: '我的文件', icon: <AppstoreOutlined /> },
       { key: 'workflows', path: `${USER_HOME}/workflows`, label: '我的工作流', icon: <CodeOutlined /> },
+      { key: 'plaza', path: `${USER_HOME}/plaza`, label: '工作流广场', icon: <GlobalOutlined /> },
       { key: 'storage', path: `${USER_HOME}/storage`, label: '我的空间', icon: <DatabaseOutlined /> },
     ],
   },
@@ -99,6 +103,7 @@ const USER_GROUPS: ShellNavGroup[] = [
 const PAGES: Record<string, JSX.Element> = {
   [`${USER_HOME}/files`]: <ProfileFiles />,
   [`${USER_HOME}/workflows`]: <ProfileWorkflows />,
+  [`${USER_HOME}/plaza`]: <WorkflowPlaza />,
   [`${USER_HOME}/storage`]: <ProfileStorage />,
   [`${USER_HOME}/profile`]: <ProfileOverview />,
   [`${USER_HOME}/security`]: <ProfileSecurity />,

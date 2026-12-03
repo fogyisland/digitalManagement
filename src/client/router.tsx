@@ -230,6 +230,7 @@ export const router = createBrowserRouter([
       { path: '/user/api-keys', element: lazyPage(UserProfile) },
       { path: '/user/mcp', element: lazyPage(UserProfile) },
       { path: '/user/workflows', element: lazyPage(UserProfile) },
+      { path: '/user/plaza', element: lazyPage(UserProfile) },
       { path: '/user/preferences', element: lazyPage(UserProfile) },
       { path: '/user/*', element: lazyPage(UserProfile) },
     ] },

@@ -972,6 +972,23 @@ export interface Workflow {
   /** 签名下载地址，浏览器可直接打开。 */
   file_url: string
   created_at: string
+  /** 公开到租户的工作流广场后，本租户任何人都能读它、拉它。 */
+  is_public: boolean
+  /** 公开的时刻；没公开过为 `null`。 */
+  published_at: string | null
+  /** 这条工作流是用哪个模型跑的；广场的搜索按它和名称一起找。 */
+  model_name: string | null
+  /** 这一条是从哪条复制来的（从广场拉取时）；自己提交的是 `null`。 */
+  source_workflow_id: string | null
+}
+
+/** 工作流广场的一页。 */
+export interface WorkflowPage {
+  items: Workflow[]
+  total: number
+  page: number
+  page_size: number
+  total_pages: number
 }
 
 /* --------------------------------------------------------------------------

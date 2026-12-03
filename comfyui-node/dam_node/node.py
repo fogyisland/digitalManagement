@@ -41,6 +41,7 @@ from .png import (  # noqa: F401 - re-exported: callers import these from here
     tensor_to_bytes,
 )
 from .state import load_state, new_node_key, save_state
+from .workflow_nodes import DAMWorkflowPublish, DAMWorkflowPull
 
 #: The version of this node package.
 PACKAGE_VERSION = "2.0.0"
@@ -398,11 +399,15 @@ class DAMPush:
 NODE_CLASS_MAPPINGS = {
     "DAMNodeAccess": DAMNodeAccess,
     "DAMPush": DAMPush,
+    "DAMWorkflowPull": DAMWorkflowPull,
+    "DAMWorkflowPublish": DAMWorkflowPublish,
 }
 
 NODE_DISPLAY_NAME_MAPPINGS = {
     "DAMNodeAccess": "DAM 接入",
     "DAMPush": "DAM 推送",
+    "DAMWorkflowPull": "DAM 拉取工作流",
+    "DAMWorkflowPublish": "DAM 公开工作流",
 }
 
 __all__ = [
@@ -414,6 +419,8 @@ __all__ = [
     "push_fields",
     "DAMNodeAccess",
     "DAMPush",
+    "DAMWorkflowPull",
+    "DAMWorkflowPublish",
     "NODE_CLASS_MAPPINGS",
     "NODE_DISPLAY_NAME_MAPPINGS",
 ]

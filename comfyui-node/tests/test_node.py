@@ -189,10 +189,25 @@ class NodeContractTest(unittest.TestCase):
 
         self.assertEqual(
             set(NODE_CLASS_MAPPINGS),
-            {"DAMNodeAccess", "DAMPush"},
+            {"DAMNodeAccess", "DAMPush", "DAMWorkflowPull", "DAMWorkflowPublish"},
         )
         for name in NODE_CLASS_MAPPINGS:
             self.assertIn(name, NODE_DISPLAY_NAME_MAPPINGS)
+
+    def test_the_workflow_nodes_take_the_access_node_outputs(self):
+        """The wire is the same for every node that talks to the platform."""
+        from dam_node.node import (
+            DAMNodeAccess,
+            DAMWorkflowPublish,
+            DAMWorkflowPull,
+        )
+
+        access_outputs = set(DAMNodeAccess.RETURN_NAMES)
+        for node in (DAMWorkflowPull, DAMWorkflowPublish):
+            inputs = set(node.INPUT_TYPES().get("optional", {}))
+            for name in ("platform_url", "token"):
+                self.assertIn(name, access_outputs, f"{name} must come out of the access node")
+                self.assertIn(name, inputs, f"{name} must go into {node.__name__}")
 
     def test_the_old_nodes_are_gone(self):
         """They are replaced, not kept around: two ways to reach the same

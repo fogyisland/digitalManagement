@@ -237,3 +237,113 @@ class DamClient:
             tenant_id=asset.get("tenant_id"),
             raw=asset,
         )
+
+    # -- the workflow library ----------------------------------------------
+
+    def list_workflows(
+        self,
+        *,
+        scope: str = "mine",
+        keyword: str = "",
+        page: int = 1,
+        page_size: int = 50,
+    ) -> Dict[str, Any]:
+        """List the workflows this key may see.
+
+        `scope` is ``mine`` — the owner's own library — or ``plaza``, the
+        workflows the tenant's members published for everybody to reuse.
+        `keyword` matches a workflow's name and the model it was run with.
+
+        Returns:
+            The platform's answer: `items`, and for the plaza also `total`,
+            `page` and `page_size`.
+        """
+        query = {"page": str(max(1, int(page))), "page_size": str(max(1, int(page_size)))}
+        if keyword:
+            query["q"] = keyword
+        path = "/api/v1/workflows" if scope == "mine" else "/api/v1/workflows/plaza"
+        _, payload = self._request("GET", f"{path}?{urllib.parse.urlencode(query)}")
+        return payload if isinstance(payload, dict) else {}
+
+    def set_workflow_public(self, workflow_id: str, is_public: bool) -> Dict[str, Any]:
+        """Publish one of the owner's workflows, or take it back.
+
+        A public workflow is visible to every member of the tenant. Only the
+        owner may change this, so the platform refuses anybody else's key.
+        """
+        if not workflow_id:
+            raise ValueError("workflow_id must not be empty")
+        body = json.dumps({"is_public": bool(is_public)}).encode("utf-8")
+        quoted = urllib.parse.quote(workflow_id, safe="")
+        _, payload = self._request(
+            "PUT",
+            f"/api/v1/workflows/{quoted}/public",
+            body=body,
+            content_type="application/json; charset=utf-8",
+        )
+        return payload if isinstance(payload, dict) else {}
+
+    def fork_workflow(self, workflow_id: str) -> Dict[str, Any]:
+        """Copy a public workflow into the caller's own library.
+
+        The copy is the caller's from then on: they may rename it, publish it
+        again or push new output with it, and nothing they do touches the
+        original.
+        """
+        if not workflow_id:
+            raise ValueError("workflow_id must not be empty")
+        quoted = urllib.parse.quote(workflow_id, safe="")
+        _, payload = self._request(
+            "POST",
+            f"/api/v1/workflows/{quoted}/fork",
+            body=b"{}",
+            content_type="application/json; charset=utf-8",
+        )
+        return payload if isinstance(payload, dict) else {}
+
+    def download_workflow_json(self, workflow_id: str) -> str:
+        """The workflow's JSON text, fetched from the address the platform names."""
+        if not workflow_id:
+            raise ValueError("workflow_id must not be empty")
+        quoted = urllib.parse.quote(workflow_id, safe="")
+        _, payload = self._request("GET", f"/api/v1/workflows/{quoted}/file")
+        url = payload.get("url") if isinstance(payload, dict) else None
+        if not url:
+            raise DamError(
+                "the DAM returned no download address for this workflow", 0, payload
+            )
+        return self._fetch_text(str(url))
+
+    def _fetch_text(self, url: str) -> str:
+        """Fetch an address the platform named, sending the key only where it belongs.
+
+        The address may point at this installation (then the key is what
+        authenticates the read) or at an object store's own signed URL (then
+        the signature is the credential, and handing it our key too would give
+        a third party a working DAM credential).
+        """
+        if url.startswith("http://") or url.startswith("https://"):
+            target = url
+        else:
+            target = f"{self.api_url}{url if url.startswith('/') else '/' + url}"
+        headers = {"Accept": "application/json"}
+        if _same_origin(target, self.api_url):
+            headers["X-API-Key"] = self.api_key
+        request = urllib.request.Request(target, headers=headers, method="GET")
+        try:
+            with urllib.request.urlopen(request, timeout=self.timeout) as response:
+                return response.read().decode("utf-8")
+        except urllib.error.HTTPError as error:
+            raise DamError(f"GET {url} answered {error.code}", error.code) from error
+        except urllib.error.URLError as error:
+            raise DamError(f"GET {url} could not reach the DAM: {error.reason}") from error
+
+
+def _same_origin(left: str, right: str) -> bool:
+    """Whether two URLs are the same scheme, host and port."""
+    try:
+        a = urllib.parse.urlsplit(left)
+        b = urllib.parse.urlsplit(right)
+    except ValueError:
+        return False
+    return (a.scheme, a.hostname, a.port) == (b.scheme, b.hostname, b.port)
