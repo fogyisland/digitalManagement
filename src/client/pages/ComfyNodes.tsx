@@ -32,7 +32,11 @@ import { formatBytes, formatDate, relativeTime } from '@/utils/format';
 
 const { Text } = Typography;
 
-const NODE_BADGE_STYLE: React.CSSProperties = {
+// 这两个样式读的是**色板**，所以必须是函数而不是常量：模块体只在首次
+// import 时求值一次，之后 `applyTheme()` 原地改写 `tokens.color` 时，常量里
+// 抄下来的字符串不会跟着变。切了主题不刷新，徽章就停在旧色板上。
+// 同一条规则写在 `components/library/labels.ts:36-37`，`7434d50` 也修过一遍。
+const nodeBadgeStyle = (): React.CSSProperties => ({
   width: 36,
   height: 36,
   flexShrink: 0,
@@ -46,9 +50,9 @@ const NODE_BADGE_STYLE: React.CSSProperties = {
   fontWeight: 600,
   letterSpacing: '0.05em',
   borderRadius: tokens.radius.sm,
-};
+});
 
-const ROW_STYLE: React.CSSProperties = {
+const rowStyle = (): React.CSSProperties => ({
   display: 'flex',
   alignItems: 'center',
   gap: tokens.space[4],
@@ -57,7 +61,7 @@ const ROW_STYLE: React.CSSProperties = {
   border: `1px solid ${tokens.color.border}`,
   borderRadius: tokens.radius.md,
   minHeight: 60,
-};
+});
 
 /**
  * One node, one row.
@@ -75,8 +79,8 @@ function NodeRow({
 }): JSX.Element {
   const online = node.status === 'online';
   return (
-    <div style={ROW_STYLE}>
-      <div aria-hidden style={NODE_BADGE_STYLE}>NODE</div>
+    <div style={rowStyle()}>
+      <div aria-hidden style={nodeBadgeStyle()}>NODE</div>
 
       <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 4 }}>
         <Space size={6} align="center" wrap>

@@ -36,12 +36,16 @@ const { Text } = Typography;
 /** How many manifest rows one page of the index holds. */
 const MANIFEST_PAGE_SIZE = 20;
 
-const LABEL_STYLE: React.CSSProperties = {
+// 这两个样式读的是**色板**，所以必须是函数而不是常量：模块体只在首次
+// import 时求值一次，之后 `applyTheme()` 原地改写 `tokens.color` 时，常量里
+// 抄下来的字符串不会跟着变。浅色启动后切深色，`MONO_CODE_STYLE` 会把近黑
+// 的字压在近白的底上，基本看不见。
+const labelStyle = (): React.CSSProperties => ({
   color: tokens.color.textMuted,
   fontSize: tokens.fontSize.sm,
-};
+});
 
-const MONO_CODE_STYLE: React.CSSProperties = {
+const monoCodeStyle = (): React.CSSProperties => ({
   fontFamily: tokens.font.mono,
   fontSize: tokens.fontSize.sm,
   color: tokens.color.text,
@@ -49,7 +53,7 @@ const MONO_CODE_STYLE: React.CSSProperties = {
   border: `1px solid ${tokens.color.border}`,
   borderRadius: tokens.radius.sm,
   padding: '2px 6px',
-};
+});
 
 /** A label/value row. */
 function Field({
@@ -63,7 +67,7 @@ function Field({
 }): JSX.Element {
   return (
     <div style={{ paddingBottom: tokens.space[3] }}>
-      <Text style={LABEL_STYLE}>{label}</Text>
+      <Text style={labelStyle()}>{label}</Text>
       <div
         style={{
           marginTop: tokens.space[1],
@@ -361,13 +365,13 @@ export default function Settings(): JSX.Element {
           )}
         </Field>
         <Field label="API 基础地址">
-          <span style={MONO_CODE_STYLE}>{baseUrl}/api</span>
+          <span style={monoCodeStyle()}>{baseUrl}/api</span>
         </Field>
         <Field label="管理 API">
-          <span style={MONO_CODE_STYLE}>/api/v1/*</span>
+          <span style={monoCodeStyle()}>/api/v1/*</span>
         </Field>
         <Field label="公开投递">
-          <span style={MONO_CODE_STYLE}>/api/public/v1/*</span>
+          <span style={monoCodeStyle()}>/api/public/v1/*</span>
         </Field>
         <Field label="接口文档">
           <a href="/docs" target="_blank" rel="noreferrer" style={{ color: tokens.color.accent }}>

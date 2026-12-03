@@ -1,30 +1,81 @@
 import { lazy, Suspense } from 'react';
 import { Navigate, createBrowserRouter, Outlet, useLocation } from 'react-router-dom';
-import { Spin } from 'antd';
+import { Skeleton } from 'antd';
 import MainLayout from '@/components/layout/MainLayout';
 import { useAuthStore } from '@/stores/authStore';
+import { useThemeStore } from '@/stores/themeStore';
+import { tokens } from '@/theme/tokens';
 
-const Landing = lazy(() => import('@/pages/Landing'));
-const About = lazy(() => import('@/pages/About'));
-const Login = lazy(() => import('@/pages/Login'));
-const TenantRegister = lazy(() => import('@/pages/TenantRegister'));
-const PlatformLogin = lazy(() => import('@/pages/PlatformLogin'));
-const Platform = lazy(() => import('@/pages/Platform'));
-const Dashboard = lazy(() => import('@/pages/Dashboard'));
-const Library = lazy(() => import('@/pages/Library'));
-const AssetDetail = lazy(() => import('@/pages/AssetDetail'));
-const Import = lazy(() => import('@/pages/Import'));
-const Jobs = lazy(() => import('@/pages/Jobs'));
-const Organize = lazy(() => import('@/pages/Organize'));
-const Audit = lazy(() => import('@/pages/Audit'));
-const Integrations = lazy(() => import('@/pages/Integrations'));
-const ComfyNodes = lazy(() => import('@/pages/ComfyNodes'));
-const ComfyPushes = lazy(() => import('@/pages/ComfyPushes'));
-const Settings = lazy(() => import('@/pages/Settings'));
-const UserProfile = lazy(() => import('@/pages/UserProfile'));
-const Users = lazy(() => import('@/pages/Users'));
-const NotFound = lazy(() => import('@/pages/NotFound'));
-const InitWizard = lazy(() => import('@/pages/init/InitWizard'));
+/**
+ * 每个页面的加载器单独存一份，路由元素和预取共用同一个 `import()`。
+ *
+ * `React.lazy` 只记下这个函数，真正下载 chunk 发生在第一次渲染时。把
+ * 加载器另存一份，预取就能在读者还没点下去之前先把 chunk 拉下来；等真的
+ * 点了，`Suspense` 拿到的是已经解析好的模块，不再闪一下骨架屏。
+ */
+const loaders = {
+  Landing: () => import('@/pages/Landing'),
+  About: () => import('@/pages/About'),
+  Login: () => import('@/pages/Login'),
+  TenantRegister: () => import('@/pages/TenantRegister'),
+  PlatformLogin: () => import('@/pages/PlatformLogin'),
+  Platform: () => import('@/pages/Platform'),
+  Dashboard: () => import('@/pages/Dashboard'),
+  Library: () => import('@/pages/Library'),
+  AssetDetail: () => import('@/pages/AssetDetail'),
+  Import: () => import('@/pages/Import'),
+  Jobs: () => import('@/pages/Jobs'),
+  Organize: () => import('@/pages/Organize'),
+  Audit: () => import('@/pages/Audit'),
+  Integrations: () => import('@/pages/Integrations'),
+  ComfyNodes: () => import('@/pages/ComfyNodes'),
+  ComfyPushes: () => import('@/pages/ComfyPushes'),
+  Settings: () => import('@/pages/Settings'),
+  UserProfile: () => import('@/pages/UserProfile'),
+  Users: () => import('@/pages/Users'),
+  NotFound: () => import('@/pages/NotFound'),
+  InitWizard: () => import('@/pages/init/InitWizard'),
+};
+
+export type RouteName = keyof typeof loaders;
+
+const Landing = lazy(loaders.Landing);
+const About = lazy(loaders.About);
+const Login = lazy(loaders.Login);
+const TenantRegister = lazy(loaders.TenantRegister);
+const PlatformLogin = lazy(loaders.PlatformLogin);
+const Platform = lazy(loaders.Platform);
+const Dashboard = lazy(loaders.Dashboard);
+const Library = lazy(loaders.Library);
+const AssetDetail = lazy(loaders.AssetDetail);
+const Import = lazy(loaders.Import);
+const Jobs = lazy(loaders.Jobs);
+const Organize = lazy(loaders.Organize);
+const Audit = lazy(loaders.Audit);
+const Integrations = lazy(loaders.Integrations);
+const ComfyNodes = lazy(loaders.ComfyNodes);
+const ComfyPushes = lazy(loaders.ComfyPushes);
+const Settings = lazy(loaders.Settings);
+const UserProfile = lazy(loaders.UserProfile);
+const Users = lazy(loaders.Users);
+const NotFound = lazy(loaders.NotFound);
+const InitWizard = lazy(loaders.InitWizard);
+
+/** 已经预取过的加载器。重复触发不会重复下载，浏览器自己也会缓存。 */
+const prefetched = new Set<RouteName>();
+
+/**
+ * 提前把一个页面的 chunk 拉下来。
+ *
+ * 失败是静默的：预取只是锦上添花，chunk 拉不到时 `Suspense` 会照常接管，
+ * 这里不该因为一次网络抖动弹一个错误出来。失败的那一次从集合里拿掉，
+ * 下次悬停还能再试。
+ */
+export function prefetchRoute(name: RouteName): void {
+  if (prefetched.has(name)) return;
+  prefetched.add(name);
+  void loaders[name]().catch(() => prefetched.delete(name));
+}
 
 /**
  * The address the reader was trying to reach.
@@ -82,10 +133,59 @@ function SuperadminOnly() {
   return <Outlet />;
 }
 
-function PageLoader() {
-  return <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: 320 }}><Spin size="large" tip="加载中…" /></div>;
+/**
+ * 路由切换时的占位骨架。
+ *
+ * 以前是整页 `Spin`：一个转圈把内容区盖住，读者看不出页面长什么样；而且
+ * 它靠 `minHeight: 320` 撑着，chunk 到了之后内容区从 320 撑到真实高度——
+ * 一次肉眼可见的布局跳动。骨架屏按页面的实际形状占位，chunk 到了直接填
+ * 进去，高度从一开始就是对的。
+ *
+ * 这里画的是「标题 + 正文」的通用形状。某个页面的骨架如果和它的真实布局
+ * 差得远，值得换成那个页面自己的形状——但那要逐页做，先把通用的这一层
+ * 铺上，收益就已经覆盖了绝大多数跳转。
+ */
+function PageSkeleton() {
+  return (
+    <div aria-busy="true" style={{ padding: tokens.space[5] }}>
+      <Skeleton
+        active
+        title={{ width: '28%' }}
+        paragraph={{ rows: 6, width: ['92%', '78%', '86%', '64%', '80%', '52%'] }}
+      />
+    </div>
+  );
 }
-const lazyPage = (C: React.LazyExoticComponent<React.ComponentType>) => <Suspense fallback={<PageLoader />}><C /></Suspense>;
+
+/**
+ * 主题订阅壳。
+ *
+ * 路由元素在模块加载时就创建好了。React 拿到同一个元素引用会直接跳过
+ * 重渲染，于是内联样式里的 `tokens.color.*` 永远停在旧色板上——切了主题
+ * 页面不变，得刷新才生效。
+ *
+ * 以前的绕法是在 `main.tsx` 给 `<RouterProvider>` 加 `key={mode}`，强制整棵
+ * 路由树重挂载。代价很重：切主题会丢掉所有页面状态（筛选条件、滚动位置、
+ * 展开的弹窗），重跑每一个 effect，懒加载的 chunk 还要重新解析一遍。
+ *
+ * 这里改成让壳自己订阅主题 store：色板一变壳就重渲染，而 `<C />` 是每次
+ * 新建的元素，子树跟着重渲染、读到新色板。**不重挂载，状态全部留着。**
+ */
+function ThemedPage({ C }: { C: React.ComponentType }) {
+  useThemeStore((s) => s.mode);
+  return <C />;
+}
+
+function ThemedLazyPage({ C }: { C: React.LazyExoticComponent<React.ComponentType> }) {
+  useThemeStore((s) => s.mode);
+  return (
+    <Suspense fallback={<PageSkeleton />}>
+      <C />
+    </Suspense>
+  );
+}
+
+const lazyPage = (C: React.LazyExoticComponent<React.ComponentType>) => <ThemedLazyPage C={C} />;
 
 export const router = createBrowserRouter([
   // The public front door: project information and business enquiries. It is
@@ -135,7 +235,9 @@ export const router = createBrowserRouter([
     ] },
     // Everything inside the application now lives under /app, leaving / for
     // the public landing page.
-    { path: 'app', element: <MainLayout />, children: [
+    // 工作区的外壳自己读令牌画内联样式，所以它也要过主题订阅壳——
+    // 页面壳是 `lazyPage` 给的，外壳得单独给。
+    { path: 'app', element: <ThemedPage C={MainLayout} />, children: [
       { index: true, element: lazyPage(Dashboard) },
       { path: '/app/library', element: lazyPage(Library) },
       { path: '/app/library/:id', element: lazyPage(AssetDetail) },

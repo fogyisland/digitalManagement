@@ -138,7 +138,10 @@ interface JobRowProps {
 // meant to sit on a filled control — not the page's body text. In light mode
 // the body text is nearly black, so reusing it turned the badge into dark
 // text on a mid-tone pink.
-const JOB_BADGE_STYLE: React.CSSProperties = {
+// 这两个样式读的是**色板**，所以必须是函数而不是常量：模块体只在首次
+// import 时求值一次，之后 `applyTheme()` 原地改写 `tokens.color` 时，常量里
+// 抄下来的字符串不会跟着变。切了主题不刷新，行背景就停在旧色板上。
+const jobBadgeStyle = (): React.CSSProperties => ({
   width: 36,
   height: 36,
   flexShrink: 0,
@@ -152,9 +155,9 @@ const JOB_BADGE_STYLE: React.CSSProperties = {
   fontWeight: 600,
   letterSpacing: '0.05em',
   borderRadius: tokens.radius.sm,
-};
+});
 
-const ROW_STYLE: React.CSSProperties = {
+const rowStyle = (): React.CSSProperties => ({
   display: 'flex',
   alignItems: 'center',
   gap: tokens.space[4],
@@ -165,7 +168,7 @@ const ROW_STYLE: React.CSSProperties = {
   cursor: 'pointer',
   transition: 'border-color 120ms ease, background 120ms ease',
   minHeight: 60,
-};
+});
 
 function JobRow({ asset, onOpen, onCopy }: JobRowProps): JSX.Element {
   const jobId = asset.job_id ?? '';
@@ -183,7 +186,7 @@ function JobRow({ asset, onOpen, onCopy }: JobRowProps): JSX.Element {
           onOpen(asset.id);
         }
       }}
-      style={ROW_STYLE}
+      style={rowStyle()}
       onMouseEnter={(e) => {
         e.currentTarget.style.borderColor = tokens.color.borderStrong;
         e.currentTarget.style.background = tokens.color.panelAlt;
@@ -193,7 +196,7 @@ function JobRow({ asset, onOpen, onCopy }: JobRowProps): JSX.Element {
         e.currentTarget.style.background = tokens.color.panel;
       }}
     >
-      <div aria-hidden style={JOB_BADGE_STYLE}>JOB</div>
+      <div aria-hidden style={jobBadgeStyle()}>JOB</div>
 
       <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 4 }}>
         <Space size={6} align="center" wrap>
