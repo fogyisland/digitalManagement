@@ -2023,6 +2023,29 @@ paths:
                 type: array
                 items: { $ref: '#/components/schemas/ComfyNode' }
 
+  /api/v1/comfy-nodes/pushes:
+    get:
+      tags: [集成]
+      summary: 每台节点推送了什么
+      description: |
+        「机器还在不在」与「它送来了什么」是两个问题，这是后者：按 `node_key`
+        聚合的推送条数、总字节数和最近一次推送时间。
+
+        `node_key` 为 `null` 的那一行是**未标注节点**：老版本的节点包不在请求里
+        报 `node_key`，它们的内容仍然是一次正常推送，只是不知道自己来自哪台机器。
+
+        统计与列表用同一条可见性规则：成员看到公司库加自己的个人内容，租户管理员
+        看到整个租户。统计里的数不会比列表能打开的多。
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: 每台节点的推送统计
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/ComfyNodePushSummary' }
+
   /api/v1/upload/init:
     post:
       tags: [资产]
@@ -3379,6 +3402,12 @@ components:
         seed: { type: integer, nullable: true }
         model_name: { type: string, nullable: true }
         job_id: { type: string, nullable: true }
+        node_key:
+          type: string
+          nullable: true
+          description: |
+            推送这条资产的 ComfyUI 节点。`null` 表示未标注：老节点包不发这个字段，
+            或者这条内容早于这一列。服务端只记录**本租户已注册**的 node_key。
         metadata_json: { type: string, nullable: true, description: JSON 文本 }
         has_workflow: { type: boolean, description: 是否带有 ComfyUI 工作流（工作流按需下载） }
         tag_names:
@@ -3403,6 +3432,22 @@ components:
         last_seen_at: { type: string, nullable: true }
         created_at: { type: string }
         updated_at: { type: string }
+
+    ComfyNodePushSummary:
+      type: object
+      description: |
+        一台节点推送过什么。与 `ComfyNode` 分开：那是「机器还在不在」，
+        这是「它送来了什么」，由不同的查询回答。
+      properties:
+        node_key:
+          type: string
+          nullable: true
+          description: |
+            推送它的节点。`null` 表示未标注：老版本节点包不发 `node_key`，
+            或这些内容早于这一列存在。
+        pushed_count: { type: integer, description: 推送条数（不含回收站里的） }
+        pushed_bytes: { type: integer, description: 推送内容的总字节数 }
+        last_pushed_at: { type: string, nullable: true, description: 最近一次推送时间 }
 
     AssetPage:
       type: object

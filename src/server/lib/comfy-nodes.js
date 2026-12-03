@@ -213,6 +213,103 @@ async function findNodeByKey(db, tenantId, nodeKey) {
   return row ? toComfyNode(row) : null;
 }
 
+/**
+ * What each node has pushed, newest activity first.
+ *
+ * ## Why this is its own query
+ *
+ * The console asks two questions about a node: "is it alive?" (a heartbeat) and
+ * "what did it send me?" (the pushes). The second one is a `GROUP BY` over the
+ * assets, not a walk over a list — answering it per node from the list would be
+ * one query per machine.
+ *
+ * ## Who may see it
+ *
+ * The same rule the library runs under: a member sees the company rows plus
+ * their own personal ones, an administrator sees the whole tenant. A push is an
+ * asset, and counting rows the caller may not open would let the summary say
+ * "12 files" above a list of three.
+ *
+ * @param {object} db
+ * @param {{tenantId: string, role?: string|null, userId?: string|number|null}} scope
+ * @returns {Promise<Array<{node_key: string|null, name: string|null, count: number,
+ *                          bytes: number, last_pushed_at: string|null}>>}
+ */
+async function pushesByNode(db, scope) {
+  const tenantId = scope && scope.tenantId;
+  if (!tenantId) {
+    throw Object.assign(new Error('A summary needs a tenant scope'), {
+      status: 403,
+      code: 'NO_TENANT_SCOPE',
+    });
+  }
+
+  // The same visibility rule the asset list uses, written out here so the two
+  // cannot disagree: company rows are everyone's, personal rows are the
+  // owner's, an administrator sees both.
+  //
+  // The "is this a push?" condition is **parenthesised**. Written bare, the
+  // `OR` binds looser than the `AND`s around it — `tenant = ? AND node IS NOT
+  // NULL OR source = 'comfyui'` reads as `(tenant AND node) OR (comfyui)`, and
+  // every ComfyUI asset of every tenant came back in one tenant's summary.
+  const where = ['(a.node_key IS NOT NULL OR a.source_tool = ?)', "a.status != 'deleted'"];
+  const params = ['comfyui'];
+  if (tenantId !== ALL_TENANTS) {
+    where.unshift('a.tenant_id = ?');
+    params.unshift(tenantId);
+    const seesEverything = scope.role === 'admin' || scope.role === 'superadmin';
+    if (!seesEverything) {
+      where.push("(a.library_kind = 'company' OR a.owner_user_id = ?)");
+      params.push(scope.userId ?? null);
+    }
+  }
+
+  // tenant-lint: allow the summary is scoped by the conditions above
+  const rows = await db
+    .prepare(
+      `SELECT a.node_key AS node_key,
+              COUNT(*) AS pushed_count,
+              COALESCE(SUM(a.file_size), 0) AS pushed_bytes,
+              MAX(a.created_at) AS last_pushed_at
+         FROM assets a
+        WHERE ${where.join(' AND ')}
+        GROUP BY a.node_key`,
+    )
+    .all(...params);
+
+  return rows.map((row) => ({
+    node_key: row.node_key ?? null,
+    pushed_count: Number(row.pushed_count || 0),
+    pushed_bytes: Number(row.pushed_bytes || 0),
+    last_pushed_at: row.last_pushed_at ?? null,
+  }));
+}
+
+/**
+ * The node a push is allowed to be attributed to.
+ *
+ * A request may say `node_key: "ws-1"`, but saying it does not make it true.
+ * The key is kept only when the **same tenant** has already registered a node
+ * with that key — otherwise a caller could file its work under another
+ * machine's name, and the console would show one person's pictures under
+ * somebody else's workstation.
+ *
+ * An unknown or omitted key is not an error: older node packages do not send
+ * one, and a push with no attribution is still a valid push. It is filed as
+ * unattributed (`NULL`), which the console shows as "未标注节点".
+ *
+ * @param {object} db
+ * @param {{tenantId: string}} scope
+ * @param {unknown} claimed
+ * @returns {Promise<string|null>}
+ */
+async function attributedNodeKey(db, scope, claimed) {
+  const key = String(claimed ?? '').trim();
+  if (!key) return null;
+  const known = await findNodeByKey(db, scope.tenantId, key);
+  return known ? known.node_key : null;
+}
+
 module.exports = {
   NODE_STALE_MINUTES,
   nodeStatus,
@@ -220,4 +317,6 @@ module.exports = {
   registerNode,
   listNodes,
   findNodeByKey,
+  pushesByNode,
+  attributedNodeKey,
 };

@@ -98,6 +98,8 @@ export interface Asset {
   seed: number | null
   model_name: string | null
   job_id: string | null
+  /** 推送这条资产的 ComfyUI 节点。`null` 表示没有标注：老节点包不发这个字段。 */
+  node_key: string | null
   /** 原始元数据的 JSON 字符串（未解析）。 */
   metadata_json: string | null
   /** 是否带有 ComfyUI 工作流。工作流本身是一份文档，按需下载，不随列表返回。 */
@@ -215,6 +217,13 @@ export interface AssetListParams {
    * 反查」必须用这个参数，把 id 塞进 `q` 是查不到的。
    */
   job_id?: string
+  /**
+   * 按推送它的 ComfyUI 节点筛选。
+   *
+   * `unattributed` 不是节点名，是一个问题：「哪些内容来自没有标注自己的
+   * 节点」——老节点包不发 `node_key`，那些行就落在这里。
+   */
+  node_key?: string
   status?: AssetStatus
   include_deleted?: boolean
   order_by?: string
@@ -1190,10 +1199,27 @@ export interface ComfyNode {
   platform: string | null
   /** 在线与否：按最后一次开口的时间算，不是一列写死的状态。 */
   status: 'online' | 'offline'
-  /** 最后一次开口的时间。 */
+  /** 最后一次开口的时间（也就是最近一次连接）。 */
   last_seen_at: string | null
   created_at: string
   updated_at: string
+}
+
+/**
+ * 一台节点推过什么。
+ *
+ * 与 `ComfyNode` 分开：那是「机器还在不在」的事实，这是「它送来了什么」的
+ * 统计。两者由不同的查询回答，页面也要分开显示。
+ */
+export interface ComfyNodePushSummary {
+  /** 推送它的节点；`null` 表示这些内容来自没有标注自己的节点。 */
+  node_key: string | null
+  /** 推送条数（不含回收站里的）。 */
+  pushed_count: number
+  /** 推送内容的总字节数。 */
+  pushed_bytes: number
+  /** 最近一次推送的时间。 */
+  last_pushed_at: string | null
 }
 
 /* --------------------------------------------------------------------------

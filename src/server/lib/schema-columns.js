@@ -16,6 +16,11 @@ const ASSETS_COLUMN_DEFS = [
   'seed BIGINT',
   'model_name VARCHAR(191)',
   'job_id VARCHAR(64)',
+  // Which ComfyUI node pushed this asset. NULL means "not attributed": the row
+  // predates this column, or it came from a node package that does not send
+  // `node_key` yet. Only a node key **already registered to the same tenant**
+  // is stored, so a caller cannot file its work under someone else's machine.
+  'node_key VARCHAR(64)',
   'metadata_json TEXT',
   // A workflow is a document of its own, often tens of kilobytes; MEDIUMTEXT
   // because it outgrows the 64 KB TEXT limit.

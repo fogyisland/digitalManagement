@@ -195,6 +195,11 @@ const BASE_SCHEMA_SQL = [
   seed BIGINT,
   model_name VARCHAR(191),
   job_id VARCHAR(64),
+  -- Which ComfyUI node pushed this asset. NULL means "not attributed": the row
+  -- came from a node package that does not send a node_key, or it predates the
+  -- column. This is what lets the console answer "what did that machine send
+  -- me?" without guessing from the job id.
+  node_key VARCHAR(64),
   metadata_json TEXT,
   workflow_json MEDIUMTEXT,
   deleted_at DATETIME,

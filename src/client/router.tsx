@@ -19,6 +19,7 @@ const Organize = lazy(() => import('@/pages/Organize'));
 const Audit = lazy(() => import('@/pages/Audit'));
 const Integrations = lazy(() => import('@/pages/Integrations'));
 const ComfyNodes = lazy(() => import('@/pages/ComfyNodes'));
+const ComfyPushes = lazy(() => import('@/pages/ComfyPushes'));
 const Settings = lazy(() => import('@/pages/Settings'));
 const UserProfile = lazy(() => import('@/pages/UserProfile'));
 const Users = lazy(() => import('@/pages/Users'));
@@ -150,6 +151,8 @@ export const router = createBrowserRouter([
       // The ComfyUI installations that push assets into this tenant. They
       // register themselves; this page is the read side of that.
       { path: '/app/comfy-nodes', element: lazyPage(ComfyNodes) },
+      // What those machines have sent, as opposed to whether they are alive.
+      { path: '/app/comfy-pushes', element: lazyPage(ComfyPushes) },
       { path: '/app/settings', element: lazyPage(Settings) },
       // 个人相关的内容都在 `/user/*`：
       //   - 我的资料 → /user/profile
@@ -176,6 +179,7 @@ export const router = createBrowserRouter([
     { path: 'audit', element: <Navigate to="/app/audit" replace /> },
     { path: 'integrations', element: <Navigate to="/app/integrations" replace /> },
     { path: 'comfy-nodes', element: <Navigate to="/app/comfy-nodes" replace /> },
+    { path: 'comfy-pushes', element: <Navigate to="/app/comfy-pushes" replace /> },
     { path: 'my-workflows', element: <Navigate to="/app/my-workflows" replace /> },
     { path: 'settings', element: <Navigate to="/app/settings" replace /> },
     { path: 'profile', element: <Navigate to="/user/files" replace /> },

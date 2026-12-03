@@ -165,6 +165,7 @@ async function processUpload({ db, storageDir, file, ownerId, source, extra, ten
     seed = null,
     model_name = null,
     job_id = null,
+    node_key = null,
     metadata = null,
     workflow_json = null,
     title = null,
@@ -240,6 +241,11 @@ async function processUpload({ db, storageDir, file, ownerId, source, extra, ten
   }
 
   const { library_kind = null, expires_at = null } = extra || {};
+  // Which machine sent this. Empty means "not attributed" — an older node
+  // package, or a door that has no node to name. It is stored as NULL rather
+  // than as an empty string so that a later `WHERE node_key IS NULL` can find
+  // exactly the unattributed rows.
+  const nodeKey = String(node_key ?? '').trim() || null;
   // Ingested content starts in the person's own library. A tenant administrator
   // can later promote it into the company library; the caller cannot choose
   // that on ingestion.
@@ -276,8 +282,8 @@ async function processUpload({ db, storageDir, file, ownerId, source, extra, ten
     .prepare(
       `INSERT INTO assets (id, tenant_id, title, description, filename, original_name, mime_type, file_size, file_hash, asset_type,
        category_id, width, height, duration, storage_path, thumbnail_path, uploaded_by, owner_user_id, library_kind, expires_at, storage_backend, source, status,
-       source_tool, prompt, seed, model_name, job_id, metadata_json, workflow_json)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       source_tool, prompt, seed, model_name, job_id, node_key, metadata_json, workflow_json)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
     id,
@@ -308,6 +314,7 @@ async function processUpload({ db, storageDir, file, ownerId, source, extra, ten
     parseSeed(seed),
     model_name,
     job_id,
+    nodeKey,
     metadataJson,
     workflowText,
   );

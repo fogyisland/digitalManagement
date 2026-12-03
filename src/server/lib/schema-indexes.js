@@ -15,6 +15,9 @@ const INDEX_DEFS = [
   ['idx_assets_type', 'assets (asset_type)'],
   ['idx_assets_created', 'assets (created_at)'],
   ['idx_assets_job_id', 'assets (job_id)'],
+  // "What did that machine send me?" is a filter the console makes, so it is a
+  // filter the database should not have to scan for.
+  ['idx_assets_node_key', 'assets (node_key)'],
   ['idx_assets_source_tool', 'assets (source_tool(191))'],
   ['idx_assets_status', 'assets (status)'],
   ['idx_asset_tags_tag', 'asset_tags (tag_id)'],

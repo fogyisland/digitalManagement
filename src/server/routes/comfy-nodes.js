@@ -17,7 +17,7 @@
 
 const express = require('express');
 const { authRequired } = require('../lib/auth');
-const { listNodes } = require('../lib/comfy-nodes');
+const { listNodes, pushesByNode } = require('../lib/comfy-nodes');
 const { asyncHandler } = require('../lib/http');
 
 /**
@@ -33,6 +33,23 @@ function createComfyNodesRouter({ db }) {
     asyncHandler(async (req, res) => {
       const nodes = await listNodes(db, req.tenantScope);
       return res.json(nodes);
+    }),
+  );
+
+  /**
+   * What each node has pushed, so the console can say more than "alive".
+   *
+   * A separate route rather than a field on the node list: the list is a walk
+   * over the registered machines, this is a `GROUP BY` over the assets, and one
+   * is cheap while the other is not. Answering both in one response would make
+   * every console refresh pay for the aggregate even when nobody looks at it.
+   */
+  router.get(
+    '/comfy-nodes/pushes',
+    authRequired(db),
+    asyncHandler(async (req, res) => {
+      const rows = await pushesByNode(db, req.tenantScope);
+      return res.json(rows);
     }),
   );
 

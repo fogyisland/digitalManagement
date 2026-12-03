@@ -97,6 +97,9 @@ function toAsset(row) {
     seed: row.seed ?? null,
     model_name: row.model_name ?? null,
     job_id: row.job_id ?? null,
+    // Which ComfyUI node pushed this. `null` means the row is not attributed:
+    // it predates the column, or the node package does not send `node_key`.
+    node_key: row.node_key ?? null,
     metadata_json: row.metadata_json ?? null,
     // Whether a ComfyUI workflow came with the asset. The workflow itself is
     // fetched on demand — it is a document, not a field of the asset.

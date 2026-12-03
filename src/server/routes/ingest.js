@@ -27,7 +27,7 @@ const { getConfig } = require('../config');
 const { apiKeyRequired } = require('../lib/auth');
 const { toAsset } = require('../lib/dto');
 const { findAssetById, processUpload, replaceTags, resolveCategoryId } = require('../lib/assets');
-const { registerNode } = require('../lib/comfy-nodes');
+const { registerNode, attributedNodeKey } = require('../lib/comfy-nodes');
 const { saveWorkflow } = require('../lib/personal-workflows');
 const { storageSummary } = require('../lib/storage-summary');
 const { currentSettings } = require('../lib/platform-settings');
@@ -111,6 +111,10 @@ function uploadExtras(body) {
     seed: parseSeed(rawSeed),
     model_name: body.model_name || null,
     job_id: body.job_id || null,
+    // Which machine sent this. The door does not trust the claim on its own —
+    // it is checked against the node keys this tenant has actually registered
+    // before it is stored (see `claimedNodeKey`).
+    node_key: body.node_key || null,
     metadata: metadataText(rawMetadata),
     // The ComfyUI workflow that produced the asset. It is stored as it
     // arrived: the node's own document, byte for byte, so that what comes
@@ -152,6 +156,7 @@ function createIngestRouter({ db, uploader }) {
           return res.status(status).json({ detail: error.message });
         }
         const extras = uploadExtras(body);
+        extras.node_key = await attributedNodeKey(db, req.tenantScope, extras.node_key);
         const result = await processUpload({
           db,
           storageDir: getConfig().storageDir,
@@ -184,6 +189,7 @@ function createIngestRouter({ db, uploader }) {
       }
 
       const extras = uploadExtras(body);
+      extras.node_key = await attributedNodeKey(db, req.tenantScope, extras.node_key);
       const items = [];
       let anyCreated = false;
       for (let index = 0; index < req.files.length; index += 1) {
@@ -368,6 +374,9 @@ function createIngestRouter({ db, uploader }) {
       // body claims, so a caller cannot file one artifact under another's job.
       const extras = uploadExtras({ ...body, job_id: jobId, source_tool: 'comfyui' });
       if (!extras.title) extras.title = jobId;
+      // Which node pushed it. Verified against this tenant's registrations, so
+      // a caller cannot attribute its work to another machine.
+      extras.node_key = await attributedNodeKey(db, req.tenantScope, extras.node_key);
 
       const items = [];
       let anyCreated = false;

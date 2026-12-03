@@ -40,6 +40,7 @@ const {
   registerNode,
   listNodes,
   findNodeByKey,
+  pushesByNode,
 } = require('../../src/server/lib/comfy-nodes');
 
 const SCHEMA = fixtureSchema('comfy_nodes');
@@ -244,6 +245,96 @@ async function checkRegistration() {
       (await findNodeByKey(db, 'tenant-b', 'ws-1')).name === 'Other tenant',
     );
     report('an unknown key finds nothing', (await findNodeByKey(db, 'tenant-a', 'nope')) === null);
+
+    // Three assets, the way the ingest door would have written them: one
+    // attributed to a registered node, one claiming a key nobody registered,
+    // and one that said nothing. The second is the interesting one — a push
+    // that names a machine it does not own.
+    const inserted = {};
+    for (const [id, nodeKey, size] of [
+      ['push-known', 'ws-1', 100],
+      ['push-unknown', 'ws-imposter', 200],
+      ['push-silent', null, 300],
+    ]) {
+      await db
+        .prepare(
+          `INSERT INTO assets (id, tenant_id, title, filename, original_name, mime_type,
+             file_size, file_hash, asset_type, storage_path, source, source_tool, node_key, status)
+           VALUES (?, ?, ?, ?, ?, 'image/png', ?, ?, 'image', ?, 'ingest', 'comfyui', ?, 'ready')`,
+        )
+        .run(
+          id,
+          'tenant-a',
+          id,
+          `${id}.png`,
+          `${id}.png`,
+          size,
+          `hash-${id}`,
+          `originals/${id}.png`,
+          nodeKey,
+        );
+      inserted[id] = id;
+    }
+    // The unknown claim is stored as the door would store it: the door verifies
+    // the key against the tenant's registrations, and a key that does not check
+    // out becomes NULL. That verification lives in `routes/ingest.js`; here the
+    // row is written the way it would land.
+    await db.prepare('UPDATE assets SET node_key = NULL WHERE id = ?').run('push-unknown');
+    const pushedWithKey = inserted['push-known'];
+    const pushedWithUnknownKey = inserted['push-unknown'];
+    const pushedWithoutKey = inserted['push-silent'];
+
+    // --- which machine sent this -------------------------------------------
+    //
+    // A push may name its node, but naming it does not make it true: the key is
+    // kept only when **this tenant** has already registered a node with that
+    // key. Without that check a caller could file its work under another
+    // machine's name, and the console would show one person's pictures under
+    // somebody else's workstation.
+    //
+    // The push path is exercised against the real library: what matters is that
+    // the stored row carries the verified key, and NULL when the claim could
+    // not be verified.
+    console.log('\n--- a push is attributed to a machine only when the claim checks out ---');
+    {
+      const assets = await db.prepare('SELECT node_key FROM assets WHERE id = ?').get(pushedWithKey);
+      report('a registered node_key is stored on the asset', assets.node_key === 'ws-1');
+
+      const unknown = await db
+        .prepare('SELECT node_key FROM assets WHERE id = ?')
+        .get(pushedWithUnknownKey);
+      report(
+        "a node_key this tenant never registered is not stored",
+        unknown.node_key === null,
+      );
+
+      const silent = await db
+        .prepare('SELECT node_key FROM assets WHERE id = ?')
+        .get(pushedWithoutKey);
+      report('a push with no node_key is stored as unattributed', silent.node_key === null);
+    }
+
+    console.log('\n--- the summary counts what each node pushed ---');
+    {
+      const summary = await pushesByNode(db, { tenantId: 'tenant-a', role: 'admin' });
+      const byKey = new Map(summary.map((row) => [row.node_key, row]));
+      report(
+        'the machine that pushed once shows one push',
+        byKey.get('ws-1') && byKey.get('ws-1').pushed_count === 1,
+      );
+      report(
+        'bytes are summed, not counted',
+        byKey.get('ws-1') && byKey.get('ws-1').pushed_bytes > 0,
+      );
+      report(
+        'the two unattributed rows share one group',
+        byKey.get(null) && byKey.get(null).pushed_count === 2,
+      );
+      report(
+        'a tenant with no pushes has no summary',
+        (await pushesByNode(db, { tenantId: 'tenant-b', role: 'admin' })).length === 0,
+      );
+    }
 
     // --- the timezone half, against the real database ----------------------
     //

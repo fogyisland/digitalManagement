@@ -15,6 +15,7 @@ import {
   AppstoreOutlined,
   BankOutlined,
   CloudServerOutlined,
+  InboxOutlined,
   ClusterOutlined,
   DashboardOutlined,
   HistoryOutlined,
@@ -81,6 +82,9 @@ const NAV_GROUPS: NavGroup[] = [
       { key: 'audit', path: `${APP_HOME}/audit`, label: '操作日志', icon: <HistoryOutlined /> },
       { key: 'integrations', path: `${APP_HOME}/integrations`, label: '集成', icon: <KeyOutlined /> },
       { key: 'comfy-nodes', path: `${APP_HOME}/comfy-nodes`, label: 'ComfyUI 节点', icon: <CloudServerOutlined /> },
+      // 机器还在不在（上一项）与它送来了什么（这一项）是两个问题，
+      // 也是两次不同的查询，所以是两项菜单而不是一页里的两段。
+      { key: 'comfy-pushes', path: `${APP_HOME}/comfy-pushes`, label: 'ComfyUI 推送', icon: <InboxOutlined /> },
     ],
   },
   {

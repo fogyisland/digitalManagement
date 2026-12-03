@@ -34,7 +34,7 @@ const ASSET_COLUMNS = `
   a.duration, a.storage_path, a.thumbnail_path, a.status, a.deleted_at,
   a.uploaded_by, a.owner_user_id, a.library_kind, a.expires_at, a.storage_backend,
   a.source, a.source_tool, a.prompt, a.seed, a.model_name,
-  a.job_id, a.metadata_json, a.created_at, a.updated_at,
+  a.job_id, a.node_key, a.metadata_json, a.created_at, a.updated_at,
   -- The workflow itself is a document that can run to tens of kilobytes, so a
   -- listing does not carry it. What a listing needs is the fact that there is
   -- one, and that is a single bit.
@@ -88,6 +88,7 @@ function detectAssetType(mime) {
  *   library_kind    — personal | company
  *   source_tool     — exact source tool
  *   job_id          — exact upstream job id
+ *   node_key        — exact ComfyUI node key, or `unattributed` for rows with none
  *   status          — one of ASSET_STATUSES
  *   include_deleted — when false (default) soft-deleted rows are hidden
  *
@@ -183,6 +184,18 @@ function buildAssetWhere(scope, query) {
   if (query.job_id) {
     where.push('a.job_id = ?');
     params.push(String(query.job_id));
+  }
+
+  // Which ComfyUI node sent the asset. `node_key=unattributed` is not a key —
+  // it asks for the rows that carry none, which is a real question ("what
+  // arrived from a node that did not name itself?").
+  if (query.node_key !== undefined && query.node_key !== null && String(query.node_key) !== '') {
+    if (String(query.node_key) === 'unattributed') {
+      where.push('a.node_key IS NULL');
+    } else {
+      where.push('a.node_key = ?');
+      params.push(String(query.node_key));
+    }
   }
 
   const tagNames = String(query.tag_names || '')

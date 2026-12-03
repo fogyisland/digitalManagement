@@ -26,9 +26,9 @@ import {
   StateBlock,
   resolveDataStatus,
 } from '@/components/ui';
-import type { ComfyNode } from '@/types';
+import type { ComfyNode, ComfyNodePushSummary } from '@/types';
 import { tokens } from '@/theme/tokens';
-import { formatDate, relativeTime } from '@/utils/format';
+import { formatBytes, formatDate, relativeTime } from '@/utils/format';
 
 const { Text } = Typography;
 
@@ -66,7 +66,13 @@ const ROW_STYLE: React.CSSProperties = {
  * without reading anything else: the pill on the right says it, and the
  * heartbeat under the name says why.
  */
-function NodeRow({ node }: { node: ComfyNode }): JSX.Element {
+function NodeRow({
+  node,
+  pushed,
+}: {
+  node: ComfyNode;
+  pushed?: ComfyNodePushSummary;
+}): JSX.Element {
   const online = node.status === 'online';
   return (
     <div style={ROW_STYLE}>
@@ -96,13 +102,24 @@ function NodeRow({ node }: { node: ComfyNode }): JSX.Element {
             {node.node_key}
           </span>
         </Space>
+        {/*
+          连接时间单独一行并给出两件事：多久以前（判断"还在不在"）、
+          确切时刻（判断"什么时候来过"）。只给相对时间，读者没法报障；
+          只给绝对时间，读者得自己算差。
+        */}
         <Text style={{ color: tokens.color.textMuted, fontSize: 12 }}>
           {node.last_seen_at
-            ? `最后开口 ${relativeTime(node.last_seen_at)}（${formatDate(node.last_seen_at)}）`
-            : '从未开口'}
-          {node.version ? ` · 节点包 ${node.version}` : ''}
+            ? `连接时间 ${formatDate(node.last_seen_at)} · ${relativeTime(node.last_seen_at)}`
+            : '尚未连接过'}
+        </Text>
+        <Text style={{ color: tokens.color.textDisabled, fontSize: 12 }}>
+          {node.version ? `节点包 ${node.version}` : '节点包版本未知'}
           {node.comfyui_version ? ` · ComfyUI ${node.comfyui_version}` : ''}
           {node.platform ? ` · ${node.platform}` : ''}
+          {pushed ? ` · 已推送 ${pushed.pushed_count} 条（${formatBytes(pushed.pushed_bytes)}）` : ''}
+          {pushed && pushed.last_pushed_at
+            ? ` · 最近推送 ${relativeTime(pushed.last_pushed_at)}`
+            : ''}
         </Text>
       </div>
 
@@ -115,7 +132,21 @@ function NodeRow({ node }: { node: ComfyNode }): JSX.Element {
 
 export default function ComfyNodes(): JSX.Element {
   const nodesState = useApi<ComfyNode[]>('/comfy-nodes');
+  const summaryState = useApi<ComfyNodePushSummary[]>('/comfy-nodes/pushes');
   const nodes = nodesState.data ?? [];
+  const summary = summaryState.data ?? [];
+
+  /**
+   * 每台节点推了什么，按 node_key 索引。
+   *
+   * 取不到就不显示这一段 —— 推送统计失败不该让「机器还在不在」也看不见：
+   * 那是两个问题，一个查不出来时另一个仍然有答案。但失败要在页面上说明，
+   * 否则「统计查不出来」和「还没有推送」长得一模一样。
+   */
+  const pushedByKey = new Map<string, ComfyNodePushSummary>();
+  for (const row of summary) {
+    if (row.node_key) pushedByKey.set(row.node_key, row);
+  }
 
   /**
    * Exactly one of the four result states is rendered — the error first, so a
@@ -186,8 +217,23 @@ export default function ComfyNodes(): JSX.Element {
 
         {listStatus === 'ready' && (
           <Space direction="vertical" size="small" style={{ width: '100%' }}>
+            {/*
+              推送统计是这一段旁边的第二个问题，它失败时要说出来 —— 否则
+              「每台节点的推送量读不到」看起来和「每台节点都还没推送」一样。
+            */}
+            {summaryState.error && (
+              <Panel>
+                <StateBlock
+                  status="error"
+                  title="推送量读取失败"
+                  error={summaryState.error}
+                  errorFallback="无法读取每台节点的推送量（节点是否在线不受影响）"
+                  onRetry={() => void summaryState.reload()}
+                />
+              </Panel>
+            )}
             {nodes.map((node) => (
-              <NodeRow key={node.id} node={node} />
+              <NodeRow key={node.id} node={node} pushed={pushedByKey.get(node.node_key)} />
             ))}
           </Space>
         )}
