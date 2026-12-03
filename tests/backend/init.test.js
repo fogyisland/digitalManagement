@@ -934,15 +934,21 @@ async function main() {
     // --- 16) a deployment that configures through the environment is set up ---
     // The container in `docker-compose.yml` passes `JWT_SECRET` through the
     // environment and has no `.env` file at all — `.dockerignore` keeps the
-    // file out of the image. The boot recognised that (`hasConfiguration`
-    // reads the environment), but the wizard did not: it only ever looked at
-    // the file. So a running container reported itself as uninitialized — the
-    // front end sent every user to the setup wizard, and the wizard's own
-    // endpoints stayed open on a live instance, where the database step can
-    // repoint the whole thing.
+    // file out of the image. Reading only the file left a running container
+    // reporting itself as uninitialized: the front end sent every user to the
+    // setup wizard, and the wizard's own endpoints stayed open on a live
+    // instance, where the database step can repoint the whole thing.
+    //
+    // The supplied key is **not** enough on its own — a brand-new container has
+    // one and an empty database. It counts together with a platform
+    // administrator, and this suite's instance has one by now (the wizard was
+    // walked above). The marker is removed for the duration, because that is
+    // the container's shape: no file for the wizard to have written one into.
     const { initStatus: statusOf } = require('../../src/server/lib/init');
     const containerSecret = process.env.JWT_SECRET;
+    const containerMarker = process.env.INITIALIZED;
     process.env.JWT_SECRET = 'a-container-deployment-secret';
+    delete process.env.INITIALIZED;
     try {
       const containerStatus = await statusOf({
         envFile: path.join(TESTS_DIR, 'no-such-env-file'),
@@ -951,12 +957,14 @@ async function main() {
       assert.strictEqual(
         containerStatus.initialized,
         true,
-        'an instance whose signing key comes from the environment is configured, ' +
-          'not a fresh installation the wizard should be offering to set up again',
+        'an instance whose signing key comes from the environment, and that has a ' +
+          'platform administrator, is configured — not a fresh installation the ' +
+          'wizard should be offering to set up again',
       );
     } finally {
       if (containerSecret === undefined) delete process.env.JWT_SECRET;
       else process.env.JWT_SECRET = containerSecret;
+      if (containerMarker !== undefined) process.env.INITIALIZED = containerMarker;
     }
 
     console.log('init wizard OK');

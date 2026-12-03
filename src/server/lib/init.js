@@ -186,22 +186,67 @@ function effectiveSecret(envFile) {
 }
 
 /**
+ * Was the signing key **supplied from outside** rather than written by the
+ * wizard?
+ *
+ * ## Why the distinction is the whole point
+ *
+ * A deployment that hands its configuration to the process — a container, a
+ * service manager, `docker-compose.yml` — has no `.env` file and never ran the
+ * wizard. Its key is in `process.env` at boot.
+ *
+ * Such an instance is **not a fresh installation**, and its setup door must be
+ * closed. Leaving it open is not a cosmetic problem: `POST /api/init/database`
+ * takes a host, a user and a schema from the request body and repoints the
+ * whole application. On a live container that means anyone who can reach the
+ * port can move the instance onto another database — including one they
+ * control.
+ *
+ * The wizard's own key never counts here. It writes `JWT_SECRET` into the
+ * file and then applies that file to the process (`applyEnvToProcess`), so
+ * mid-wizard the process holds a key that the *file* also names. If that
+ * counted, the instance would answer "set up" on the administrator step and
+ * close the wizard before its last step could run — the exact knot that used
+ * to make `/init/seed` answer 404.
+ *
+ * So the test is not "is there a key in the process" but "does the process
+ * hold a key the file does not":
+ *
+ *   - container             → env only          → supplied, wizard closed
+ *   - wizard, mid-run       → env **and** file  → written by the wizard
+ *   - plain `npm start`     → file only         → written by the wizard
+ *
+ * @param {string} envFile
+ * @returns {boolean}
+ */
+function secretSuppliedExternally(envFile) {
+  const fromProcess = String(process.env.JWT_SECRET || '').trim();
+  if (fromProcess.length === 0 || PLACEHOLDER_SECRETS.includes(fromProcess)) return false;
+  const env = readEnvFile(envFile);
+  const fromFile = typeof env.JWT_SECRET === 'string' ? env.JWT_SECRET.trim() : '';
+  return fromFile !== fromProcess;
+}
+
+/**
  * Is this installation set up?
  *
- * Only the marker the wizard writes counts. "A signing key exists" and "an
- * administrator exists" are both true *during* setup, so using them as the
- * answer closed the door on the operator's own third step.
+ * The same three answers `initStatus` gives, without the step state: the
+ * wizard's marker, a key supplied from outside (a container or a service
+ * manager), or a file with a key **and** a platform administrator behind it.
  *
- * An installation created by an older release has no marker, so this returns
- * false for it and the wizard opens once more: its steps are idempotent, and
- * finishing it writes the marker. That is the safe direction — reopening a
- * setup the operator can finish beats closing a setup somebody still needs.
+ * `isInitialized` used to read the marker only. That left a containerised
+ * deployment — `docker-compose.yml` passes `JWT_SECRET` through the
+ * environment and ships no `.env` — reporting itself as a fresh installation
+ * forever, with `POST /api/init/database` open to anyone who could reach the
+ * port. See `secretSuppliedExternally` for why a key alone is still not the
+ * answer.
  *
  * @param {{envFile: string, db?: object}} input
  * @returns {Promise<boolean>}
  */
-async function isInitialized({ envFile }) {
-  return initializedMarker(envFile);
+async function isInitialized({ envFile, db }) {
+  const status = await initStatus({ envFile, db });
+  return status.initialized;
 }
 
 /**
@@ -327,17 +372,42 @@ async function initStatus({ envFile, db }) {
   }
 
   return {
-    // **Only the marker finishes setup.** A signing key and an administrator
-    // are created *by* the wizard's earlier steps; treating either as "done"
-    // closed the door on the operator's own third step — the administrator was
-    // created, the status flipped to initialized, and the seed step answered
-    // 404 before it could write the configuration. The marker is written by
-    // that last step, so "finished" means the wizard said so.
+    // **Two answers finish an instance**, and nothing else:
     //
-    // `steps` stays as it is: it is how the wizard resumes in the middle, and
-    // a tenant is deliberately not part of it (the platform administrator
-    // needs none, and the first tenant is created afterwards).
-    initialized: initializedMarker(envFile),
+    //   1. the wizard wrote the `INITIALIZED` marker — the explicit lock;
+    //   2. the signing key was **supplied from outside**, and a platform
+    //      administrator exists.
+    //
+    // ## Why (2) asks for the administrator too
+    //
+    // A container deployment (`docker-compose.yml`) passes `JWT_SECRET` through
+    // the environment and ships no `.env`, so the wizard never runs on it. On
+    // the marker alone such an instance reported itself as a fresh
+    // installation forever, and `POST /api/init/database` takes the host, user
+    // and schema from the request body — anyone who could reach the port could
+    // move the instance onto a database they controlled.
+    //
+    // But "a supplied key" alone cannot mean "set up" either: a brand-new
+    // container has a supplied key and an **empty** database. Closing the
+    // wizard there would leave the operator with a running instance and no way
+    // to make the first account. So the door stays open until an administrator
+    // exists, and closes the moment one does.
+    //
+    // ## Why a key in the file is not this case
+    //
+    // The wizard writes `JWT_SECRET` to the file and then applies that file to
+    // the process, so mid-wizard the process holds a key the file **also**
+    // names. `secretSuppliedExternally` asks for a key the file does not name;
+    // that is what keeps the wizard's own seed step from closing the door on
+    // itself, which is the bug that once made `/init/seed` answer 404.
+    //
+    // An installation from a release that predates the marker therefore opens
+    // the wizard once more. Its steps are idempotent, and finishing it writes
+    // the marker. That is the safe direction — reopening a setup the operator
+    // can finish beats closing a setup somebody still needs.
+    initialized:
+      initializedMarker(envFile) ||
+      (secretSuppliedExternally(envFile) && hasPlatformAdmin),
     steps: {
       database: hasDatabase,
       admin: hasPlatformAdmin,
@@ -417,6 +487,7 @@ module.exports = {
   readEnvFile,
   renderEnv,
   effectiveSecret,
+  secretSuppliedExternally,
   initializedMarker,
   hasConfiguration,
   writeEnvFile,
