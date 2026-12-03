@@ -235,6 +235,100 @@ def _comfyui_version() -> str:
     return ""
 
 
+def _generation_details(
+    *,
+    negative_prompt: str = "",
+    steps: int = -1,
+    cfg: float = -1.0,
+    sampler_name: str = "",
+    scheduler: str = "",
+    width: int = -1,
+    height: int = -1,
+) -> dict:
+    """The generation parameters worth keeping, as a plain dict.
+
+    Only what the node was actually given: a parameter left at its sentinel
+    (`-1`, empty string) is **absent**, not stored as `-1`. Storing the
+    sentinel would make "the operator did not say" indistinguishable from "the
+    operator said minus one", and every filter built on top of it would be
+    wrong in the same silent way.
+
+    Returns:
+        A dict, empty when nothing was given.
+    """
+    details = {}
+    text_fields = (
+        ("negative_prompt", negative_prompt),
+        ("sampler_name", sampler_name),
+        ("scheduler", scheduler),
+    )
+    for name, value in text_fields:
+        text = str(value or "").strip()
+        if text:
+            details[name] = text
+    number_fields = (
+        ("steps", steps, int),
+        ("width", width, int),
+        ("height", height, int),
+    )
+    for name, value, cast in number_fields:
+        if value is None:
+            continue
+        try:
+            number = cast(value)
+        except (TypeError, ValueError):
+            continue
+        if number >= 0:
+            details[name] = number
+    if cfg is not None:
+        try:
+            numeric = float(cfg)
+        except (TypeError, ValueError):
+            numeric = -1.0
+        if numeric >= 0:
+            details["cfg"] = numeric
+    return details
+
+
+def _merge_metadata(existing, details: dict) -> str:
+    """Fold the generation parameters into whatever metadata was given.
+
+    The metadata field is **text**, and the platform stores it as it arrives.
+    So this parses it only to merge — and if it is not an object, the original
+    text is kept and the details ride alongside it under their own key, rather
+    than being thrown away or overwriting what the caller sent.
+
+    Args:
+        existing: the metadata string the node was given (may be empty).
+        details: the parameters to fold in.
+
+    Returns:
+        A JSON string.
+    """
+    import json as _json
+
+    merged = {}
+    raw = str(existing or "").strip()
+    preserved = None
+    if raw:
+        try:
+            parsed = _json.loads(raw)
+        except _json.JSONDecodeError:
+            # Not JSON: keep the text, under a key that says what it is. A
+            # caller who pasted prose should not lose it to a merge.
+            preserved = raw
+        else:
+            if isinstance(parsed, dict):
+                merged.update(parsed)
+            else:
+                preserved = parsed
+    if details:
+        merged.update(details)
+    if preserved is not None:
+        merged["raw"] = preserved
+    return _json.dumps(merged, ensure_ascii=False, sort_keys=True)
+
+
 def _storage_note(storage) -> str:
     """One line saying where this node's files will land.
 
@@ -415,6 +509,19 @@ class DAMPush:
                 "tags": ("STRING", {"default": ""}),
                 "prompt": ("STRING", {"default": "", "multiline": True}),
                 "seed": ("INT", {"default": -1, "min": -1}),
+                # 生成这张图的模型与参数。平台把它们存进资产行，按模型筛选、
+                # 复现一张图都要靠它；空着就不写，不会存进空字符串。
+                "model_name": ("STRING", {"default": ""}),
+                "description": ("STRING", {"default": ""}),
+                "negative_prompt": ("STRING", {"default": "", "multiline": True}),
+                "steps": ("INT", {"default": -1, "min": -1}),
+                "cfg": ("FLOAT", {"default": -1.0, "min": -1.0}),
+                "sampler_name": ("STRING", {"default": ""}),
+                "scheduler": ("STRING", {"default": ""}),
+                "width": ("INT", {"default": -1, "min": -1}),
+                "height": ("INT", {"default": -1, "min": -1}),
+                # 额外元数据：任意 JSON 字符串，原样保存。
+                "metadata_json": ("STRING", {"default": "", "multiline": True}),
             },
         }
 
@@ -429,6 +536,16 @@ class DAMPush:
         tags: str = "",
         prompt: str = "",
         seed: int = -1,
+        model_name: str = "",
+        description: str = "",
+        negative_prompt: str = "",
+        steps: int = -1,
+        cfg: float = -1.0,
+        sampler_name: str = "",
+        scheduler: str = "",
+        width: int = -1,
+        height: int = -1,
+        metadata_json: str = "",
     ):
         """Render the tensor to a PNG and push it, with the workflow.
 
@@ -474,6 +591,33 @@ class DAMPush:
             fields["seed"] = str(int(seed))
         if workflow:
             fields["workflow_json"] = workflow
+        if model_name:
+            fields["model_name"] = str(model_name)
+        if description:
+            fields["description"] = str(description)
+        if metadata_json and str(metadata_json).strip():
+            # Passed through as text, not parsed: the platform keeps whatever
+            # string arrived. Parsing it here would let a stray character
+            # silently turn the whole payload into nothing.
+            fields["metadata"] = str(metadata_json)
+
+        details = _generation_details(
+            negative_prompt=negative_prompt,
+            steps=steps,
+            cfg=cfg,
+            sampler_name=sampler_name,
+            scheduler=scheduler,
+            width=width,
+            height=height,
+        )
+        if details:
+            fields["metadata"] = _merge_metadata(fields.get("metadata"), details)
+
+        # Which machine sent this. The platform only accepts a key it has
+        # already registered for this tenant, so a wrong one lands as
+        # unattributed rather than under somebody else's machine.
+        if state.node_key:
+            fields["node_key"] = state.node_key
 
         content = tensor_to_bytes(image)
 

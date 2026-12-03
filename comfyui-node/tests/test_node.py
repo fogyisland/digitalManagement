@@ -261,6 +261,150 @@ class MissingInputTest(unittest.TestCase):
         self.assertIn("JSON", status)
 
 
+class PushAttributionTest(unittest.TestCase):
+    """推送时把「谁送的」和「怎么生成的」一起送上去。
+
+    ## 为什么这两件事要测
+
+    平台侧给资产加了 `node_key`（哪台机器送的）和一批生成参数（模型、步骤、
+    采样器……）。但**节点包不发这两样**，平台就只能永远显示「未标注」，参数
+    永远是空的——功能写好了，桥没接上。
+
+    这里用一台真的 HTTP 服务器接住节点发出的请求，断言那些字段**确实在
+    请求体里**。测的是线上会发什么，不是 `fields` 字典长什么样。
+    """
+
+    def setUp(self):
+        import tempfile
+
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.state = os.path.join(self.directory.name, "state.json")
+        os.environ["DAM_STATE"] = self.state
+        for key in ("DAM_API_URL", "DAM_API_KEY", "DAM_CONFIG"):
+            os.environ.pop(key, None)
+
+        # A node that has already been through 「DAM 接入」: it remembers its
+        # identity and where the platform is.
+        with open(self.state, "w", encoding="utf-8") as handle:
+            json.dump(
+                {
+                    "platform_url": "http://127.0.0.1:1",
+                    "token": "dam_test_key",
+                    "node_key": "ws-remembered",
+                },
+                handle,
+            )
+
+    def _capture(self, **kwargs):
+        """Run one push against a capture server, return the form fields sent."""
+        import threading
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+
+        captured = {}
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self):  # noqa: N802 - the base class names it
+                length = int(self.headers.get("Content-Length") or 0)
+                captured["body"] = self.rfile.read(length)
+                captured["path"] = self.path
+                payload = json.dumps({"items": [{"id": "asset-1", "title": "x"}]}).encode()
+                self.send_response(201)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+
+            def log_message(self, *_args):
+                pass
+
+        server = HTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            from dam_node.node import DAMPush
+
+            url = f"http://127.0.0.1:{server.server_address[1]}"
+            asset_id, status = DAMPush().push(
+                make_gradient(2, 2), platform_url=url, token="dam_test_key", **kwargs
+            )
+        finally:
+            server.shutdown()
+            server.server_close()
+
+        self.assertEqual(asset_id, "asset-1", status)
+        return captured["body"]
+
+    @staticmethod
+    def _field(body: bytes, name: str) -> str:
+        """The value of one form field in a multipart body."""
+        marker = f'name="{name}"'.encode()
+        start = body.index(marker) + len(marker)
+        # Skip the blank line that ends the part's headers.
+        start = body.index(b"\r\n\r\n", start) + 4
+        end = body.index(b"\r\n--", start)
+        return body[start:end].decode("utf-8")
+
+    def test_the_remembered_node_key_travels_with_the_push(self):
+        """没有 node_key，平台只能把每条内容都标成「未标注」。"""
+        body = self._capture(job_id="job-1", title="海报")
+        self.assertIn(b'name="node_key"', body, "the push must name its machine")
+        self.assertEqual(self._field(body, "node_key"), "ws-remembered")
+
+    def test_the_generation_parameters_travel_with_the_push(self):
+        """模型、采样器、步骤这些是「怎么生成的」，平台要用来筛选和复现。"""
+        body = self._capture(
+            job_id="job-2",
+            model_name="sd_xl_base_1.0.safetensors",
+            steps=28,
+            cfg=7.5,
+            sampler_name="euler",
+            scheduler="karras",
+            width=1024,
+            height=1024,
+            negative_prompt="blurry, low quality",
+            prompt="a lighthouse at dusk",
+        )
+        self.assertEqual(self._field(body, "model_name"), "sd_xl_base_1.0.safetensors")
+        self.assertEqual(self._field(body, "prompt"), "a lighthouse at dusk")
+
+        metadata = json.loads(self._field(body, "metadata"))
+        self.assertEqual(metadata["steps"], 28)
+        self.assertEqual(metadata["cfg"], 7.5)
+        self.assertEqual(metadata["sampler_name"], "euler")
+        self.assertEqual(metadata["scheduler"], "karras")
+        self.assertEqual(metadata["width"], 1024)
+        self.assertEqual(metadata["height"], 1024)
+        self.assertEqual(metadata["negative_prompt"], "blurry, low quality")
+
+    def test_an_unset_parameter_is_absent_rather_than_minus_one(self):
+        """`-1` 是「没填」，不是「填了负一」。
+
+        把哨兵值存进去，「操作员没说」和「操作员说 -1」就分不开了，
+        所有建在上面的筛选都会以同样的方式悄悄错。
+        """
+        body = self._capture(job_id="job-3")
+        self.assertNotIn(b'name="metadata"', body, "nothing was given, so nothing is sent")
+
+    def test_given_metadata_is_merged_not_replaced(self):
+        """调用方自己给的元数据不能被生成参数挤掉。"""
+        body = self._capture(
+            job_id="job-4",
+            metadata_json=json.dumps({"lora": "detail-tweak"}),
+            steps=20,
+        )
+        metadata = json.loads(self._field(body, "metadata"))
+        self.assertEqual(metadata["lora"], "detail-tweak", "the caller's own key survives")
+        self.assertEqual(metadata["steps"], 20)
+
+    def test_metadata_that_is_not_json_is_kept_under_its_own_key(self):
+        """粘错了东西也不该被丢掉——原样留在 `raw` 里。"""
+        body = self._capture(job_id="job-5", metadata_json="just some prose", steps=12)
+        metadata = json.loads(self._field(body, "metadata"))
+        self.assertEqual(metadata["raw"], "just some prose")
+        self.assertEqual(metadata["steps"], 12)
+
+
 class StorageNoteTest(unittest.TestCase):
     """The node says where its files will land.
 

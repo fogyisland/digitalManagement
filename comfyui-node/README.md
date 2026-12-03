@@ -102,6 +102,26 @@ export DAM_API_KEY=dam_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
 | `tags` | 逗号分隔的标签名，例如 `人物,封面` |
 | `prompt` | 提示词，可选 |
 | `seed` | 种子，可选；`-1` 表示不上报 |
+| `model_name` | 生成这张图的模型名，例如 `sd_xl_base_1.0.safetensors` |
+| `description` | 资产描述 |
+| `negative_prompt` | 反向提示词 |
+| `steps` | 采样步数；`-1` 表示不上报 |
+| `cfg` | CFG 强度；`-1` 表示不上报 |
+| `sampler_name` | 采样器名，例如 `euler` |
+| `scheduler` | 调度器名，例如 `karras` |
+| `width` / `height` | 生成尺寸；`-1` 表示不上报 |
+| `metadata_json` | 任意 JSON 文本，原样带上；不是 JSON 时保留在 `raw` 键下 |
+
+> **`-1` 是「没填」，不是「填了负一」。** 留空的参数不会出现在请求里，
+> 所以平台侧「操作员没说」和「操作员说了 -1」是两个状态，不会被混成一个。
+> 生成参数（`steps` / `cfg` / `sampler_name` …）会与 `metadata_json`
+> **合并**，调用方自己给的键不会被挤掉。
+
+### 这台机器是谁
+
+推送时会带上「DAM 接入」写进状态文件的 `node_key`。平台只接受**已为本租户
+登记**的 key：冒用别人的机器名会被丢弃、存成「未标注」，不会挂到别人的机器下。
+老版本节点包不发这个字段，推送依然有效，只是内容会归在「未标注节点」里。
 
 「DAM 推送」输出两个字符串：`asset_id`（失败时为空）与一句状态文案（成功/失败原因）。
 
@@ -163,7 +183,7 @@ X-API-Key: {token}
 Content-Type: multipart/form-data
 ```
 
-字段名是 `files`（PNG），附带 `title` / `tag_names` / `prompt` / `seed` / `source_tool` / `workflow_json`。DAM 侧复用内部上传的全部逻辑：去重、缩略图、清单、Webhook 推送，所以节点不需要关心这些。
+字段名是 `files`（PNG），附带 `title` / `tag_names` / `prompt` / `seed` / `source_tool` / `workflow_json` / `node_key` / `metadata`。DAM 侧复用内部上传的全部逻辑：去重、缩略图、清单、Webhook 推送，所以节点不需要关心这些。
 
 ### 关于工作流 JSON
 
