@@ -198,6 +198,11 @@ ExecStart=/usr/bin/node src/server/server.js
 Restart=always
 RestartSec=5
 
+# 等优雅退出跑完再升级成 SIGKILL。默认是 90 秒，这里给 30 秒够用：
+# 关库连接和落盘都在这个时间里，超过就说明真的卡死了。
+KillSignal=SIGTERM
+TimeoutStopSec=30
+
 # 上传会整块缓存在内存里，这个限制与 UPLOAD_MAX_FILE_SIZE_MB 配套
 MemoryMax=4G
 
@@ -212,6 +217,25 @@ sudo systemctl status dam
 ```
 
 `WorkingDirectory` 必须是 `/srv/dam` —— 应用把 `dist/` 和 `storage/` 都按**仓库根目录**解析（`src/server` 上两级），工作目录不对就找不到前端。
+
+（`.env` 不受这一点影响：它按 `server.js` 自身的位置定位，与工作目录无关。）
+
+#### 关于 `.env`
+
+服务**不需要** `EnvironmentFile`：`server.js` 启动时自己读仓库根目录下的 `.env`（`ENV_FILE` 可覆盖）。所以 `.env` 放在 `/srv/dam/.env` 即可，权限建议 `chmod 600`：
+
+```bash
+sudo chown dam:dam /srv/dam/.env
+sudo chmod 600 /srv/dam/.env
+```
+
+只有一种情况要加 `EnvironmentFile`：你想让**变量定义在别处**（比如密码由配置管理下发），而 `.env` 里不写。两者同时存在时，进程环境优先——`dotenv` 不覆盖已存在的变量。
+
+#### 关于停止
+
+`systemctl stop` 发 `SIGTERM`，应用会先关监听、再关 MySQL 连接池、把在途请求做完，然后退出（`TimeoutStopSec` 是这段的兜底）。`systemctl restart` 同理。
+
+**不要**用 `kill -9` 停服务：那会跳过收尾，连接池留一堆半开连接给 MySQL，下次启动还可能撞上未清理的上传会话。真要强制，先 `systemctl stop` 等它自己退出。
 
 ---
 
