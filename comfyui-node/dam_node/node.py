@@ -10,178 +10,40 @@ The second node takes its address and its token from the first one, so the
 workflow carries the connection itself: move the DAM to another address, or
 give it another key, and the change happens in one place.
 
-The one piece of real logic is the tensor conversion: ComfyUI hands a node a
-`[B, H, W, C]` float tensor in the 0..1 range, and the DAM wants a PNG. There
-is no Pillow here — the package must install into a ComfyUI environment
-without dragging a wheel behind it — so the encoder is written out. A PNG is
-a signature, three chunks and a CRC, which is a page of code.
+## What lives where
+
+This module owns the **node interface** — what ComfyUI shows the user, what a
+workflow can connect, and the order of the steps one run takes. The pieces
+with logic of their own live next door:
+
+    png.py       the tensor → PNG encoder (the one piece of real arithmetic)
+    payload.py   the form fields one push sends, and the "unset is not -1" rule
+    client.py    the HTTP calls
+    state.py     what the node remembers between runs
+    config.py    where the address and the key come from
+
+Keeping them apart is not tidiness for its own sake: the encoder and the field
+rules are the two things most worth reading and testing on their own, and a
+reader should not have to wade through node declarations to find them.
 """
 
 import json
 import platform as host_platform
 import socket
-import struct
 import uuid
-import zlib
 
 from .client import DamError
 from .config import load_config, resolve_endpoint
+from .payload import generation_details, merge_metadata, push_fields
+from .png import (  # noqa: F401 - re-exported: callers import these from here
+    PNG_SIGNATURE,
+    encode_png,
+    tensor_to_bytes,
+)
 from .state import load_state, new_node_key, save_state
-
-#: PNG's magic number — the first eight bytes of every file.
-PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 
 #: The version of this node package.
 PACKAGE_VERSION = "2.0.0"
-
-
-def _paeth(left: int, above: int, upper_left: int) -> int:
-    """The Paeth predictor from the PNG specification (filter type 4)."""
-    estimate = left + above - upper_left
-    distance_left = abs(estimate - left)
-    distance_above = abs(estimate - above)
-    distance_upper_left = abs(estimate - upper_left)
-    if distance_left <= distance_above and distance_left <= distance_upper_left:
-        return left
-    if distance_above <= distance_upper_left:
-        return above
-    return upper_left
-
-
-def _filter_rows(rgba_rows: bytes, width: int, height: int) -> bytes:
-    """Apply the Paeth filter to every row, as the PNG spec lays it out.
-
-    Each row is prefixed with its filter type byte; the filtered bytes are
-    the difference from the prediction, modulo 256. The filter is applied to
-    the byte stream of the row — including the alpha channel — exactly as the
-    specification describes.
-    """
-    stride = width * 4
-    out = bytearray()
-    previous = bytes(stride)
-    for row_index in range(height):
-        row = rgba_rows[row_index * stride : (row_index + 1) * stride]
-        out.append(4)  # Paeth
-        filtered = bytearray(stride)
-        for i in range(stride):
-            left = row[i - 4] if i >= 4 else 0
-            above = previous[i]
-            upper_left = previous[i - 4] if i >= 4 else 0
-            filtered[i] = (row[i] - _paeth(left, above, upper_left)) & 0xFF
-        out.extend(filtered)
-        previous = row
-    return bytes(out)
-
-
-def _chunk(chunk_type: bytes, payload: bytes) -> bytes:
-    """One PNG chunk: length, type, payload, CRC over type+payload."""
-    crc = zlib.crc32(chunk_type + payload) & 0xFFFFFFFF
-    return struct.pack(">I", len(payload)) + chunk_type + payload + struct.pack(">I", crc)
-
-
-def encode_png(rgba_rows: bytes, width: int, height: int) -> bytes:
-    """Encode raw RGBA rows as a PNG. zlib + struct only, no Pillow.
-
-    Args:
-        rgba_rows: `height * width * 4` bytes, row-major, 8 bits per channel.
-        width: pixels per row.
-        height: rows.
-
-    Returns:
-        The PNG file as bytes.
-    """
-    if width <= 0 or height <= 0:
-        raise ValueError("width and height must be positive")
-    if len(rgba_rows) != width * height * 4:
-        raise ValueError(
-            f"expected {width * height * 4} bytes of RGBA data, got {len(rgba_rows)}"
-        )
-
-    header = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)
-    compressed = zlib.compress(_filter_rows(rgba_rows, width, height), 6)
-    return b"".join(
-        [
-            PNG_SIGNATURE,
-            _chunk(b"IHDR", header),
-            _chunk(b"IDAT", compressed),
-            _chunk(b"IEND", b""),
-        ]
-    )
-
-
-def _normalise_channel(shape):
-    """The number of colour channels in a tensor's last axis.
-
-    ComfyUI's `IMAGE` is `[B, H, W, C]` with C in 1, 3 or 4. A shape without
-    the batch axis (`[H, W, C]`) is accepted too, because a mask or a preview
-    sometimes reaches a node that way.
-    """
-    if len(shape) == 4:
-        return shape[3], len(shape)
-    if len(shape) == 3:
-        return shape[2], 3
-    if len(shape) == 2:
-        return 1, 2
-    raise ValueError(f"unsupported tensor shape: {shape!r}")
-
-
-def tensor_to_bytes(image) -> bytes:
-    """Convert a ComfyUI `IMAGE` tensor into PNG bytes.
-
-    The tensor is a float array in the 0..1 range. A batch publishes its first
-    frame — a node produces one asset, and picking a frame silently would be
-    worse than saying so.
-
-    Args:
-        image: anything with `.shape` and `.tolist()` — a torch tensor or a
-            test double.
-
-    Returns:
-        PNG bytes.
-    """
-    shape = tuple(image.shape)
-    channels, axis_count = _normalise_channel(shape)
-
-    data = image.tolist()
-    # Drop the leading axes above `[H, W, ...]`. A 4-D tensor is `[B, H, W, C]`
-    # and a 3-D one is `[H, W, C]`, so the number of axes to drop follows
-    # from the shape the caller gave us — no guessing from the data.
-    for _ in range(max(0, len(shape) - 3)):
-        data = data[0]
-
-    height = len(data)
-    width = len(data[0]) if height else 0
-    if not height or not width:
-        raise ValueError("the tensor has no pixels")
-
-    rows = bytearray()
-    for y in range(height):
-        for x in range(width):
-            pixel = data[y][x]
-            if not isinstance(pixel, (list, tuple)):
-                pixel = [pixel]
-            rgba = _to_rgba(pixel, channels)
-            rows.extend(rgba)
-
-    return encode_png(bytes(rows), width, height)
-
-
-def _to_rgba(pixel, channels: int) -> bytes:
-    """Clamp one float pixel to 8-bit RGBA."""
-    values = [max(0.0, min(1.0, float(component))) for component in pixel]
-    if channels == 1 or len(values) == 1:
-        grey = values[0]
-        return bytes([_to_byte(grey)] * 3 + [255])
-    if len(values) == 2:  # grey + alpha
-        grey = values[0]
-        return bytes([_to_byte(grey)] * 3 + [_to_byte(values[1])])
-    red, green, blue = values[0], values[1], values[2]
-    alpha = values[3] if len(values) > 3 else 1.0
-    return bytes([_to_byte(red), _to_byte(green), _to_byte(blue), _to_byte(alpha)])
-
-
-def _to_byte(component: float) -> int:
-    return int(round(max(0.0, min(1.0, component)) * 255))
 
 
 def _slug(text: str, fallback: str = "image") -> str:
@@ -233,100 +95,6 @@ def _comfyui_version() -> str:
     except Exception:
         return ""
     return ""
-
-
-def _generation_details(
-    *,
-    negative_prompt: str = "",
-    steps: int = -1,
-    cfg: float = -1.0,
-    sampler_name: str = "",
-    scheduler: str = "",
-    width: int = -1,
-    height: int = -1,
-) -> dict:
-    """The generation parameters worth keeping, as a plain dict.
-
-    Only what the node was actually given: a parameter left at its sentinel
-    (`-1`, empty string) is **absent**, not stored as `-1`. Storing the
-    sentinel would make "the operator did not say" indistinguishable from "the
-    operator said minus one", and every filter built on top of it would be
-    wrong in the same silent way.
-
-    Returns:
-        A dict, empty when nothing was given.
-    """
-    details = {}
-    text_fields = (
-        ("negative_prompt", negative_prompt),
-        ("sampler_name", sampler_name),
-        ("scheduler", scheduler),
-    )
-    for name, value in text_fields:
-        text = str(value or "").strip()
-        if text:
-            details[name] = text
-    number_fields = (
-        ("steps", steps, int),
-        ("width", width, int),
-        ("height", height, int),
-    )
-    for name, value, cast in number_fields:
-        if value is None:
-            continue
-        try:
-            number = cast(value)
-        except (TypeError, ValueError):
-            continue
-        if number >= 0:
-            details[name] = number
-    if cfg is not None:
-        try:
-            numeric = float(cfg)
-        except (TypeError, ValueError):
-            numeric = -1.0
-        if numeric >= 0:
-            details["cfg"] = numeric
-    return details
-
-
-def _merge_metadata(existing, details: dict) -> str:
-    """Fold the generation parameters into whatever metadata was given.
-
-    The metadata field is **text**, and the platform stores it as it arrives.
-    So this parses it only to merge — and if it is not an object, the original
-    text is kept and the details ride alongside it under their own key, rather
-    than being thrown away or overwriting what the caller sent.
-
-    Args:
-        existing: the metadata string the node was given (may be empty).
-        details: the parameters to fold in.
-
-    Returns:
-        A JSON string.
-    """
-    import json as _json
-
-    merged = {}
-    raw = str(existing or "").strip()
-    preserved = None
-    if raw:
-        try:
-            parsed = _json.loads(raw)
-        except _json.JSONDecodeError:
-            # Not JSON: keep the text, under a key that says what it is. A
-            # caller who pasted prose should not lose it to a merge.
-            preserved = raw
-        else:
-            if isinstance(parsed, dict):
-                merged.update(parsed)
-            else:
-                preserved = parsed
-    if details:
-        merged.update(details)
-    if preserved is not None:
-        merged["raw"] = preserved
-    return _json.dumps(merged, ensure_ascii=False, sort_keys=True)
 
 
 def _storage_note(storage) -> str:
@@ -580,44 +348,30 @@ class DAMPush:
         # are two records rather than one overwritten record.
         resolved_job = str(job_id or "").strip() or f"comfyui-{uuid.uuid4().hex[:12]}"
 
-        fields = {"source_tool": "comfyui", "job_id": resolved_job}
-        if title:
-            fields["title"] = str(title)
-        if tags:
-            fields["tag_names"] = str(tags)
-        if prompt:
-            fields["prompt"] = str(prompt)
-        if seed is not None and int(seed) >= 0:
-            fields["seed"] = str(int(seed))
-        if workflow:
-            fields["workflow_json"] = workflow
-        if model_name:
-            fields["model_name"] = str(model_name)
-        if description:
-            fields["description"] = str(description)
-        if metadata_json and str(metadata_json).strip():
-            # Passed through as text, not parsed: the platform keeps whatever
-            # string arrived. Parsing it here would let a stray character
-            # silently turn the whole payload into nothing.
-            fields["metadata"] = str(metadata_json)
-
-        details = _generation_details(
-            negative_prompt=negative_prompt,
-            steps=steps,
-            cfg=cfg,
-            sampler_name=sampler_name,
-            scheduler=scheduler,
-            width=width,
-            height=height,
+        fields = push_fields(
+            job_id=resolved_job,
+            title=title,
+            tags=tags,
+            prompt=prompt,
+            seed=seed,
+            workflow=workflow,
+            model_name=model_name,
+            description=description,
+            metadata_json=metadata_json,
+            details=generation_details(
+                negative_prompt=negative_prompt,
+                steps=steps,
+                cfg=cfg,
+                sampler_name=sampler_name,
+                scheduler=scheduler,
+                width=width,
+                height=height,
+            ),
+            # Which machine sent this. The platform only accepts a key it has
+            # already registered for this tenant, so a wrong one lands as
+            # unattributed rather than under somebody else's machine.
+            node_key=state.node_key,
         )
-        if details:
-            fields["metadata"] = _merge_metadata(fields.get("metadata"), details)
-
-        # Which machine sent this. The platform only accepts a key it has
-        # already registered for this tenant, so a wrong one lands as
-        # unattributed rather than under somebody else's machine.
-        if state.node_key:
-            fields["node_key"] = state.node_key
 
         content = tensor_to_bytes(image)
 
@@ -652,8 +406,12 @@ NODE_DISPLAY_NAME_MAPPINGS = {
 }
 
 __all__ = [
+    "PNG_SIGNATURE",
     "encode_png",
     "tensor_to_bytes",
+    "generation_details",
+    "merge_metadata",
+    "push_fields",
     "DAMNodeAccess",
     "DAMPush",
     "NODE_CLASS_MAPPINGS",

@@ -195,9 +195,28 @@ Content-Type: multipart/form-data
 
 ## 开发
 
+### 代码在哪
+
+| 文件 | 负责 |
+|---|---|
+| `dam_node/node.py` | 节点本身：ComfyUI 看到的输入输出，以及一次推送的步骤顺序 |
+| `dam_node/payload.py` | 一次推送要带的字段，以及「`-1` 不是负一」这条规则 |
+| `dam_node/png.py` | 张量 → PNG 的编码器（包里唯一的真算术，没有 Pillow） |
+| `dam_node/client.py` | HTTP 调用 |
+| `dam_node/state.py` | 节点在两次运行之间记住什么 |
+| `dam_node/config.py` | 地址与密钥从哪来（工作流 / 记住的 / 环境变量 / 配置文件） |
+
+`node.py` 只留节点声明和步骤顺序；编码器和字段规则各自独立，因为它们最值得
+单独读、单独测——读者不该为了找一个 CRC 表而穿过一堆节点声明。
+
+### 跑测试
+
 ```bash
 cd comfyui-node
-python -m unittest discover tests
+python -m unittest discover -s tests -t .
 ```
+
+`-t .` 是必需的：没有它，`unittest` 不知道包根在哪，会报
+`Start directory is not importable`。
 
 测试不依赖 ComfyUI 也不依赖 torch：`IMAGE` 张量用一个带 `.shape` 与 `.tolist()` 的替身，HTTP 用一个进程内的真实服务器，断言的是**实际发出的请求**（路径、头、multipart 字段名、字节内容）。
