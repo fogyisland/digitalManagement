@@ -188,6 +188,10 @@ export const OTHERLY_GATED_WRITE_ROUTES = [
   { method: 'POST', path: '/auth/refresh', gate: '公开（凭据）' },
   { method: 'POST', path: '/auth/logout', gate: 'authRequired' },
   { method: 'POST', path: '/auth/change-password', gate: 'authRequired' },
+  // Editing one's own account is the account's own business, like the
+  // password above — and there is no id in the path, so it cannot reach
+  // another person's row.
+  { method: 'PUT', path: '/auth/profile', gate: 'authRequired' },
 
   // Tenant self-registration is public; the decision belongs to the platform.
   { method: 'POST', path: '/auth/tenant-register', gate: '公开（申请）' },

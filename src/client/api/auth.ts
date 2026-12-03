@@ -1,6 +1,7 @@
-import { apiGet, apiPost } from './client'
+import { apiGet, apiPost, apiPut } from './client'
 import type {
   LoginResponse,
+  ProfileUpdatePayload,
   TenantDirectoryResponse,
   TenantRegisterPayload,
   TenantRegisterResponse,
@@ -21,6 +22,7 @@ import type {
  *   POST /auth/logout           (Bearer)                      -> 204
  *   GET  /auth/me               (Bearer)                      -> User
  *   GET  /auth/profile          (Bearer)                      -> UserProfile
+ *   PUT  /auth/profile          {display_name?, email?}       -> User
  *   POST /auth/change-password  {old_password, new_password}  -> 204
  *   POST /auth/tenant-register  (public)                      -> TenantRegisterResponse
  *   POST /auth/tenant-registration/status (public, token)     -> TenantRegistrationStatusView
@@ -90,6 +92,16 @@ export const authApi = {
    * else needs a way to see their own usage.
    */
   profile: () => apiGet<UserProfile>('/auth/profile'),
+
+  /**
+   * `PUT /auth/profile` — the caller edits their own display name and address.
+   *
+   * Only the fields that changed are sent: an address an administrator set to
+   * something this door would refuse must not stop a person from saving their
+   * display name. The answer is the updated account, so the caller can write
+   * it straight into the session.
+   */
+  updateProfile: (payload: ProfileUpdatePayload) => apiPut<User>('/auth/profile', payload),
 
   /** `POST /auth/change-password` — the new password must be ≥ 6 characters. */
   changePassword: (old_password: string, new_password: string) =>

@@ -29,7 +29,7 @@ const { issueTokenPair, revokeToken, revokeUserSessions, isRevoked, bearerToken,
 const { resolveTenantFromUser, loadTenant, SUPERADMIN_ROLE } = require('../lib/tenant');
 const { toUser } = require('../lib/dto');
 const { asyncHandler } = require('../lib/http');
-const { profileFor } = require('../lib/profile');
+const { profileFor, updateOwnProfile } = require('../lib/profile');
 const { submitRegistration, statusForApplicant } = require('../lib/tenant-registration');
 const { notifyAdmins } = require('../lib/mailer');
 const {
@@ -442,7 +442,18 @@ function createAuthRouter({ db }) {
       ...toUser(profile.user),
       content: profile.content,
       quota: profile.quota,
+      usage: profile.usage,
     });
+  }));
+
+  /**
+   * The caller edits their own account: display name and address. There is no
+   * id in the path, so a person can only ever reach their own row.
+   */
+  router.put('/auth/profile', authRequired(db), asyncHandler(async (req, res) => {
+    const result = await updateOwnProfile(db, req, req.body || {});
+    if (result.error) return res.status(result.status).json(result.error);
+    return res.json(toUser(result.row));
   }));
 
   router.post('/auth/change-password', authRequired(db), asyncHandler(async (req, res) => {

@@ -19,6 +19,7 @@ import {
   BarsOutlined,
   FolderOutlined,
   ReloadOutlined,
+  UploadOutlined,
 } from '@ant-design/icons';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { assetsApi } from '@/api/assets';
@@ -206,7 +207,7 @@ export default function ProfileFiles(): JSX.Element {
           <StateBlock
             status="empty"
             title="还没有个人文件"
-            description="从 ComfyUI 节点推送，或在资产库里上传，文件会先进入你的个人库。"
+            description="点右上角「上传文件」，或从 ComfyUI 节点推送，文件会先进入你的个人库。"
           />
         );
       }
@@ -238,7 +239,7 @@ export default function ProfileFiles(): JSX.Element {
         <StateBlock
           status="empty"
           title="还没有个人文件"
-          description="从 ComfyUI 节点推送，或在资产库里上传，文件会先进入你的个人库。"
+          description="点右上角「上传文件」，或从 ComfyUI 节点推送，文件会先进入你的个人库。"
         />
       );
     }
@@ -277,6 +278,15 @@ export default function ProfileFiles(): JSX.Element {
         }
         extra={
           <Space>
+            {/* 上传默认就落个人库（`library_kind` 缺省是 `personal`），所以这里
+                只需要一个入口，不必再做一遍「选哪个库」的判断。 */}
+            <Button
+              type="primary"
+              icon={<UploadOutlined />}
+              onClick={() => navigate('/app/import')}
+            >
+              上传文件
+            </Button>
             <Segmented<ViewMode>
               value={view}
               onChange={(value) => setView(value)}

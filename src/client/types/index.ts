@@ -265,6 +265,7 @@ export interface User {
 export interface UserProfile extends User {
   content: ProfileContent
   quota: ProfileQuota
+  usage: ProfileUsage
 }
 
 /** 一个人的内容，按库的统计方式计数。 */
@@ -293,6 +294,37 @@ export interface ProfileQuota {
   tenant_quota_bytes: number | null
   user_used_bytes: number
   user_quota_bytes: number | null
+}
+
+/** 占用构成里按媒体类型的一行。 */
+export interface ProfileUsageType {
+  /** `assets.asset_type` 的原值，页面自己翻译成中文。 */
+  key: string
+  files: number
+  bytes: number
+}
+
+/** 占用构成里按顶层目录的一行。 */
+export interface ProfileUsageFolder {
+  /** 顶层目录 id；未分类为 `null`。 */
+  category_id: string | null
+  name: string
+  files: number
+  bytes: number
+  /** 折叠出来的「其余 N 个目录」这一行。 */
+  is_other?: boolean
+}
+
+/** 空间被什么占着：按媒体类型，以及按顶层目录。 */
+export interface ProfileUsage {
+  by_type: ProfileUsageType[]
+  by_folder: ProfileUsageFolder[]
+}
+
+/** `PUT /auth/profile` 的请求体：只带要改的字段，缺省的不动。 */
+export interface ProfileUpdatePayload {
+  display_name?: string | null
+  email?: string | null
 }
 
 /** `POST /users` 的请求体。 */

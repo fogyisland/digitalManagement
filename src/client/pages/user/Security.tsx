@@ -45,7 +45,7 @@ export default function ProfileSecurity(): JSX.Element {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: tokens.space[5] }}>
-      <PageHeader title="安全" subtitle="密码与登录会话" />
+      <PageHeader title="安全" subtitle="密码" />
 
       <Panel
         as="section"
