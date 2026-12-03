@@ -56,6 +56,24 @@ const SCOPE_OPTIONS: ReadonlyArray<{ value: ApiKeyScope; label: string }> =
   }));
 
 /**
+ * 每个角色能勾哪些权限，和服务端 `lib/api-key-scopes.js` 的 `API_KEY_SCOPES`
+ * 逐档对齐：read=viewer，upload/write=editor，delete=admin，`*`=superadmin。
+ *
+ * 原来这里只禁掉了 `*`，于是 viewer 和 editor 都能勾 upload / write / delete。
+ * 提交之后服务端在申请期就把够不着的钳掉了（`api-key-requests.js` 的
+ * `clampScopes`），界面却一声不吭——用户申请了一个他拿不到的东西，还在
+ * 「我的申请」里看到权限被悄悄改小，没有任何解释。
+ *
+ * 选择器只给能拿到的，和 MCP 页的 `ROLE_SCOPES` 是同一个做法。
+ */
+const ROLE_SCOPES: Record<string, ApiKeyScope[]> = {
+  viewer: ['read'],
+  editor: ['read', 'upload', 'write'],
+  admin: ['read', 'upload', 'write', 'delete'],
+  superadmin: ['read', 'upload', 'write', 'delete', '*'],
+};
+
+/**
  * 密钥不能比创建它的账号更强大：服务端会把超出角色的权限收紧。
  * 这里只做提示与前端禁用，不改变服务端行为。
  */
@@ -113,7 +131,6 @@ export default function IntegrationsApiKeys(props: IntegrationsApiKeysProps): JS
   const { canWrite, canDelete, hint } = useRoleWrite();
   const { canWrite: tenantReady, hint: tenantHint } = useTenantWrite();
   const currentUser = useAuthStore((s) => s.user);
-  const isSuperadmin = currentUser?.role === 'superadmin';
 
   /**
    * 这个页面放哪种入口，由**它属于谁**决定，不由角色决定。
@@ -149,9 +166,13 @@ export default function IntegrationsApiKeys(props: IntegrationsApiKeysProps): JS
     return Boolean(currentUser && key.user_id === currentUser.id);
   };
 
-  /** `*` 只有平台超级管理员能勾选；其余权限对所有角色开放。 */
+  /**
+   * 只给这个角色真的拿得到的权限；够不着的置灰，而不是让人勾完再被服务端
+   * 静默丢掉。一个不认识的角色按最少的给——和 `roleLevel` 的兜底一致。
+   */
+  const allowedScopes = ROLE_SCOPES[currentUser?.role ?? 'viewer'] ?? ROLE_SCOPES.viewer;
   const scopeOptions = SCOPE_OPTIONS.map((option) =>
-    option.value === '*' ? { ...option, disabled: !isSuperadmin } : option,
+    allowedScopes.includes(option.value) ? option : { ...option, disabled: true },
   );
 
   const [createdPayload, setCreatedPayload] = useState<ApiKeyCreated | null>(null);

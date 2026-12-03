@@ -25,7 +25,7 @@ import LibraryFilters, {
 } from '@/components/library/LibraryFilters';
 import LibraryRow from '@/components/library/LibraryRow';
 import LibraryTree from '@/components/library/LibraryTree';
-import { Hint, PageHeader, Panel, StateBlock } from '@/components/ui';
+import { Hint, PageHeader, Panel, StateBlock, resolveDataStatus } from '@/components/ui';
 import { useRoleWrite } from '@/hooks/useRoleWrite';
 import type {
   Asset,
@@ -525,18 +525,19 @@ export default function Library(): JSX.Element {
   };
 
   /**
-   * Exactly one of the three result states is rendered. Before, the empty
-   * state and the error banner could appear together, so a failed request
-   * read as "no results" with a red strip under it.
+   * 四个结果状态里恰好渲染一个。
+   *
+   * 判定走全站统一的 `resolveDataStatus`。这里原来手写了一份，语义和它等价
+   * ——连「error 优先于 loading」的顺序都对——但多一份就多一处可以漂移的
+   * 地方：`useApi` 在请求失败时 `loading` 仍为 true，手写的版本下，一个把
+   * 顺序改掉的人会重新踩一次「失败却永远停在骨架屏」的坑。
    */
-  const resultStatus: 'loading' | 'empty' | 'error' | 'ready' =
-    assetsState.error
-      ? 'error'
-      : assetsState.loading && !assetsState.data
-        ? 'loading'
-        : items.length === 0
-          ? 'empty'
-          : 'ready';
+  const resultStatus = resolveDataStatus({
+    loading: assetsState.loading,
+    error: assetsState.error,
+    hasData: Boolean(assetsState.data),
+    isEmpty: items.length === 0,
+  });
 
   return (
     <div className="library-root" style={{ display: 'flex', flexDirection: 'column', gap: tokens.space[5] }}>

@@ -16,6 +16,7 @@
  */
 import axios from 'axios';
 import type { AxiosInstance } from 'axios';
+import { describeError } from '@/utils/errors';
 
 /** The wizard's step state, as the backend reports it. */
 export interface InitStatus {
@@ -70,19 +71,23 @@ async function call<T>(method: 'get' | 'post', url: string, body?: unknown): Pro
 }
 
 /**
- * Turn an axios failure into the message the wizard shows.
+ * Turn a wizard failure into the message the page shows.
  *
  * @param error
  * @returns the message
  */
 export function describeInitError(error: unknown): string {
-  if (axios.isAxiosError(error)) {
-    const detail = (error.response?.data as { detail?: unknown } | undefined)?.detail;
-    if (typeof detail === 'string' && detail.length > 0) return detail;
-    if (error.response) return `请求失败（HTTP ${error.response.status}）`;
+  // 「连不上」是向导特有的：后端还没起来，axios 连 `response` 都没有。这一句
+  // 比 `describeError` 的兜底准，所以留在这里。
+  if (axios.isAxiosError(error) && !error.response) {
     return '无法连接到服务端，请确认后端已启动';
   }
-  return error instanceof Error ? error.message : String(error);
+  // 其余交给全站统一的 `describeError`。这里原来自己写了一份只认
+  // `response.data.detail` 的，所以同一个拒绝在向导和别的页面读起来是两套
+  // 措辞；它还认不出 `code`（`TENANT_REQUIRED` 等）、`message`、嵌套的
+  // `response.message` 和 FastAPI 的 `detail[0].msg`，非 Error 抛出物会变成
+  // `[object Object]`。
+  return describeError(error, '请求失败');
 }
 
 export const initApi = {

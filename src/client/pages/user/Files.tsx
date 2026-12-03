@@ -34,7 +34,7 @@ interface CategoryNode extends Category {
   children?: CategoryNode[];
 }
 import { tokens } from '@/theme/tokens';
-import { describeError } from '@/utils/errors';
+import { describeError, toError } from '@/utils/errors';
 
 const { Text } = Typography;
 
@@ -102,7 +102,9 @@ export default function ProfileFiles(): JSX.Element {
       setAssets(response.items);
       setTotal(response.total);
     } catch (e: unknown) {
-      setError(e instanceof Error ? e : new Error(String(e)));
+      // `String(e)` 会把一个非 Error 的抛出物变成 `[object Object]`，再被
+      // `StateBlock` 当成消息原样吐给用户。`toError` 认得 axios 的形状。
+      setError(toError(e, '加载文件失败'));
       setAssets([]);
       setTotal(0);
     } finally {
@@ -158,7 +160,8 @@ export default function ProfileFiles(): JSX.Element {
       }
       setTreeAssets(collected);
     } catch (e: unknown) {
-      setTreeError(e instanceof Error ? e : new Error(String(e)));
+      // 同上：这里的结果也直接进了 `StateBlock`。
+      setTreeError(toError(e, '加载目录失败'));
       setTreeAssets(null);
     } finally {
       setTreeLoading(false);

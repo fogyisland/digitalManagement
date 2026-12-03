@@ -31,7 +31,7 @@ import { Hint, Panel, Pill, StateBlock } from '@/components/ui';
 import { useAuthStore } from '@/stores/authStore';
 import type { ApiKey, ApiKeyCreated } from '@/types';
 import { tokens } from '@/theme/tokens';
-import { describeError } from '@/utils/errors';
+import { describeError, toError } from '@/utils/errors';
 import { formatDate } from '@/utils/format';
 
 const { Text } = Typography;
@@ -68,7 +68,9 @@ export default function ApiKeyRequests({
     try {
       setRequests(await apiKeysApi.requests({ ownOnly }));
     } catch (e: unknown) {
-      setError(e instanceof Error ? e : new Error(String(e)));
+      // `String(e)` 会把一个非 Error 的抛出物变成 `[object Object]`，再被
+      // `StateBlock` 当成消息原样吐给用户。`toError` 认得 axios 的形状。
+      setError(toError(e, '加载申请列表失败'));
       setRequests([]);
     } finally {
       setLoading(false);

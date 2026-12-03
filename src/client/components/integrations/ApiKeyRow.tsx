@@ -259,7 +259,7 @@ export default function ApiKeyRow({
               icon={<DeleteOutlined />}
               loading={revoking}
               disabled={!canDelete}
-              aria-label={`撤销 ${apiKey.name}`}
+              aria-label={`删除 ${apiKey.name}`}
             />
           </Popconfirm>
         </Hint>

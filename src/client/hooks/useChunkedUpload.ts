@@ -32,6 +32,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { assetsApi } from '@/api/assets';
 import type { Asset } from '@/types';
+import { describeError } from '@/utils/errors';
 
 /**
  * 超过这个大小就走分片。
@@ -153,11 +154,13 @@ export async function uploadChunked(
       });
     } catch (error: unknown) {
       // 说清楚是第几片坏了——不然用户只知道「上传失败了」。
+      //
+      // 原因必须走 `describeError`：axios 错误**是** `Error` 实例，而它的
+      // `.message` 是「Request failed with status code 500」——后端说的真实
+      // 原因（配额超限、存储不可写、鉴权失败）在 `response.data.detail` 里，
+      // 读 `.message` 会把它整个丢掉，用户只看到一个没有信息量的状态码。
       throw Object.assign(
-        new Error(
-          `第 ${index + 1}/${total} 片没有传上去：` +
-            (error instanceof Error ? error.message : String(error)),
-        ),
+        new Error(`第 ${index + 1}/${total} 片没有传上去：${describeError(error, '未知错误')}`),
         { cause: error },
       );
     }
@@ -191,8 +194,9 @@ export async function uploadChunked(
     });
     return { asset, chunked: true, totalChunks: total };
   } catch (error: unknown) {
+    // 同上：收尾失败的真实原因在 `response.data.detail` 里，不在 `.message`。
     throw Object.assign(
-      new Error(`碎片都传上去了，但收尾失败：` + (error instanceof Error ? error.message : String(error))),
+      new Error(`碎片都传上去了，但收尾失败：${describeError(error, '未知错误')}`),
       { cause: error },
     );
   }

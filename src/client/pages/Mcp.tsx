@@ -193,8 +193,10 @@ export default function Mcp({ embedded = false }: { embedded?: boolean } = {}): 
     createForm.resetFields();
     await tokenState.reload();
     await loadRequests();
-    // No clear token yet: a platform administrator has to approve first.
-    message.success('申请已提交，等待平台管理员审批');
+    // No clear token yet: an administrator has to approve first — and a
+    // **tenant** administrator counts, which is what `canReview` above and
+    // the server's `deleteRequired` both say.
+    message.success('申请已提交，等待管理员审批');
   };
 
   const onReveal = async (token: McpToken): Promise<void> => {
@@ -219,7 +221,12 @@ export default function Mcp({ embedded = false }: { embedded?: boolean } = {}): 
 
   const onReject = async (token: McpToken): Promise<void> => {
     try {
-      await mcpApi.reject(token.id, '平台管理员拒绝了此申请');
+      // The reason is stored and shown to the applicant, so it must not name a
+      // role the approver may not have: a **tenant** administrator approves
+      // here too (`canReview` above; `deleteRequired` on the server). Naming
+      // the platform administrator wrote a false statement into the record —
+      // a tenant admin's rejection showed up as "平台管理员拒绝了此申请".
+      await mcpApi.reject(token.id, '审批未通过');
       message.success('已拒绝该申请');
       await loadRequests();
       await tokenState.reload();
@@ -347,7 +354,7 @@ export default function Mcp({ embedded = false }: { embedded?: boolean } = {}): 
           把它填进 MCP 客户端（Claude Desktop、Claude Code、Cursor 等），客户端就能列出、检索并按权限修改资产库。
         </Paragraph>
         <Paragraph style={{ color: tokens.color.textMuted, marginBottom: 0 }}>
-          申请提交后处于「待审批」，只有平台管理员批准后才能使用。获批后由申请人在这里领取一次明文令牌；领取后数据库里只剩哈希，丢了就重新申请，旧的那个吊销掉。
+          申请提交后处于「待审批」，由租户管理员或平台管理员批准后才能使用。获批后由申请人在这里领取一次明文令牌；领取后数据库里只剩哈希，丢了就重新申请，旧的那个吊销掉。
         </Paragraph>
       </Panel>
 
