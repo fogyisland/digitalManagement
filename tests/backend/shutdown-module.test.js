@@ -38,7 +38,7 @@ const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
 
-const { shutdown, resetShutdownState } = require('../../src/server/lib/shutdown');
+const { shutdown, resetShutdownState, installSignalHandlers } = require('../../src/server/lib/shutdown');
 
 /**
  * A pool that says whether it was closed.
@@ -377,6 +377,44 @@ async function main() {
     assert.deepStrictEqual(ran, ['after'], 'a step that failed must not stop the ones after it');
   });
   console.log('  a failed step is reported and the rest still run  OK');
+
+  // --- the signals a deployment stops with ---------------------------------
+  //
+  // `SIGINT` is Ctrl-C and `SIGTERM` is `systemctl stop`. `SIGHUP` is the other
+  // route a Linux deployment stops by: closing the terminal that started the
+  // process in the foreground delivers it to the whole session, and Node's
+  // default for an unhandled one is an immediate exit — the same abrupt exit
+  // this module exists to prevent, reached through a different door.
+  //
+  // The handlers are registered against the real `process`, so the assertion
+  // installs them, counts them, and takes them back off.
+  {
+    const before = {
+      SIGINT: process.listenerCount('SIGINT'),
+      SIGTERM: process.listenerCount('SIGTERM'),
+      SIGHUP: process.listenerCount('SIGHUP'),
+    };
+    const installed = installSignalHandlers({ exit: () => {} });
+    try {
+      for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
+        assert.strictEqual(
+          process.listenerCount(signal),
+          before[signal] + 1,
+          `${signal} must have a handler: otherwise a deployment stop is an abrupt exit`,
+        );
+      }
+    } finally {
+      installed.remove();
+    }
+    for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
+      assert.strictEqual(
+        process.listenerCount(signal),
+        before[signal],
+        `${signal}'s handler must be removable — a suite that installs it must be able to take it back`,
+      );
+    }
+  }
+  console.log('  the stop signals carry a handler, and it can be taken back  OK');
 
   console.log('--- the shutdown module honours its own contract ---');
 }

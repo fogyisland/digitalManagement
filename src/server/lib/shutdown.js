@@ -296,7 +296,19 @@ function drainOutput(timeoutMs = 1000) {
  * @returns {{remove: () => void}} a handle that takes the handlers back off
  */
 function installSignalHandlers(options = {}) {
-  const signals = ['SIGINT', 'SIGTERM'];
+  // `SIGHUP` is in the list because of how a Linux deployment is stopped.
+  //
+  // `SIGINT` is Ctrl-C and `SIGTERM` is what `systemctl stop` sends. `SIGHUP`
+  // arrives from the other direction: closing the terminal that started a
+  // foreground process delivers it to the whole session — `nohup` is the way
+  // people work around it. Without a handler left open, Node's default for
+  // an unhandled `SIGHUP` is to exit at once: the listening socket is never
+  // closed, the MySQL pool keeps its connections, and a request in flight is
+  // lost. That is the same abrupt exit this module was written to stop for
+  // `SIGTERM`, reached through a different door.
+  //
+  // Node ignores `SIGHUP` on Windows, so registering it there costs nothing.
+  const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'];
   const handlers = new Map();
 
   for (const signal of signals) {
