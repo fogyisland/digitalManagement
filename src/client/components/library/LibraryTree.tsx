@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Segmented, Typography } from 'antd';
 import {
   CaretDownOutlined,
@@ -38,6 +38,14 @@ interface TreeNode {
 }
 
 const UNCATEGORISED = '__none__';
+
+/**
+ * 「全部展开」每批打开多少个节点。
+ *
+ * 太小就慢得看出来，太大又变回一个长任务：按日期分组时一个节点是一天，
+ * 一天挂载十几二十行，一批十二个节点大约三百行，正好落在长任务线以下。
+ */
+const EXPAND_BATCH = 12;
 
 /** The two ways the same assets can be walked. */
 type GroupMode = 'category' | 'date';
@@ -95,10 +103,11 @@ function buildDateTree(assets: Asset[]): TreeNode[] {
     years.set(year, months);
   }
 
-  const toAssets = (map: Map<string, Asset[]>): Asset[] =>
-    [...map.values()].flat().sort((a, b) =>
-      String(b.created_at).localeCompare(String(a.created_at)),
-    );
+  // These maps are only ever read for how many assets they hold, so nothing is
+  // flattened or sorted here: a library of several thousand rows used to pay a
+  // full sort per year node just to learn its own size.
+  const countAssets = (map: Map<string, Asset[]>): number =>
+    [...map.values()].reduce((sum, list) => sum + list.length, 0);
 
   return [...years.entries()]
     .sort((a, b) => b[0].localeCompare(a[0]))
@@ -106,7 +115,7 @@ function buildDateTree(assets: Asset[]): TreeNode[] {
       category: null,
       keyOverride: `y:${year}`,
       labelOverride: year,
-      note: `${toAssets(new Map([...months.values()].flatMap((days) => [...days.entries()]))).length} 个资产`,
+      note: `${[...months.values()].reduce((sum, days) => sum + countAssets(days), 0)} 个资产`,
       assets: [],
       children: [...months.entries()]
         .sort((a, b) => b[0].localeCompare(a[0]))
@@ -114,7 +123,7 @@ function buildDateTree(assets: Asset[]): TreeNode[] {
           category: null,
           keyOverride: `m:${year}-${month}`,
           labelOverride: `${year}-${month}`,
-          note: `${toAssets(days).length} 个资产`,
+          note: `${countAssets(days)} 个资产`,
           assets: [],
           children: [...days.entries()]
             .sort((a, b) => b[0].localeCompare(a[0]))
@@ -361,7 +370,27 @@ export default function LibraryTree({
     });
   };
 
+  /** 「全部展开」还没跑完的批次；收起、切分组、卸载都要把它停掉。 */
+  const expandTimer = useRef<number | null>(null);
+
+  const stopExpanding = (): void => {
+    if (expandTimer.current !== null) {
+      window.clearTimeout(expandTimer.current);
+      expandTimer.current = null;
+    }
+  };
+
+  useEffect(() => stopExpanding, []);
+
+  /**
+   * 「全部展开」把整棵树打开。
+   *
+   * 一次性打开时，几千行会在同一个任务里挂载，主线程被占住几百毫秒，Chrome
+   * 因此报一条长任务。这里按批逐帧打开：每批只多渲染一批新展开的分支，工作
+   * 总量不变，但被切成很多个短任务，按钮和滚动都不会卡住。
+   */
   const expandAll = (): void => {
+    stopExpanding();
     const keys: string[] = [];
     const walk = (nodes: TreeNode[]): void => {
       for (const node of nodes) {
@@ -370,7 +399,21 @@ export default function LibraryTree({
       }
     };
     walk(tree);
-    setOpen(new Set(keys));
+
+    let done = 0;
+    const step = (): void => {
+      expandTimer.current = null;
+      const batch = keys.slice(done, done + EXPAND_BATCH);
+      if (batch.length === 0) return;
+      done += batch.length;
+      setOpen((prev) => {
+        const next = new Set(prev);
+        for (const key of batch) next.add(key);
+        return next;
+      });
+      if (done < keys.length) expandTimer.current = window.setTimeout(step, 0);
+    };
+    step();
   };
 
   return (
@@ -396,6 +439,7 @@ export default function LibraryTree({
           size="small"
           value={mode}
           onChange={(value) => {
+            stopExpanding();
             setMode(value);
             setOpen(new Set());
           }}
@@ -415,7 +459,14 @@ export default function LibraryTree({
         <Button size="small" type="text" onClick={expandAll}>
           全部展开
         </Button>
-        <Button size="small" type="text" onClick={() => setOpen(new Set())}>
+        <Button
+          size="small"
+          type="text"
+          onClick={() => {
+            stopExpanding();
+            setOpen(new Set());
+          }}
+        >
           全部收起
         </Button>
       </div>
