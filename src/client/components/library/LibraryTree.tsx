@@ -238,7 +238,14 @@ function AssetLine({
         }}
       >
         {preview ? (
-          <img src={preview} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+          <img
+            src={preview}
+            alt=""
+            // 展开的分支一次能画出几百行；不懒加载就是几百个图片请求同时发出去。
+            loading="lazy"
+            decoding="async"
+            style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+          />
         ) : isVideo ? (
           <PlayCircleOutlined />
         ) : (

@@ -43,7 +43,13 @@ function Thumb({ asset, size }: { asset: Asset; size: number }): JSX.Element {
       }}
     >
       {preview ? (
-        <img src={preview} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+        <img
+          src={preview}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+        />
       ) : isVideo ? (
         <PlayCircleOutlined />
       ) : (
