@@ -21,6 +21,27 @@ const INDEX_DEFS = [
   ['idx_assets_source_tool', 'assets (source_tool(191))'],
   ['idx_assets_status', 'assets (status)'],
   ['idx_asset_tags_tag', 'asset_tags (tag_id)'],
+
+  // Every read of `assets` narrows to one tenant first, and the list view also
+  // sorts by `created_at`. Without a tenant-leading index the optimiser had to
+  // choose between the two single-column indexes and took neither: the count
+  // scanned the whole table, and even the paginated SELECT did a full scan
+  // plus a filesort to return twenty rows.
+  ['idx_assets_tenant_created', 'assets (tenant_id, created_at)'],
+  // The quota check sums `file_size` for one owner on every upload, before a
+  // single byte is written.
+  ['idx_assets_tenant_owner', 'assets (tenant_id, owner_user_id)'],
+  // `audit_logs` had no index at all beyond its primary key, and nothing ever
+  // deletes from it, so both the page and its count scanned every change ever
+  // made and then sorted it.
+  ['idx_audit_logs_tenant_created', 'audit_logs (tenant_id, created_at)'],
+  // The primary key leads with `tenant_id`, so detaching an asset's tags by
+  // `asset_id` fell back to walking the whole `idx_asset_tags_tag` index.
+  ['idx_asset_tags_asset', 'asset_tags (asset_id)'],
+  // The pending-write scan filters on `status` and orders by `created_at`.
+  ['idx_manifest_writes_pending', 'manifest_writes (status, created_at)'],
+  // The user directory pages by `created_at`.
+  ['idx_users_tenant_created', 'users (tenant_id, created_at)'],
 ];
 
 /**
