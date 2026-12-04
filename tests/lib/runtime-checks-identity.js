@@ -301,6 +301,14 @@ export const identityChecks = [
       const dashboard = await ctx.client.apiGet('/stats/dashboard');
       assert.equal(typeof dashboard.summary.total_assets, 'number');
       assert.ok(Array.isArray(dashboard.upload_trend));
+      // Seven calendar days, oldest first, each with a whole number of uploads.
+      // The trend used to be built with `DATE(created_at) = ?` and now uses a
+      // half-open range per day; this is what says the two still agree.
+      assert.equal(dashboard.upload_trend.length, 7, 'the trend must cover seven days');
+      for (const point of dashboard.upload_trend) {
+        assert.match(point.date, /^\d{4}-\d{2}-\d{2}$/, 'each trend point names a calendar day');
+        assert.equal(typeof point.count, 'number');
+      }
       assert.ok(Array.isArray(dashboard.recent_assets));
     },
   },

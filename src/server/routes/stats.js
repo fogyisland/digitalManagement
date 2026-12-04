@@ -171,11 +171,15 @@ function createStatsRouter({ db }) {
         [tenantId],
       ),
       storage_used_gb: 0,
+      // A range rather than `DATE(created_at) = CURDATE()`: a function wrapped
+      // around the column makes it unusable to an index, which turned this
+      // into a full table scan. `CURDATE()` is a constant to the optimiser, so
+      // the range can be served by `idx_assets_tenant_created`.
       today_uploads: await countFor(
         db,
         scope,
-        "SELECT COUNT(*) AS c FROM assets WHERE tenant_id = ? AND status != 'deleted' AND DATE(created_at) = CURDATE()",
-        "SELECT COUNT(*) AS c FROM assets WHERE status != 'deleted' AND DATE(created_at) = CURDATE()",
+        "SELECT COUNT(*) AS c FROM assets WHERE tenant_id = ? AND status != 'deleted' AND created_at >= CURDATE() AND created_at < CURDATE() + INTERVAL 1 DAY",
+        "SELECT COUNT(*) AS c FROM assets WHERE status != 'deleted' AND created_at >= CURDATE() AND created_at < CURDATE() + INTERVAL 1 DAY",
         [tenantId],
       ),
       week_uploads: await countFor(
@@ -220,26 +224,33 @@ function createStatsRouter({ db }) {
     // is built with local-date arithmetic in JS (MySQL's CURDATE() is local
     // too) and each day is queried with a prepared statement — no string
     // interpolation ever reaches the SQL.
-    const trendDates = [];
+    const dayText = (d) =>
+      `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const trendDays = [];
     const now = new Date();
     for (let i = 6; i >= 0; i -= 1) {
-      const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
-      const yyyy = d.getFullYear();
-      const mm = String(d.getMonth() + 1).padStart(2, '0');
-      const dd = String(d.getDate()).padStart(2, '0');
-      trendDates.push(`${yyyy}-${mm}-${dd}`);
+      const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
+      const end = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i + 1);
+      trendDays.push({
+        date: dayText(start),
+        start: `${dayText(start)} 00:00:00`,
+        end: `${dayText(end)} 00:00:00`,
+      });
     }
+    // Each day is a half-open range, not `DATE(created_at) = ?`. The function
+    // around the column made it unusable to an index, so all seven days were
+    // full table scans; the range is served by `idx_assets_tenant_created`.
     const upload_trend = [];
-    for (const date of trendDates) {
+    for (const day of trendDays) {
       const count = await countFor(
         db,
         scope,
-        "SELECT COUNT(*) AS c FROM assets WHERE tenant_id = ? AND status != 'deleted' AND DATE(created_at) = ?",
-        "SELECT COUNT(*) AS c FROM assets WHERE status != 'deleted' AND DATE(created_at) = ?",
-        [tenantId, date],
-        [date],
+        "SELECT COUNT(*) AS c FROM assets WHERE tenant_id = ? AND status != 'deleted' AND created_at >= ? AND created_at < ?",
+        "SELECT COUNT(*) AS c FROM assets WHERE status != 'deleted' AND created_at >= ? AND created_at < ?",
+        [tenantId, day.start, day.end],
+        [day.start, day.end],
       );
-      upload_trend.push({ date, count });
+      upload_trend.push({ date: day.date, count });
     }
 
     let recent_assets;
