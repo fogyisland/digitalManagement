@@ -10,6 +10,7 @@ import { useState } from 'react';
 import { App, Button, Form, Input, Typography } from 'antd';
 import { LockOutlined } from '@ant-design/icons';
 import { authApi } from '@/api/auth';
+import { useAuthStore } from '@/stores/authStore';
 import { PageHeader, Panel } from '@/components/ui';
 import { tokens } from '@/theme/tokens';
 import { describeError } from '@/utils/errors';
@@ -27,6 +28,7 @@ export default function ProfileSecurity(): JSX.Element {
   const { message } = App.useApp();
   const [form] = Form.useForm<PasswordFormValues>();
   const [saving, setSaving] = useState(false);
+  const user = useAuthStore((s) => s.user);
 
   const onSubmit = async (): Promise<void> => {
     const values = await form.validateFields().catch(() => null);
@@ -57,6 +59,18 @@ export default function ProfileSecurity(): JSX.Element {
         }
       >
         <Form<PasswordFormValues> form={form} layout="vertical" style={{ maxWidth: 420 }}>
+          {/* Chrome 要求含密码框的表单里有一个用户名字段，密码管理器才能把新密码
+              记到这个账号上；没有它，存下来的密码不知道属于谁，登录框也就填不回去。
+              账号就是当前登录的人，名字已经知道了，所以这个字段对人和键盘都不可见。
+              必须是 type="text"：type="hidden" 在 Chrome 眼里不算用户名字段。 */}
+          <input
+            type="text"
+            name="username"
+            autoComplete="username"
+            value={user?.username ?? ''}
+            readOnly
+            hidden
+          />
           <Form.Item
             name="old_password"
             label={<Text style={{ color: tokens.color.textMuted }}>当前密码</Text>}
