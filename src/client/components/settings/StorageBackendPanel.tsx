@@ -172,22 +172,28 @@ export default function StorageBackendPanel(): JSX.Element {
       </div>
 
       <Form form={form} layout="vertical" style={{ marginTop: tokens.space[4] }}>
+        {/* 这些是存储凭据，不是登录表单：每个普通输入框都写明 autoComplete="off"，
+            免得浏览器把保存过的账号密码填进来 —— Chrome 也会为缺这个属性的框报警告。
+            密码框用 new-password，理由相同。 */}
         {backend === 's3' ? (
           <>
             <Form.Item name="s3_endpoint" label={<span style={labelStyle()}>服务端地址</span>}>
-              <Input placeholder="https://oss-cn-hangzhou.aliyuncs.com" />
+              <Input placeholder="https://oss-cn-hangzhou.aliyuncs.com" autoComplete="off" />
             </Form.Item>
             <Form.Item name="s3_bucket" label={<span style={labelStyle()}>Bucket</span>}>
-              <Input placeholder="my-dam-assets" />
+              <Input placeholder="my-dam-assets" autoComplete="off" />
             </Form.Item>
             <Form.Item name="s3_region" label={<span style={labelStyle()}>Region</span>}>
-              <Input placeholder="us-east-1" />
+              <Input placeholder="us-east-1" autoComplete="off" />
             </Form.Item>
             <Form.Item name="s3_prefix" label={<span style={labelStyle()}>对象键前缀</span>}>
-              <Input placeholder="dam" />
+              <Input placeholder="dam" autoComplete="off" />
             </Form.Item>
             <Form.Item name="s3_access_key" label={<span style={labelStyle()}>Access Key</span>}>
-              <Input placeholder={settings?.s3_access_key_set ? '已配置，留空表示不改' : '输入 Access Key'} />
+              <Input
+                placeholder={settings?.s3_access_key_set ? '已配置，留空表示不改' : '输入 Access Key'}
+                autoComplete="off"
+              />
             </Form.Item>
             <Form.Item name="s3_secret_key" label={<span style={labelStyle()}>Secret Key</span>}>
               <Input.Password
@@ -204,10 +210,10 @@ export default function StorageBackendPanel(): JSX.Element {
         {backend === 'azure' ? (
           <>
             <Form.Item name="azure_account" label={<span style={labelStyle()}>存储账户</span>}>
-              <Input placeholder="mydamstorage" />
+              <Input placeholder="mydamstorage" autoComplete="off" />
             </Form.Item>
             <Form.Item name="azure_container" label={<span style={labelStyle()}>Container</span>}>
-              <Input placeholder="assets" />
+              <Input placeholder="assets" autoComplete="off" />
             </Form.Item>
             <Form.Item name="azure_key" label={<span style={labelStyle()}>账户密钥</span>}>
               <Input.Password
@@ -216,10 +222,10 @@ export default function StorageBackendPanel(): JSX.Element {
               />
             </Form.Item>
             <Form.Item name="azure_suffix" label={<span style={labelStyle()}>服务后缀</span>}>
-              <Input placeholder="blob.core.windows.net" />
+              <Input placeholder="blob.core.windows.net" autoComplete="off" />
             </Form.Item>
             <Form.Item name="azure_prefix" label={<span style={labelStyle()}>Blob 前缀</span>}>
-              <Input placeholder="dam" />
+              <Input placeholder="dam" autoComplete="off" />
             </Form.Item>
           </>
         ) : null}
@@ -227,10 +233,10 @@ export default function StorageBackendPanel(): JSX.Element {
         {backend === 'baidu' ? (
           <>
             <Form.Item name="baidu_app_name" label={<span style={labelStyle()}>应用名称（/apps 下的目录名）</span>}>
-              <Input placeholder="数字资产管理" />
+              <Input placeholder="数字资产管理" autoComplete="off" />
             </Form.Item>
             <Form.Item name="baidu_app_key" label={<span style={labelStyle()}>AppKey</span>}>
-              <Input placeholder="开放平台应用的 AppKey" />
+              <Input placeholder="开放平台应用的 AppKey" autoComplete="off" />
             </Form.Item>
             <Form.Item name="baidu_app_secret" label={<span style={labelStyle()}>SecretKey</span>}>
               <Input.Password
@@ -245,7 +251,7 @@ export default function StorageBackendPanel(): JSX.Element {
               />
             </Form.Item>
             <Form.Item name="baidu_prefix" label={<span style={labelStyle()}>应用内目录前缀</span>}>
-              <Input placeholder="tenant-a" />
+              <Input placeholder="tenant-a" autoComplete="off" />
             </Form.Item>
             <Text style={labelStyle()}>
               百度网盘只能写入 /apps/应用名 下的目录；下载由服务端换取短期链接后代理，不会把令牌交给浏览器。
