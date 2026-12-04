@@ -67,6 +67,12 @@ async function createPlatformAccount(db, input) {
     throw fail(400, 'BAD_EXPIRY', '过期时间格式不正确');
   }
 
+  // Hashed before the transaction opens. A bcrypt round is around a hundred
+  // milliseconds of CPU: inside the transaction it would hold a pooled
+  // connection for that long *and* block the event loop, so ten concurrent
+  // account creations would pin all ten connections while nothing else ran.
+  const passwordHash = await bcrypt.hash(password, 10);
+
   let id;
   try {
     id = await db.transaction(async (tx) => {
@@ -81,7 +87,7 @@ async function createPlatformAccount(db, input) {
           username,
           email,
           String(input.display_name || '').trim() || null,
-          bcrypt.hashSync(password, 10),
+          passwordHash,
           role,
           input.quota_bytes === undefined ? null : input.quota_bytes,
           expiresAt ? expiresAt.toISOString().slice(0, 19).replace('T', ' ') : null,
@@ -126,10 +132,11 @@ async function resetPlatformPassword(db, userId, password) {
   // tenant-lint: allow the platform layer reaches accounts of every tenant
   const row = await db.prepare('SELECT id FROM users WHERE id = ?').get(String(userId));
   if (!row) throw fail(404, 'NO_SUCH_USER', '账号不存在');
+  const newHash = await bcrypt.hash(value, 10);
   // tenant-lint: allow the platform layer resets an account of any tenant
   await db
     .prepare('UPDATE users SET password_hash = ? WHERE id = ?')
-    .run(bcrypt.hashSync(value, 10), row.id);
+    .run(newHash, row.id);
 }
 
 /**

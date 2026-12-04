@@ -93,6 +93,11 @@ async function submitRegistration(db, input) {
 
   const id = nanoid();
   const statusToken = nanoid(32);
+  // This is a public door — nobody is signed in here — so the hash must not be
+  // synchronous. One bcrypt round is around a hundred milliseconds of CPU, and
+  // `hashSync` would freeze every other request on the process for that long:
+  // a single unauthenticated request could pin the service.
+  const passwordHash = await bcrypt.hash(values.password, 10);
   await db
     .prepare(
       `INSERT INTO tenant_registrations
@@ -106,7 +111,7 @@ async function submitRegistration(db, input) {
       values.slug,
       values.admin_username,
       values.admin_email,
-      bcrypt.hashSync(values.password, 10),
+      passwordHash,
       hashStatusToken(statusToken),
     ]);
   const row = await db

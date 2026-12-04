@@ -162,7 +162,7 @@ function registerManagementTools({ server, mayUse, catalogueFor, scope, principa
           args.username.trim(),
           args.email || null,
           args.display_name || null,
-          bcrypt.hashSync(args.password, 10),
+          await bcrypt.hash(args.password, 10),
           args.role,
         );
       // tenant-lint: allow the row was just created in the resolved tenant
@@ -269,7 +269,7 @@ function registerManagementTools({ server, mayUse, catalogueFor, scope, principa
         .get(...(isAllTenants(scope) ? [args.id] : [args.id, scope.tenantId]));
       if (!row) return errorResult('No such user in this tenant');
       if (row.role === 'superadmin') return errorResult('平台管理员密码不能通过租户工具重置');
-      await db.prepare('UPDATE users SET password_hash = ? WHERE id = ? AND tenant_id = ?').run(bcrypt.hashSync(args.new_password, 10), row.id, row.tenant_id);
+      await db.prepare('UPDATE users SET password_hash = ? WHERE id = ? AND tenant_id = ?').run(await bcrypt.hash(args.new_password, 10), row.id, row.tenant_id);
       await revokeUserSessions(db, row.id);
       await audit(db, principal, {
         action: 'user.password_reset',

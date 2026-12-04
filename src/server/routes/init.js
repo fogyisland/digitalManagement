@@ -338,11 +338,14 @@ function createInitRouter({ db, reload }) {
         return res.status(409).json({ detail: 'That username is taken' });
       }
 
+      // Hashed after the name is known to be free, and asynchronously: the
+      // synchronous form would hold the event loop for the whole round.
+      const passwordHash = await bcrypt.hash(password, 10);
       const inserted = await wizardDb
         .prepare(
           'INSERT INTO users (tenant_id, username, email, password_hash, role, is_active) VALUES (?, ?, ?, ?, ?, 1)',
         )
-        .run(ALL_TENANTS, username, email, bcrypt.hashSync(password, 10), SUPERADMIN_ROLE);
+        .run(ALL_TENANTS, username, email, passwordHash, SUPERADMIN_ROLE);
       // Users are numbered by MySQL from 1 — a token can name this account
       // with a plain integer, with no string-id translation anywhere.
       const userId = Number(inserted.insertId ?? inserted.lastInsertRowid);

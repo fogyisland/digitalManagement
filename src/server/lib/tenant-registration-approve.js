@@ -59,10 +59,11 @@ async function createTenantAndAdmin(db, row) {
 async function createTenantAdmin(db, row, tenantId) {
   const email = String(row.admin_email || '').trim();
   const username = String(row.admin_username || '').trim();
-  const hash = row.password_hash || bcrypt.hashSync(
-    `dam-${nanoid(24)}`,
-    10,
-  );
+  // Asynchronous, so the round does not block every other request on the
+  // process. It still runs inside the approval's transaction — moving it out
+  // would mean the hash and the three writes could disagree — but this branch
+  // only fires for an application that carried no hash of its own.
+  const hash = row.password_hash || (await bcrypt.hash(`dam-${nanoid(24)}`, 10));
   try {
     await db
       .prepare(

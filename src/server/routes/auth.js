@@ -470,12 +470,16 @@ function createAuthRouter({ db }) {
       .prepare('SELECT * FROM users WHERE id = ? AND tenant_id = ?')
       .get(req.user.id, req.user.tenant_id);
     if (!row) return res.status(404).json({ detail: 'User not found' });
-    if (!bcrypt.compareSync(String(old_password), row.password_hash)) {
+    // The same reason the sign-in door compares asynchronously: one bcrypt
+    // round is around a hundred milliseconds of CPU, and the synchronous form
+    // takes the whole process with it while it runs.
+    if (!(await bcrypt.compare(String(old_password), row.password_hash))) {
       return res.status(400).json({ detail: 'Current password is incorrect' });
     }
+    const newHash = await bcrypt.hash(String(new_password), 10);
     await db
       .prepare('UPDATE users SET password_hash = ? WHERE id = ? AND tenant_id = ?')
-      .run(bcrypt.hashSync(String(new_password), 10), row.id, row.tenant_id);
+      .run(newHash, row.id, row.tenant_id);
     // Every *other* session ends here. The one making the request stays
     // alive — the caller is not logged out by its own password change — but
     // a token opened with the old password is dead from now on.

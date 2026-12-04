@@ -129,6 +129,9 @@ function createTenantsRouter({ db }) {
           ? crypto.randomBytes(9).toString('base64url').replace(/[-_]/g, 'X')
           : providedPassword;
         try {
+          // Hash inside the `try`, so a failure still reports through the
+          // branch that knows the tenant exists but its administrator does not.
+          const adminHash = await bcrypt.hash(password, 10);
           await db.prepare(
             `INSERT INTO users (tenant_id, username, email, display_name, password_hash, role, is_active)
              VALUES (?, ?, ?, ?, ?, 'admin', 1)`,
@@ -137,7 +140,7 @@ function createTenantsRouter({ db }) {
             adminUsername,
             adminEmail || null,
             String(body.admin_display_name || '').trim() || null,
-            bcrypt.hashSync(password, 10),
+            adminHash,
           );
         } catch (error) {
           // The tenant itself is already created. Say which half failed

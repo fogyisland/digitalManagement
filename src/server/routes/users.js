@@ -117,6 +117,12 @@ function createUsersRouter({ db }) {
     // platform administrator names it in `X-Tenant`, which narrows their
     // scope to that tenant before this handler runs.
     const tenantId = await resolveWriteTenant(db, req.tenantScope);
+    // Hashing is pure CPU work. The async form keeps it off the event loop,
+    // so the other requests on this process keep being served while this one
+    // is being hashed; `hashSync` would freeze all of them for the duration.
+    // It also sits outside the `try` below, so a hashing failure is not
+    // reported to the caller as a database error.
+    const passwordHash = await bcrypt.hash(String(password), 10);
     let id;
     try {
       const inserted = await db
@@ -128,7 +134,7 @@ function createUsersRouter({ db }) {
           String(username),
           email || null,
           display_name || null,
-          bcrypt.hashSync(String(password), 10),
+          passwordHash,
           safeRole,
         );
       // The database assigns the number; the row is read back with it.
@@ -290,9 +296,10 @@ function createUsersRouter({ db }) {
         detail: `new_password must be at least ${MIN_PASSWORD_LENGTH} characters`,
       });
     }
+    const newHash = await bcrypt.hash(String(newPassword), 10);
     await db
       .prepare('UPDATE users SET password_hash = ? WHERE id = ? AND tenant_id = ?')
-      .run(bcrypt.hashSync(String(newPassword), 10), target.id, tenantId);
+      .run(newHash, target.id, tenantId);
     // The sessions opened with the old password end here: a token that
     // outlives the password it was issued against cannot be taken back by
     // changing that password. The tenant is the target's own — the
