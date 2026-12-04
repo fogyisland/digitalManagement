@@ -19,7 +19,7 @@ function safeParse(s) {
 }
 
 async function writeManifestIndex(db, storageDir) {
-  fs.mkdirSync(path.join(storageDir, 'manifests'), { recursive: true });
+  await fs.promises.mkdir(path.join(storageDir, 'manifests'), { recursive: true });
   // The manifest is the storage directory's own index, not a tenant's API:
   // it covers the whole library and records each row's `tenant_id`, so a
   // consumer can filter by tenant without the file being per-tenant.
@@ -74,8 +74,11 @@ async function writeManifestIndex(db, storageDir) {
   };
   const file = getManifestPath(storageDir);
   const tmp = file + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify(payload, null, 2));
-  fs.renameSync(tmp, file);
+  // Asynchronous: the payload is the whole library, so this write grows with
+  // it, and the synchronous form would hold the event loop for the whole of
+  // it — every other request on the process waits behind one file write.
+  await fs.promises.writeFile(tmp, JSON.stringify(payload, null, 2));
+  await fs.promises.rename(tmp, file);
   return { count: assets.length };
 }
 
@@ -113,25 +116,41 @@ async function replayPendingManifestWrites(db, storageDir) {
     )
     .all();
   if (!pending.length) return 0;
-  let n = 0;
-  for (const row of pending) {
-    try {
-      await writeManifestIndex(db, storageDir);
-      await db
-        .prepare(
-          "UPDATE manifest_writes SET status='done', attempts=attempts+1 WHERE tenant_id = ? AND id = ?",
-        )
-        .run(row.tenant_id, row.id);
-      n++;
-    } catch (e) {
+
+  // One write answers for all of them. The index is rebuilt from the whole
+  // library, so writing it once per pending row was a full table scan, a
+  // serialisation of every asset and a file write — multiplied by the queue
+  // length, on the boot path. A thousand queued rows was a thousand of each.
+  try {
+    await writeManifestIndex(db, storageDir);
+  } catch (e) {
+    // Nothing was written, so every row that was waiting becomes a failure
+    // with the reason recorded — the bookkeeping one failed row used to get.
+    const message = String(e.message || e);
+    for (const row of pending) {
       await db
         .prepare(
           "UPDATE manifest_writes SET status='failed', attempts=attempts+1, last_error=? WHERE tenant_id = ? AND id = ?",
         )
-        .run(String(e.message || e), row.tenant_id, row.id);
+        .run(message, row.tenant_id, row.id);
     }
+    return 0;
   }
-  return n;
+
+  // The ids are the primary key, so they are unique across tenants and the
+  // tenant column does not have to be repeated. Batched, because a thousand
+  // placeholders in one statement is more than some drivers accept.
+  const ids = pending.map((row) => row.id);
+  for (let i = 0; i < ids.length; i += 200) {
+    const batch = ids.slice(i, i + 200);
+    const placeholders = batch.map(() => '?').join(', ');
+    await db
+      .prepare(
+        `UPDATE manifest_writes SET status='done', attempts=attempts+1 WHERE id IN (${placeholders})`,
+      )
+      .run(...batch);
+  }
+  return pending.length;
 }
 
 module.exports = {
