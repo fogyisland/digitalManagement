@@ -57,9 +57,15 @@ export default defineConfig({
           if (/node_modules[\\/](react|react-dom|scheduler|react-router|react-router-dom)[\\/]/.test(id)) {
             return 'react-vendor'
           }
-          if (/node_modules[\\/](antd|@ant-design[\\/]icons|@rc-component[\\/]|rc-[^\\/]+)[\\/]/.test(id)) {
-            return 'antd-vendor'
-          }
+          // antd 不再强制进一个 chunk。
+          //
+          // 它 tree-shake 得掉（`sideEffects` 只有 CSS），所以合并起来的那 1.2 MB
+          // 不是没摇干净，是**实际用到的组件总量**——而首屏（落地页、登录页）只用
+          // 得到其中一小部分。强制合并的后果是：任何人第一次打开任何页面，都要把
+          // 整份 antd 下载并解析一遍。
+          //
+          // 交给 Rollup 自己分：多个页面共用的组件落进共享 chunk，只有一个页面用的
+          // 跟着那个页面的 chunk 走。React 仍然固定成一块——它必须只有一份。
           return undefined
         },
       },
