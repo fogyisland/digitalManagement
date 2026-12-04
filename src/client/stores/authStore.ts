@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import type { User } from '@/types'
 import { authApi } from '@/api/auth'
+import { clearApiCache } from '@/api/hooks'
 import { getToken, getRefreshToken, setToken, setRefreshToken, isUnauthorized } from '@/api/client'
 import { clearTenantSelection, useTenantStore } from './tenantStore'
 
@@ -36,6 +37,8 @@ export const useAuthStore = create<AuthState>()(
     (set, get) => ({
       user: null,
       setAuth: (user, access, refresh) => {
+        // 换了一个会话：读缓存里留下的数据属于上一个人，整份丢掉。
+        clearApiCache()
         setToken(access)
         setRefreshToken(refresh ?? null)
         /**
@@ -83,6 +86,7 @@ export const useAuthStore = create<AuthState>()(
         setToken(null)
         setRefreshToken(null)
         clearTenantSelection()
+        clearApiCache()
         set({ user: null })
       },
       hasRole: (...roles) => {
